@@ -39,8 +39,10 @@ JUDGE_TEXT = 5000          # characters of the request and of each reply the jud
 
 
 # The draft-and-judge harness: `kilix-llm stack` keeps the workers and the judge
-# loaded together and writes the drafts at once. The menu builds its name one
-# part at a time (see harness_options):
+# loaded together and writes the drafts at once. Those models are llama.cpp
+# catalogue files, so the rows belong on the llama.cpp list (`list-harness`),
+# not the Ollama list. The menu builds a name one part at a time (see
+# harness_options):
 #   draft_judge_harness/W:<worker>:<slots>[/W:...]/D:<drafts>/J:<judge>
 HARNESS = "draft_judge_harness"
 HARNESS_SLOTS = 8
@@ -87,6 +89,17 @@ def ready_pairs(found):
     if "qwen3.5-0.8b" in workers and "d3-2b" in judges:
         return [READY_PAIR]
     return []
+
+
+def llama_rows(found):
+    """Harness names for the llama.cpp model list: the wizard, then each ready pair.
+
+    `found` is the `stack choices` object, or None when that command is missing.
+    An empty list means the llama.cpp menu shows GGUF files only.
+    """
+    if not found:
+        return []
+    return [HARNESS, *ready_pairs(found)]
 
 
 def harness_choices():
@@ -865,11 +878,9 @@ def main():
         for name in offered_models():
             controls, _, _ = thinking_controls(model_metadata(name))
             print(controls + name, flush=True)
-        found = harness_choices()
-        if found:
-            print("0" + HARNESS, flush=True)
-            for name in ready_pairs(found):
-                print("0" + name, flush=True)
+    elif mode == "list-harness":
+        for name in llama_rows(harness_choices()):
+            print("0" + name, flush=True)
     elif mode == "harness":
         found = harness_choices()
         if not found:

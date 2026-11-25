@@ -40,6 +40,28 @@ class HarnessTests(unittest.TestCase):
         workers, drafts, judge = helper.parse_harness(helper.READY_PAIR)
         self.assertEqual((workers, drafts, judge), ([("qwen3.5-0.8b", 4)], 4, "d3-2b"))
 
+    def test_the_harness_is_a_llama_cpp_row(self):
+        ready = "draft_judge_harness/W:qwen3.5-0.8b:4/D:4/J:d3-2b"
+        self.assertEqual(helper.llama_rows(None), [])
+        self.assertEqual(helper.llama_rows(FOUND), ["draft_judge_harness", ready])
+        self.assertEqual(helper.llama_rows({"workers": ["qwen3.5-4b"], "judges": ["d3-2b"]}),
+                         ["draft_judge_harness"])
+        with tempfile.TemporaryDirectory() as state:
+            launcher = os.path.join(state, "kilix-llm")
+            with open(launcher, "w") as handle:
+                handle.write('#!/bin/sh\n'
+                             'if [ "$1" = stack ] && [ "$2" = choices ]; then\n'
+                             '  printf \'%s\\n\' \'{"workers":["qwen3.5-0.8b"],"judges":["d3-2b"]}\'\n'
+                             '  exit 0\n'
+                             'fi\n'
+                             'exit 1\n')
+            os.chmod(launcher, os.stat(launcher).st_mode | stat.S_IXUSR)
+            listed = subprocess.run([sys.executable, str(HELPER), "list-harness"],
+                                    env=dict(os.environ, PUZZLLM_KILIX_LLM=launcher),
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(listed.returncode, 0, listed.stderr)
+            self.assertEqual(listed.stdout.splitlines(), ["0draft_judge_harness", "0" + ready])
+
     def test_bad_names_are_refused(self):
         for name in ("draft_judge_harness/D:4", "draft_judge_harness/W:a:9", "draft_judge_harness/W:a:1/J:x",
                      "draft_judge_harness/W:a/W:b:1", "draft_judge_harness/W:a:1/W:a:2/D:2/J:x",

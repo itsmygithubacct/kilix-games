@@ -582,21 +582,24 @@ void render_model_menu(sr_canvas *c, const char *title, bool ollama, const model
                        const char *llama_model, const char *notice)
 {
     int first, row_h = 27;
-    int options = count > 0 ? count : (ollama ? 0 : 1);
+    /* A null llama_model means an empty list stays empty. The GGUF list passes
+     * the default file name so that list still offers one row. */
+    int options = count > 0 ? count : (ollama || !llama_model ? 0 : 1);
     rect panel = model_menu_bounds(c->w, c->h, options, selected, &first);
     int x = panel.x, y = panel.y, width = panel.w, height = panel.h;
     int rows = (height - 110) / row_h;
     draw_fill(c, 0, 0, c->w, c->h, 0x0c1018, 0.72f);
     art_menu_panel(c, x, y, width, height);
     draw_text(c, x + 18, y + 13, title, 0xffde8c, 1);
-    for (int i = first; i < first + rows; i++) {
+    for (int i = first; i < first + rows && i < options; i++) {
         int row_y = y + 42 + (i - first) * row_h;
+        const char *row_name = count > 0 ? models[i].name : llama_model;
         if (i == selected) {
             draw_fill(c, x + 11, row_y, width - 22, row_h - 2, 0x354356, 1);
             draw_fill(c, x + 11, row_y, 3, row_h - 2, 0xe0c070, 1);
         }
         char name[OLLAMA_NAME_CAP + 16];
-        snprintf(name, sizeof name, "%s%s", count > 0 ? models[i].name : llama_model,
+        snprintf(name, sizeof name, "%s%s", row_name ? row_name : "",
                  count > 0 && models[i].diffusion ? "  (diffusion)" : "");
         text_line(c, x + 20, row_y + 5, name, 0xf2efeb, (width - 40) / CELL_W);
     }

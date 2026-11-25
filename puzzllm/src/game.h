@@ -22,7 +22,7 @@
 
 enum { HINT_SECONDS = 45 };
 
-enum { OLLAMA_NAME_CAP = 256 };
+enum { OLLAMA_NAME_CAP = 256, HARNESS_ROWS = 8 };
 
 typedef enum thinking_support {
     THINK_UNAVAILABLE,
@@ -69,6 +69,11 @@ typedef struct game_menu {
     int count;
     model_option gguf[32];
     int gguf_count;
+    model_option harness[HARNESS_ROWS]; /* draft-judge rows under the GGUF files */
+    int harness_count;
+    bool harness_pick;          /* the llama.cpp list is showing the next harness step */
+    bool filling_harness;       /* discovery output is harness rows, not Ollama models */
+    bool listing_ollama;        /* list-details is in flight; the harness list follows it */
     bool name_edit;
     pty_proc text_worker;
     char text_status[320], text_line[320];

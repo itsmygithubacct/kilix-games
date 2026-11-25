@@ -481,8 +481,9 @@ characters of each. If the judge cannot be reached, the first draft is used.
 Each turn's ratings and pick are appended to `draft-judge.jsonl` in the game
 state. Thinking, context and compute settings apply to Qwen.
 
-**Draft and judge harness.** With `kilix-llm stack` installed, the Ollama
-list also offers `draft_judge_harness`. Choosing it opens four picks in turn:
+**Draft and judge harness.** With `kilix-llm stack` installed, the llama.cpp
+list also offers `draft_judge_harness`. It is not an Ollama model and does not
+appear in the Ollama list. Choosing it opens four picks in turn:
 a worker model, how many copies of it write at once (1 to 8), then either
 another worker model or the number of drafts for each reply, and last the
 judge. Workers are the whole models in kilix-llm's catalogue that are

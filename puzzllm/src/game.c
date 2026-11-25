@@ -426,6 +426,22 @@ static bool plain_gguf_name(const char *name)
     return true;
 }
 
+/* A draft-judge harness name. The weights are llama.cpp catalogues, so the
+ * label and the model list use llama.cpp even though the agent env var is
+ * the one the Ollama bridge already reads. */
+static bool harness_name(const char *name)
+{
+    return name && strncmp(name, "draft_judge_harness", 19) == 0 &&
+           (name[19] == 0 || name[19] == '/');
+}
+
+/* The harness is picked one part at a time. A name with its judge ("/J:")
+ * is complete and is selected like any other model. */
+static bool harness_incomplete(const char *name)
+{
+    return harness_name(name) && !strstr(name, "/J:");
+}
+
 static void model_label_for(bool codex, bool grok, const char *ollama, const char *gguf,
                             char out[SCORE_MODEL_CAP])
 {
@@ -433,7 +449,8 @@ static void model_label_for(bool codex, bool grok, const char *ollama, const cha
     const char *weights = gguf && *gguf ? gguf : getenv("PUZZLLM_MODEL");
     const char *leaf = weights ? strrchr(weights, '/') : NULL;
     const char *hosted = codex ? "Codex" : grok ? "Grok" : NULL;
-    snprintf(model, sizeof model, "%s%s", hosted ? "" : (ollama && *ollama ? "Ollama/" : "llama.cpp/"),
+    bool remote = ollama && *ollama && !harness_name(ollama);
+    snprintf(model, sizeof model, "%s%s", hosted ? "" : (remote ? "Ollama/" : "llama.cpp/"),
              hosted ? hosted : ollama && *ollama ? ollama :
              weights && *weights ? (leaf ? leaf + 1 : weights) : "Qwen3.5-0.8B-Q8_0.gguf");
     leaderboard_label(out, SCORE_MODEL_CAP, model);
@@ -483,14 +500,18 @@ static void apply_locked_model(game *g, const char *label)
     g->ollama_model[0] = 0;
     if (!codex && !grok && !claude && strncmp(label, "Ollama/", 7) == 0)
         snprintf(g->ollama_model, sizeof g->ollama_model, "%s", label + 7);
-    if (!codex && !grok && !claude && strncmp(label, "llama.cpp/", 10) == 0 &&
-        plain_gguf_name(label + 10)) {
-        char dir[4096];
-        char path[sizeof g->llama_model];
-        models_directory(dir, sizeof dir);
-        int n = snprintf(path, sizeof path, "%s/%s", dir, label + 10);
-        if (dir[0] && n > 0 && (size_t)n < sizeof path && access(path, R_OK) == 0)
-            memcpy(g->llama_model, path, (size_t)n + 1);
+    if (!codex && !grok && !claude && strncmp(label, "llama.cpp/", 10) == 0) {
+        const char *rest = label + 10;
+        if (harness_name(rest))
+            snprintf(g->ollama_model, sizeof g->ollama_model, "%s", rest);
+        else if (plain_gguf_name(rest)) {
+            char dir[4096];
+            char path[sizeof g->llama_model];
+            models_directory(dir, sizeof dir);
+            int n = snprintf(path, sizeof path, "%s/%s", dir, rest);
+            if (dir[0] && n > 0 && (size_t)n < sizeof path && access(path, R_OK) == 0)
+                memcpy(g->llama_model, path, (size_t)n + 1);
+        }
     }
     if (codex || grok || claude) {
         const char *model = strchr(label, '/');
@@ -808,20 +829,41 @@ static void discover_ollama(game *g)
     pty_stop(&menu->discovery);
     menu->loading = false;
     menu->catalog_provider = 0;
-    if (!g->spawn) return;
+    menu->filling_harness = false;
+    if (!g->spawn) {
+        menu->listing_ollama = false;
+        return;
+    }
     clear_models(menu);
     menu->line_length = 0;
+    menu->listing_ollama = true;
     snprintf(helper, sizeof helper, "%s/libexec/puzzllm-ollama", g->root);
     menu->loading = pty_spawn(&menu->discovery, argv, NULL, 80, 24);
     menu->load_failed = !menu->loading;
+    if (!menu->loading) menu->listing_ollama = false;
 }
 
-/* The draft-and-judge harness is picked one part at a time: each choice is a
- * longer name, and the helper lists the names one pick further on. A name
- * with its judge ("/J:") is complete and is selected like any other model. */
-static bool harness_incomplete(const char *name)
+/* llama.cpp rows for the draft-judge harness. Runs after the Ollama catalog
+ * so the two lists share one discovery process without mixing their rows. */
+static void start_harness_list(game *g)
 {
-    return !strncmp(name, "draft_judge_harness", 19) && !strstr(name, "/J:");
+    game_menu *menu = &g->menu;
+    char helper[4096];
+    char *argv[] = {helper, "list-harness", NULL};
+    if (!g->spawn || menu->harness_pick) return;
+    pty_stop(&menu->discovery);
+    menu->filling_harness = true;
+    menu->harness_count = 0;
+    if (menu->model_submenu == MENU_LOCAL) {
+        int base = menu->gguf_count > 0 ? menu->gguf_count : 1;
+        if (menu->model_selected >= base) menu->model_selected = 0;
+    }
+    menu->line_length = 0;
+    menu->catalog_provider = 0;
+    snprintf(helper, sizeof helper, "%s/libexec/puzzllm-ollama", g->root);
+    menu->loading = pty_spawn(&menu->discovery, argv, NULL, OLLAMA_NAME_CAP + 8, 24);
+    menu->load_failed = !menu->loading;
+    if (!menu->loading) menu->filling_harness = false;
 }
 
 static void harness_picker(game *g, const char *partial)
@@ -832,6 +874,10 @@ static void harness_picker(game *g, const char *partial)
     snprintf(name, sizeof name, "%s", partial);
     pty_stop(&menu->discovery);
     clear_models(menu);
+    menu->listing_ollama = false;
+    menu->filling_harness = false;
+    menu->harness_pick = true;
+    menu->model_submenu = MENU_LOCAL;
     menu->catalog_provider = 0;
     menu->model_selected = 0;
     menu->line_length = 0;
@@ -878,6 +924,9 @@ static void hosted_picker(game *g, int provider, bool effort)
     }
     pty_stop(&menu->discovery);
     clear_models(menu);
+    menu->listing_ollama = false;
+    menu->filling_harness = false;
+    menu->harness_pick = false;
     menu->models = calloc(1, sizeof *menu->models);
     if (!menu->models) { menu->loading = false; return; }
     snprintf(menu->models[0].name, sizeof menu->models[0].name, "Use configured default");
@@ -902,6 +951,19 @@ static void add_model(game_menu *menu)
     if (n == 0 || n >= sizeof menu->line) return;
     const char *name = menu->line + 1;
     const char *allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_";
+    if (menu->filling_harness) {
+        size_t len = n - 1;
+        if (menu->line[0] < '0' || menu->line[0] > '2' || len == 0 || len >= sizeof menu->harness[0].name)
+            return;
+        if (strspn(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.:/-") != len)
+            return;
+        if (!harness_name(name) || menu->harness_count >= HARNESS_ROWS) return;
+        model_option *row = &menu->harness[menu->harness_count++];
+        memset(row, 0, sizeof *row);
+        memcpy(row->name, name, len);
+        row->name[len] = 0;
+        return;
+    }
     if (menu->catalog_provider) {
         name = menu->line;
         size_t cap = menu->picking_effort ? sizeof ((game *)0)->hosted_effort : sizeof menu->pending_model;
@@ -918,9 +980,27 @@ static void add_model(game_menu *menu)
     model->thinking = menu->catalog_provider ? THINK_UNAVAILABLE : (thinking_support)(menu->line[0] - '0');
 }
 
-static void poll_models(game_menu *menu)
+static void sync_harness_selection(game *g)
 {
+    game_menu *menu = &g->menu;
+    int base;
+    if (menu->model_submenu != MENU_LOCAL || menu->harness_pick) return;
+    if (!harness_name(g->ollama_model)) return;
+    base = menu->gguf_count > 0 ? menu->gguf_count : 1;
+    if (menu->model_selected >= base) return;
+    for (int i = 0; i < menu->harness_count; i++) {
+        if (strcmp(menu->harness[i].name, g->ollama_model) == 0) {
+            menu->model_selected = base + i;
+            return;
+        }
+    }
+}
+
+static void poll_models(game *g)
+{
+    game_menu *menu = &g->menu;
     char buf[4096];
+    bool finished = false;
     for (int reads = 0; menu->loading && reads < 8; reads++) {
         long bytes = pty_read(&menu->discovery, buf, sizeof buf);
         if (bytes > 0) {
@@ -940,10 +1020,19 @@ static void poll_models(game_menu *menu)
                 menu->loading = false;
                 menu->load_failed = menu->discovery.exit_status != 0;
                 pty_stop(&menu->discovery);
+                finished = true;
             }
             break;
         }
     }
+    if (finished && menu->listing_ollama) {
+        menu->listing_ollama = false;
+        start_harness_list(g);
+    } else if (finished && menu->filling_harness) {
+        menu->filling_harness = false;
+    }
+    if (menu->model_submenu == MENU_LOCAL && !menu->harness_pick)
+        sync_harness_selection(g);
 }
 
 static void start_play(game *g)
@@ -1344,6 +1433,7 @@ static void select_local_model(game *g, const model_option *model)
     } else if (g->spawn && g->started && pty_poll_exit(&g->omp)) {
         restart_agent(g);
     }
+    g->menu.harness_pick = false;
     g->menu.model_submenu = 0;
     start_play(g);
 }
@@ -1624,12 +1714,27 @@ static void name_menu_key(game *g, const key_event *ev)
     snprintf(menu->notice, sizeof menu->notice, "Name: %s", menu->pull_name);
 }
 
+static int local_menu_count(const game_menu *menu)
+{
+    if (menu->harness_pick) return menu->count;
+    return (menu->gguf_count > 0 ? menu->gguf_count : 1) + menu->harness_count;
+}
+
+static void choose_harness_row(game *g, const model_option *row)
+{
+    if (!row || !harness_name(row->name)) return;
+    if (harness_incomplete(row->name)) harness_picker(g, row->name);
+    else select_local_model(g, row);
+}
+
 static void model_menu_key(game *g, const key_event *ev)
 {
     game_menu *menu = &g->menu;
     bool ollama = menu->model_submenu == MENU_OLLAMA;
     bool hosted = provider_name(menu->model_submenu) != NULL;
-    int count = (ollama || hosted) ? menu->count : (menu->gguf_count > 0 ? menu->gguf_count : 1);
+    bool local = menu->model_submenu == MENU_LOCAL;
+    int count = (ollama || hosted) ? menu->count : local ? local_menu_count(menu) : 0;
+    if (count > 0 && menu->model_selected >= count) menu->model_selected = count - 1;
     if (!count) return;
     switch (ev->key) {
     case KEY_UP:
@@ -1651,19 +1756,25 @@ static void model_menu_key(game *g, const key_event *ev)
                 hosted_picker(g, menu->model_submenu, true);
             }
         } else if (ollama) {
-            if (menu->count > 0 && harness_incomplete(menu->models[menu->model_selected].name))
-                harness_picker(g, menu->models[menu->model_selected].name);
-            else if (menu->count > 0)
+            if (menu->count > 0)
                 select_local_model(g, &menu->models[menu->model_selected]);
-        } else if (menu->gguf_count > 0) {
-            char path[sizeof g->llama_model];
-            if (gguf_path(menu, menu->model_selected, path, sizeof path))
-                choose_llama(g, path);
-            else
-                snprintf(menu->notice, sizeof menu->notice,
-                         "That GGUF is no longer in the models folder.");
-        } else {
-            choose_llama(g, NULL);
+        } else if (local && menu->harness_pick) {
+            if (menu->model_selected < menu->count)
+                choose_harness_row(g, &menu->models[menu->model_selected]);
+        } else if (local) {
+            int base = menu->gguf_count > 0 ? menu->gguf_count : 1;
+            if (menu->model_selected >= base)
+                choose_harness_row(g, &menu->harness[menu->model_selected - base]);
+            else if (menu->gguf_count > 0) {
+                char path[sizeof g->llama_model];
+                if (gguf_path(menu, menu->model_selected, path, sizeof path))
+                    choose_llama(g, path);
+                else
+                    snprintf(menu->notice, sizeof menu->notice,
+                             "That GGUF is no longer in the models folder.");
+            } else {
+                choose_llama(g, NULL);
+            }
         }
         break;
     default: break;
@@ -2109,6 +2220,7 @@ static void menu_key(game *g, const key_event *ev)
         if (menu->selected == MENU_LOCAL || menu->selected == MENU_OLLAMA) {
             menu->model_submenu = menu->selected;
             menu->model_selected = 0;
+            menu->harness_pick = false;
             if (menu->selected == MENU_LOCAL) {
                 scan_ggufs(menu);
                 for (int i = 0; i < menu->gguf_count && g->llama_model[0]; i++) {
@@ -2116,6 +2228,7 @@ static void menu_key(game *g, const key_event *ev)
                     if (gguf_path(menu, i, path, sizeof path) && strcmp(path, g->llama_model) == 0)
                         menu->model_selected = i;
                 }
+                sync_harness_selection(g);
             }
         }
         break;
@@ -2520,7 +2633,8 @@ static void press_room_button(game *g, room_button button)
         if (button == BUTTON_MODEL) {
             g->menu.page = MENU_PAGE_MODEL;
             g->menu.selected = g->use_codex ? MENU_CODEX : g->use_grok ? MENU_GROK :
-                               g->use_claude ? MENU_CLAUDE : g->ollama_model[0] ? MENU_OLLAMA : MENU_LOCAL;
+                               g->use_claude ? MENU_CLAUDE :
+                               (g->ollama_model[0] && !harness_name(g->ollama_model)) ? MENU_OLLAMA : MENU_LOCAL;
         }
         if (button == BUTTON_RESET_LEVEL || button == BUTTON_RESET_GAME) {
             g->menu.page = MENU_PAGE_RESET;
@@ -2607,6 +2721,15 @@ void game_key(game *g, const key_event *ev)
             }
             else if (provider_name(g->menu.model_submenu) && g->menu.picking_effort)
                 hosted_picker(g, g->menu.model_submenu, false);
+            else if (g->menu.harness_pick) {
+                g->menu.harness_pick = false;
+                g->menu.listing_ollama = false;
+                g->menu.filling_harness = false;
+                g->menu.loading = false;
+                g->menu.model_selected = 0;
+                discover_ollama(g);
+                sync_harness_selection(g);
+            }
             else if (g->menu.model_submenu) {
                 g->menu.model_submenu = 0;
                 if (g->menu.catalog_provider) discover_ollama(g);
@@ -3116,7 +3239,7 @@ void game_update(game *g, double dt)
     yesno_poll(g);
     if (g->bench.mode) return;
     poll_prompt_count(&g->menu);
-    poll_models(&g->menu);
+    poll_models(g);
     poll_fetch(&g->menu);
     bool agent_busy = false;
     if (g->spawn) {
@@ -3294,6 +3417,26 @@ static const char *configured_gguf_label(void)
     return leaf && leaf[1] ? leaf + 1 : weights;
 }
 
+/* GGUF rows, then draft-judge harness rows. The GGUF count itself is unchanged.
+ * With no GGUF file, row 0 stays the configured default. */
+static int fill_local_rows(const game_menu *menu, model_option *out, int cap)
+{
+    int n = 0;
+    if (menu->gguf_count <= 0) {
+        if (n < cap) {
+            memset(&out[n], 0, sizeof out[n]);
+            snprintf(out[n].name, sizeof out[n].name, "%s", configured_gguf_label());
+            n++;
+        }
+    } else {
+        for (int i = 0; i < menu->gguf_count && n < cap; i++)
+            out[n++] = menu->gguf[i];
+    }
+    for (int i = 0; i < menu->harness_count && n < cap; i++)
+        out[n++] = menu->harness[i];
+    return n;
+}
+
 void game_render(game *g, sr_canvas *c)
 {
     if (g->bench.open) { yesno_draw(c, &g->bench); return; }
@@ -3316,13 +3459,25 @@ void game_render(game *g, sr_canvas *c)
     else if (g->menu.model_submenu) {
         bool ollama_list = g->menu.model_submenu == MENU_OLLAMA;
         const char *provider = provider_name(g->menu.model_submenu);
+        bool local = g->menu.model_submenu == MENU_LOCAL;
+        bool wizard = local && g->menu.harness_pick;
         char title[96];
+        model_option local_rows[32 + HARNESS_ROWS];
+        const model_option *rows;
+        int count;
         snprintf(title, sizeof title, "%s %s", provider ? provider : ollama_list ? "Ollama" : "llama.cpp",
                  provider && g->menu.picking_effort ? "effort" : "models");
-        render_model_menu(c, title, ollama_list, (ollama_list || provider) ? g->menu.models : g->menu.gguf,
-                          (ollama_list || provider) ? g->menu.count : g->menu.gguf_count,
+        if (ollama_list || provider || wizard) {
+            rows = g->menu.models;
+            count = g->menu.count;
+        } else {
+            rows = local_rows;
+            count = fill_local_rows(&g->menu, local_rows, (int)(sizeof local_rows / sizeof local_rows[0]));
+        }
+        render_model_menu(c, title, ollama_list, rows, count,
                           g->menu.model_selected, g->menu.loading, g->menu.load_failed,
-                          configured_gguf_label(), provider ? g->menu.notice : NULL);
+                          wizard ? NULL : configured_gguf_label(),
+                          provider || wizard || (local && g->menu.loading) ? g->menu.notice : NULL);
     } else if (g->menu.open)
         render_menu(c, g->menu.selected, v.agent_model,
                     g->started, g->sc.level + 1, g->menu.confirm_reset,

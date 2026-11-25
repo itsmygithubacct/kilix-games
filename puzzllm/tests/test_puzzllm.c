@@ -2716,6 +2716,12 @@ static void test_downloads(void)
     setenv("KILIX_LLM_MODELS_DIR", models, 1);
     setenv("PUZZLLM_FETCH", helper, 1);
     setenv("PUZZLLM_FETCH_LOG", log, 1);
+    {
+        char empty[2400];
+        snprintf(empty, sizeof empty, "%s/empty-diffusion", state);
+        mkdir(empty, 0700);
+        setenv("PUZZLLM_DIFFUSION_MODELS", empty, 1);
+    }
 
     menu_to(MENU_DL_GGUF_08);
     CHECK(!G.menu.fetching && access(log, F_OK) != 0, "browsing downloads leaves every model uninstalled");
@@ -3070,6 +3076,73 @@ static void test_start_and_reset_menu(void)
 
     menu_press(KEY_ENTER);
     CHECK(G.started && !G.menu.open && G.sc.level == 0, "start after reset enters level 1");
+    game_shutdown(&G);
+}
+
+static void test_draft_judge_lists_with_llama(void)
+{
+    char err[256], state[2300], models[2400], file[2500];
+    const char *ready = "draft_judge_harness/W:qwen3.5-0.8b:4/D:4/J:d3-2b";
+    rect button;
+    sub(state, sizeof state, "llama-harness");
+    CHECK(game_init(&G, ".", state, false, err, sizeof err), "llama harness menu: %s", err);
+    snprintf(models, sizeof models, "%s/models", state);
+    snprintf(file, sizeof file, "%s/Qwen3.5-0.8B-Q8_0.gguf", models);
+    mkdir(models, 0700);
+    write_file(file, "x", 1);
+    setenv("KILIX_LLM_MODELS_DIR", models, 1);
+    {
+        char empty[2400];
+        snprintf(empty, sizeof empty, "%s/empty-diffusion", state);
+        mkdir(empty, 0700);
+        setenv("PUZZLLM_DIFFUSION_MODELS", empty, 1);
+    }
+
+    menu_to(MENU_OLLAMA);
+    menu_press(KEY_ENTER);
+    CHECK(G.menu.model_submenu == MENU_OLLAMA && G.menu.count == 0 && G.menu.harness_count == 0,
+          "the Ollama list has no draft-judge row");
+    menu_press(KEY_ESCAPE);
+
+    menu_to(MENU_LOCAL);
+    menu_press(KEY_ENTER);
+    CHECK(G.menu.model_submenu == MENU_LOCAL && G.menu.gguf_count == 1 &&
+          !strcmp(G.menu.gguf[0].name, "Qwen3.5-0.8B-Q8_0.gguf") && G.menu.harness_count == 0,
+          "llama.cpp opens on its GGUF before harness rows are known");
+    snprintf(G.menu.harness[0].name, sizeof G.menu.harness[0].name, "draft_judge_harness");
+    snprintf(G.menu.harness[1].name, sizeof G.menu.harness[1].name, "%s", ready);
+    G.menu.harness_count = 2;
+    menu_press(KEY_END);
+    CHECK(G.menu.model_selected == 2 && G.menu.gguf_count == 1,
+          "harness rows follow the GGUF and do not change the GGUF count");
+    menu_press(KEY_UP);
+    menu_press(KEY_ENTER);
+    CHECK(G.menu.harness_pick && G.menu.model_submenu == MENU_LOCAL && !G.ollama_model[0] && G.menu.open,
+          "an unfinished harness stays on the llama.cpp list");
+    menu_press(KEY_ESCAPE);
+    CHECK(G.menu.model_submenu == MENU_LOCAL && !G.menu.harness_pick && G.menu.harness_count == 2,
+          "escape from the harness wizard returns to the llama.cpp list");
+    menu_press(KEY_END);
+    menu_press(KEY_ENTER);
+    CHECK(!G.menu.open && !strcmp(G.ollama_model, ready) && !G.use_codex,
+          "a finished harness selects like a llama.cpp model");
+
+    layout_set(LAYOUT_DEFAULT_W, LAYOUT_DEFAULT_H);
+    G.room_buttons = true;
+    button = layout_room_button(BUTTON_MODEL);
+    game_click(&G, button.x + 4, button.y + 4);
+    CHECK(G.menu.open && G.menu.page == MENU_PAGE_MODEL && G.menu.selected == MENU_LOCAL,
+          "the model button reopens llama.cpp for a harness");
+
+    menu_to(MENU_CAMPAIGN);
+    menu_press(KEY_ENTER);
+    CHECK(G.campaign && !strcmp(G.campaign_model, "llama.cpp/draft_judge_harness/W:qwen3.5-0.8b:4/D:4/J:d3-2b"),
+          "a campaign labels the harness as llama.cpp: %s", G.campaign_model);
+    game_shutdown(&G);
+    CHECK(game_init(&G, ".", state, false, err, sizeof err) && !strcmp(G.ollama_model, ready),
+          "reopening a campaign restores the harness: %s", G.ollama_model);
+    unsetenv("KILIX_LLM_MODELS_DIR");
+    unsetenv("PUZZLLM_DIFFUSION_MODELS");
     game_shutdown(&G);
 }
 
@@ -3465,6 +3538,7 @@ int main(void)
     test_codex_menu();
     test_hosted_picker();
     test_downloads();
+    test_draft_judge_lists_with_llama();
     test_yolo_menu();
     test_leaderboard();
     test_campaign();
