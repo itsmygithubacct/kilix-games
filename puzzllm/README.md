@@ -508,7 +508,10 @@ by this choice, and `PUZZLLM_KILIX_LLM` names a `kilix-llm` outside PATH.
 **d3-talk-units.** With `d3:2b` installed, the Ollama list also offers
 `d3-talk-units`. It is for the [Pi](https://pi.dev/) harness. Choosing it
 selects Pi and serves kilix-chat's d3-talk, which asks `d3:2b` for each
-next word, token or letter and gives that reply to Pi. The default unit is
+next word, token or letter and gives that reply to Pi. When Pi sends
+tools, d3 is asked whether the message needs one of them or an answer in
+words. A tool is called only when its arguments are text already in the
+message. A greeting is answered in words. The default unit is
 mixed. Mixed graded the same as words on a 30-message set (6 better, 5
 worse), and that set is not a blind test. A fresh, larger blind set is
 still needed before treating mixed as the better unit. It is the default
