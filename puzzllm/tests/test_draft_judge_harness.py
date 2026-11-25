@@ -45,7 +45,7 @@ class HarnessTests(unittest.TestCase):
         workers, drafts, judge = helper.parse_harness(helper.PAIR_2B)
         self.assertEqual((workers, drafts, judge), ([("qwen3.5-2b", 3)], 4, "d3-2b"))
         workers, drafts, judge = helper.parse_harness(helper.PAIR_4B)
-        self.assertEqual((workers, drafts, judge), ([("qwen3.5-4b", 1)], 4, "qwen3.5-4b"))
+        self.assertEqual((workers, drafts, judge), ([("qwen3.5-4b", 3)], 4, "qwen3.5-4b"))
 
     def test_the_harness_is_a_llama_cpp_row(self):
         ready = helper.READY_PAIR
@@ -143,10 +143,9 @@ class HarnessTests(unittest.TestCase):
             self.assertEqual(argv[argv.index("--worker") + 1], "qwen3.5-2b:3")
             self.assertEqual(argv[argv.index("--judge") + 1], "d3-2b")
 
-    def test_the_4b_judge_is_started_on_the_cpu(self):
+    def test_the_4b_row_uses_one_model_for_both_roles(self):
         with tempfile.TemporaryDirectory() as state:
             launcher = os.path.join(state, "kilix-llm")
-            fake_server = os.path.join(state, "llama-server")
             with open(launcher, "w") as handle:
                 handle.write('#!/bin/sh\n'
                              'if [ "$1" = devices ]; then\n'
@@ -154,11 +153,8 @@ class HarnessTests(unittest.TestCase):
                              '  exit 0\nfi\n'
                              'printf "%s\\n" "$@" > "$(dirname "$0")/argv"\n'
                              'while [ "$1" != --socket ]; do shift; done\n: > "$2"\nexec sleep 30\n')
-            with open(fake_server, "w") as handle:
-                handle.write("#!/bin/sh\nexit 0\n")
             os.chmod(launcher, os.stat(launcher).st_mode | stat.S_IXUSR)
-            os.chmod(fake_server, os.stat(fake_server).st_mode | stat.S_IXUSR)
-            env = dict(os.environ, PUZZLLM_KILIX_LLM=launcher, PUZZLLM_STACK_LLAMA_SERVER=fake_server)
+            env = dict(os.environ, PUZZLLM_KILIX_LLM=launcher)
             env.pop("PUZZLLM_GPU", None)
             env.pop("PUZZLLM_COMPUTE", None)
             done = subprocess.run([sys.executable, str(HELPER), "host", state, helper.PAIR_4B, "sh", "-c",
@@ -166,26 +162,10 @@ class HarnessTests(unittest.TestCase):
                                   env=env, capture_output=True, text=True, timeout=60)
             self.assertEqual((done.returncode, done.stdout), (0, "ok\n"), done.stderr)
             argv = pathlib.Path(state, "argv").read_text().split("\n")
-            self.assertEqual(argv[argv.index("--worker") + 1], "qwen3.5-4b:1")
+            self.assertEqual(argv[argv.index("--worker") + 1], "qwen3.5-4b:3")
             self.assertEqual(argv[argv.index("--judge") + 1], "qwen3.5-4b")
-            self.assertEqual(argv[argv.index("--judge-server") + 1],
-                             str(pathlib.Path(HELPER).parent / "puzzllm-cpu-llama"))
+            self.assertNotIn("--judge-server", argv)
             self.assertNotIn("--backend", argv)
-
-    def test_the_cpu_judge_drops_gpu_offload(self):
-        wrapper = pathlib.Path(HELPER).parent / "puzzllm-cpu-llama"
-        with tempfile.TemporaryDirectory() as state:
-            fake = os.path.join(state, "llama-server")
-            with open(fake, "w") as handle:
-                handle.write('#!/bin/sh\nprintf "%s\\n" "$@" > "$(dirname "$0")/got"\n')
-            os.chmod(fake, os.stat(fake).st_mode | stat.S_IXUSR)
-            done = subprocess.run([sys.executable, str(wrapper), "-m", "model.gguf", "-c", "4096",
-                                   "-ngl", "99", "--device", "Vulkan1", "--host", "sock"],
-                                  env=dict(os.environ, PUZZLLM_STACK_LLAMA_SERVER=fake),
-                                  capture_output=True, text=True, timeout=30)
-            self.assertEqual(done.returncode, 0, done.stderr)
-            got = pathlib.Path(state, "got").read_text().splitlines()
-            self.assertEqual(got, ["-m", "model.gguf", "-c", "4096", "--host", "sock", "-ngl", "0", "--device", "none"])
 
 
 if __name__ == "__main__":

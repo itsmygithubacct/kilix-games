@@ -53,9 +53,9 @@ READY_PAIR = f"{HARNESS}/W:qwen3.5-0.8b:4/D:4/J:d3-2b"
 # Three slots of the 2B were measured beside d3:2b: 2687 MiB for the worker and
 # 2498 MiB for the judge. The row is listed before the 2B file is downloaded.
 PAIR_2B = f"{HARNESS}/W:qwen3.5-2b:3/D:4/J:d3-2b"
-# One slot of the catalogue Q6 4B. A second copy of those weights does not fit
-# in video memory, so the judge of this row is started on the CPU.
-PAIR_4B = f"{HARNESS}/W:qwen3.5-4b:1/D:4/J:qwen3.5-4b"
+# The catalogue Q6 4B writes the drafts and then judges them in the same server.
+# Three slots at 32,768 tokens fit on a 6 GB GPU (5314 MiB). Four did not.
+PAIR_4B = f"{HARNESS}/W:qwen3.5-4b:3/D:4/J:qwen3.5-4b"
 # Catalogue ids a harness may download when the player selects it.
 LAZY_IDS = ("qwen3.5-2b", "d3-2b")
 
@@ -203,38 +203,6 @@ def stack_device(launcher):
     return (discrete or [found[0][0]])[0]
 
 
-def judge_on_cpu(workers, judge):
-    """True when the judge is a second copy of the 4B Q6 worker.
-
-    `stack` starts a llama-server for each role, and each one keeps its own copy
-    of the weights in video memory. Two copies of that file are larger than a
-    6 GB GPU, so the judge is a CPU process and the worker keeps the device.
-    """
-    return judge == "qwen3.5-4b" and any(model == "qwen3.5-4b" for model, _ in workers)
-
-
-def cpu_judge_server():
-    """The launcher `stack` runs instead of its own server for a CPU judge."""
-    path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "puzzllm-cpu-llama")
-    if not (os.path.isfile(path) and os.access(path, os.X_OK)):
-        raise ValueError("the CPU judge launcher is missing")
-    return path
-
-
-def vulkan_llama_server(launcher):
-    """The Vulkan llama-server next to a stack checkout, or PUZZLLM_STACK_LLAMA_SERVER."""
-    named = os.environ.get("PUZZLLM_STACK_LLAMA_SERVER")
-    if named and os.path.isfile(named) and os.access(named, os.X_OK):
-        return named
-    if not launcher:
-        return None
-    path = os.path.join(os.path.dirname(os.path.realpath(launcher)),
-                        "build", "llama.cpp-vulkan", "bin", "llama-server")
-    if os.path.isfile(path) and os.access(path, os.X_OK):
-        return path
-    return None
-
-
 def ensure_lazy(name):
     """Download the 2B harness weights when they are not installed yet.
 
@@ -289,8 +257,6 @@ def harness_argv(name, sock, journal):
             "--ctx", os.environ.get("PUZZLLM_CTX") or "32768", "--drafts", str(drafts), "--judge", judge]
     for model, slots in workers:
         argv += ["--worker", f"{model}:{slots}"]
-    if judge_on_cpu(workers, judge) and os.environ.get("PUZZLLM_COMPUTE") != "cpu":
-        argv += ["--judge-server", cpu_judge_server()]
     if os.environ.get("PUZZLLM_COMPUTE") == "cpu":
         argv += ["--backend", "cpu"]
     else:
@@ -846,20 +812,13 @@ def workspace_write_schema(state, original):
 def run_harness(state, model, argv):
     """Start `kilix-llm stack serve` on the socket the sandbox mounts, then the agent."""
     ensure_lazy(model)
-    workers, _, judge = parse_harness(model)
-    env = os.environ.copy()
-    if judge_on_cpu(workers, judge) and os.environ.get("PUZZLLM_COMPUTE") != "cpu":
-        server = vulkan_llama_server(kilix_llm())
-        if not server:
-            raise ValueError("llama-server for the CPU judge was not found")
-        env["PUZZLLM_STACK_LLAMA_SERVER"] = server
     with tempfile.TemporaryDirectory(prefix="ollama-", dir=os.path.abspath(state)) as directory:
         sock = os.path.join(directory, "socket")
         log_path = os.path.join(os.path.abspath(state), "draft-judge-harness.log")
         with open(log_path, "ab") as log:
             stack = subprocess.Popen(
                 harness_argv(model, sock, os.path.join(os.path.abspath(state), "draft-judge.jsonl")),
-                stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env)
+                stdin=subprocess.DEVNULL, stdout=log, stderr=log)
         child = None
 
         def terminate(*_):
