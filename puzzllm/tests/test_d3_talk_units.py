@@ -3,10 +3,13 @@ import http.server
 import json
 import os
 import runpy
+import socket
+import socketserver
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -85,6 +88,56 @@ class D3TalkUnits(unittest.TestCase):
         self.assertEqual(argv[argv.index("--model") + 1], "d3-talk:d3:2b")
         self.assertEqual(argv[argv.index("--alias") + 1], "d3-talk-units")
         self.assertIn("serve", argv)
+
+    def test_a_slow_reply_is_not_cut_by_the_connect_timeout(self):
+        """Thirty seconds is only for connecting. A silent reply still arrives."""
+        class Slow(socketserver.BaseRequestHandler):
+            def handle(self):
+                data = b""
+                while b"\r\n\r\n" not in data:
+                    chunk = self.request.recv(4096)
+                    if not chunk:
+                        return
+                    data += chunk
+                time.sleep(0.25)
+                body = b"ok-late"
+                self.request.sendall(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\n" + body)
+
+        upstream = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Slow)
+        threading.Thread(target=upstream.serve_forever, daemon=True).start()
+        relay_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(relay_dir.cleanup)
+        path = os.path.join(relay_dir.name, "socket")
+        relay = self.bridge["TalkRelay"](path, self.bridge["TalkRelayHandler"])
+        relay.upstream_port = upstream.server_address[1]
+        threading.Thread(target=relay.serve_forever, daemon=True).start()
+        deadline = time.monotonic() + 2
+        while not os.path.exists(path):
+            if time.monotonic() > deadline:
+                self.fail("the relay socket did not appear")
+            time.sleep(0.01)
+        self.addCleanup(upstream.server_close)
+        self.addCleanup(upstream.shutdown)
+        self.addCleanup(relay.server_close)
+        self.addCleanup(relay.shutdown)
+        previous = self.bridge["CONNECT_TIMEOUT"]
+        self.bridge["CONNECT_TIMEOUT"] = 0.05
+        client = socket.socket(socket.AF_UNIX)
+        client.settimeout(2)
+        try:
+            client.connect(path)
+            client.sendall(b"GET /health HTTP/1.1\r\nHost: x\r\n\r\n")
+            received = b""
+            while b"ok-late" not in received:
+                chunk = client.recv(4096)
+                if not chunk:
+                    break
+                received += chunk
+        finally:
+            self.bridge["CONNECT_TIMEOUT"] = previous
+            client.close()
+        self.assertIn(b"ok-late", received)
 
 
 if __name__ == "__main__":

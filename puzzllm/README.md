@@ -511,7 +511,9 @@ selects Pi and serves kilix-chat's d3-talk, which asks `d3:2b` for each
 next word, token or letter and gives that reply to Pi. When Pi sends
 tools, d3 is asked whether the message needs one of them or an answer in
 words. A tool is called only when its arguments are text already in the
-message. A greeting is answered in words. The default unit is
+message. A greeting is answered in words. A reply that takes longer than 30
+seconds still reaches Pi. That limit only covers opening the link to
+kilix-chat. The default unit is
 mixed. Mixed graded the same as words on a 30-message set (6 better, 5
 worse), and that set is not a blind test. A fresh, larger blind set is
 still needed before treating mixed as the better unit. It is the default

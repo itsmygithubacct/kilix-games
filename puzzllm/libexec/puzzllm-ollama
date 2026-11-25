@@ -872,6 +872,18 @@ def last_log_line(path):
         return "no output"
 
 
+# Thirty seconds only to reach kilix-chat. The socket then waits for the
+# reply: d3-talk stays silent while it asks d3, often for longer than that.
+# A timeout left on the socket closes the agent's side mid-reply.
+CONNECT_TIMEOUT = 30
+
+
+def open_upstream(port):
+    upstream = socket.create_connection((HOST, port), timeout=CONNECT_TIMEOUT)
+    upstream.settimeout(None)
+    return upstream
+
+
 class TalkRelay(socketserver.ThreadingUnixStreamServer):
     """Carry the sandbox's HTTP to kilix-chat, which listens on loopback."""
     daemon_threads = True
@@ -882,7 +894,7 @@ class TalkRelay(socketserver.ThreadingUnixStreamServer):
 class TalkRelayHandler(socketserver.BaseRequestHandler):
     def handle(self):
         try:
-            upstream = socket.create_connection((HOST, self.server.upstream_port), timeout=30)
+            upstream = open_upstream(self.server.upstream_port)
         except OSError:
             return
         with upstream:
