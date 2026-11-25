@@ -51,17 +51,24 @@ class HarnessTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as state:
             launcher = os.path.join(state, "kilix-llm")
             with open(launcher, "w") as handle:  # records its arguments, then makes the socket
-                handle.write('#!/bin/sh\nprintf "%s\\n" "$@" > "$(dirname "$0")/argv"\n'
+                handle.write('#!/bin/sh\n'
+                             'if [ "$1" = devices ]; then\n'
+                             '  printf "%s\\n" "Vulkan0: Intel(R) UHD Graphics" "Vulkan1: Quadro RTX 3000"\n'
+                             '  exit 0\nfi\n'
+                             'printf "%s\\n" "$@" > "$(dirname "$0")/argv"\n'
                              'while [ "$1" != --socket ]; do shift; done\n: > "$2"\nexec sleep 30\n')
             os.chmod(launcher, os.stat(launcher).st_mode | stat.S_IXUSR)
             env = dict(os.environ, PUZZLLM_KILIX_LLM=launcher, PUZZLLM_CTX="16384")
+            env.pop("PUZZLLM_GPU", None)
+            env.pop("PUZZLLM_COMPUTE", None)
             done = subprocess.run([sys.executable, str(HELPER), "host", state, FULL, "sh", "-c",
                                    'test -e "$0" && echo ok', "@OLLAMA_SOCKET@"],
                                   env=env, capture_output=True, text=True, timeout=60)
             self.assertEqual((done.returncode, done.stdout), (0, "ok\n"), done.stderr)
             argv = pathlib.Path(state, "argv").read_text().split("\n")
             self.assertEqual(argv[:2], ["stack", "serve"])
-            for flag, value in (("--ctx", "16384"), ("--drafts", "10"), ("--judge", "d3-2b"), ("--name", FULL)):
+            for flag, value in (("--ctx", "16384"), ("--drafts", "10"), ("--judge", "d3-2b"),
+                                 ("--name", FULL), ("--device", "Vulkan1")):
                 self.assertEqual(argv[argv.index(flag) + 1], value)
             self.assertEqual([argv[i + 1] for i, a in enumerate(argv) if a == "--worker"],
                              ["qwen3.5-0.8b:4", "claude:1"])

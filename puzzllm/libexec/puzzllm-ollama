@@ -148,6 +148,32 @@ def harness_options(name, found):
             + [f"{name}/W:{model}" for model in found["workers"] if model not in used])
 
 
+def stack_device(launcher):
+    """The GPU for `stack serve`. PUZZLLM_GPU wins. With several devices, skip the integrated ones.
+
+    `stack` refuses to start when more than one GPU is present and no --device is given.
+    That exit tears the coding session down, and the game opens it again.
+    """
+    named = os.environ.get("PUZZLLM_GPU")
+    if named:
+        return named
+    try:
+        child = subprocess.run([launcher, "devices"], stdin=subprocess.DEVNULL,
+                               capture_output=True, text=True, timeout=20, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    found = []
+    for line in child.stdout.splitlines():
+        name, sep, description = line.partition(": ")
+        if sep and name and " " not in name:
+            found.append((name, description))
+    if len(found) <= 1:
+        return None
+    discrete = [name for name, description in found
+                if not any(skip in description for skip in ("Intel", "llvmpipe", "Microsoft"))]
+    return (discrete or [found[0][0]])[0]
+
+
 def harness_argv(name, sock, journal):
     workers, drafts, judge = parse_harness(name)
     if judge is None:
@@ -161,6 +187,10 @@ def harness_argv(name, sock, journal):
         argv += ["--worker", f"{model}:{slots}"]
     if os.environ.get("PUZZLLM_COMPUTE") == "cpu":
         argv += ["--backend", "cpu"]
+    else:
+        device = stack_device(launcher)
+        if device:
+            argv += ["--device", device]
     if os.environ.get("PUZZLLM_THINK") == "1":
         argv.append("--think")
     return argv
