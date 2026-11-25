@@ -505,6 +505,19 @@ context. Ratings and picks go to `draft-judge.jsonl` in the game state, and
 the harness's own messages to `draft-judge-harness.log`. Ollama is not used
 by this choice, and `PUZZLLM_KILIX_LLM` names a `kilix-llm` outside PATH.
 
+**d3-talk-units.** With `d3:2b` installed, the Ollama list also offers
+`d3-talk-units`. It is for the [Pi](https://pi.dev/) harness. Choosing it
+selects Pi and serves kilix-chat's d3-talk, which asks `d3:2b` for each
+next word, token or letter and gives that reply to Pi. The default unit is
+mixed. Mixed graded the same as words on a 30-message set (6 better, 5
+worse), and that set is not a blind test. A fresh, larger blind set is
+still needed before treating mixed as the better unit. It is the default
+because it can repeat a name or a number from the message, which word steps
+cannot. The row needs `kilix-chat` from the kilix-chat checkout, or
+`PUZZLLM_KILIX_CHAT` pointing at that launcher. Ollama must be running,
+because d3-talk asks `d3:2b` on this computer. Pi's own messages go to
+`d3-talk.log` in the game state.
+
 Ollama must be running locally. PuzzLLM reads the local model list using
 Python 3. It uses port 11434 by default and respects a loopback
 `OLLAMA_HOST`. Ollama models vary in their support for chat and tool calls.

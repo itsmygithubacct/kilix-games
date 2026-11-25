@@ -1421,6 +1421,12 @@ static void select_local_model(game *g, const model_option *model)
         g->thinking_enabled = false;
         g->thinking_support = support;
         snprintf(g->ollama_model, sizeof g->ollama_model, "%s", name);
+        /* This row is kilix-chat's d3-talk, for the Pi harness. */
+        if (strcmp(name, "d3-talk-units") == 0) {
+            g->use_pi = g->act.pi = true;
+            if (g->state_lock >= 0)
+                save_state_line(g->state, "harness", "pi");
+        }
         if (hosted_agent(g)) {
             poll_ranked_attempt(g);
             g->ranked_session_model[0] = 0;

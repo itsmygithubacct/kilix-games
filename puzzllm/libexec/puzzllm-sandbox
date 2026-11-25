@@ -602,6 +602,7 @@ agent)
     model_name="Qwen 3.5 (local)"
     if [ -n "$ollama" ]; then
         model_name="$ollama (Ollama)"
+        [ "$ollama" = d3-talk-units ] && model_name="d3-talk-units"
         args+=(--ro-bind @OLLAMA_SOCKET@ /opt/puzzllm/ollama.sock
                --ro-bind "$here/puzzllm-ollama" /opt/puzzllm/bin/puzzllm-ollama
                --ro-bind "$here/puzzllm-ollama-prompt.txt" /opt/puzzllm/ollama-prompt.txt

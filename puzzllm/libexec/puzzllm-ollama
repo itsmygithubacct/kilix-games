@@ -31,6 +31,10 @@ NAME = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_.:/-]{0,254}")
 # model rates it, and a low rating buys more drafts for the judge to pick from.
 # Ollama swaps the two on a GPU that cannot hold both. Offered when both are installed.
 HYBRIDS = {"qwen3.5-4b_draft_d3-4b_judge_ollama": ("qwen3.5:4b", "d3:4b")}
+# Pi talks to kilix-chat, which asks d3:2b for each next word, token or letter.
+# Offered when that Ollama model is installed. The game selects the Pi harness.
+D3_TALK = "d3-talk-units"
+D3_MODEL = "d3:2b"
 DRAFTS = 4                 # sampled drafts written when the first is not accepted
 DRAFT_ACCEPT = 0.9         # a first draft rated at least this is returned as is
 DRAFT_TEMPERATURE = 0.8
@@ -307,7 +311,10 @@ def installed_models():
 
 def offered_models():
     names = installed_models()
-    return names + [choice for choice, parts in HYBRIDS.items() if all(part in names for part in parts)]
+    rows = names + [choice for choice, parts in HYBRIDS.items() if all(part in names for part in parts)]
+    if D3_MODEL in names:
+        rows.append(D3_TALK)
+    return rows
 
 
 def model_metadata(model):
@@ -846,9 +853,126 @@ def run_harness(state, model, argv):
                 stack.kill()
 
 
+def chat_ready(port):
+    try:
+        connection = http.client.HTTPConnection(HOST, port, timeout=2)
+        connection.request("GET", "/health")
+        with connection.getresponse() as response:
+            response.read()
+            return response.status == 200
+    except (OSError, http.client.HTTPException):
+        return False
+
+
+def last_log_line(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as log:
+            return (log.read().strip().splitlines() or ["no output"])[-1]
+    except OSError:
+        return "no output"
+
+
+class TalkRelay(socketserver.ThreadingUnixStreamServer):
+    """Carry the sandbox's HTTP to kilix-chat, which listens on loopback."""
+    daemon_threads = True
+    allow_reuse_address = True
+    upstream_port = 0
+
+
+class TalkRelayHandler(socketserver.BaseRequestHandler):
+    def handle(self):
+        try:
+            upstream = socket.create_connection((HOST, self.server.upstream_port), timeout=30)
+        except OSError:
+            return
+        with upstream:
+            request = threading.Thread(target=forward, args=(self.request, upstream), daemon=True)
+            request.start()
+            forward(upstream, self.request)
+            try:
+                self.request.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            request.join()
+
+
+def kilix_chat_launcher():
+    """The kilix-chat that knows d3-talk. A set path is the only one used."""
+    override = os.environ.get("PUZZLLM_KILIX_CHAT")
+    if override:
+        if os.access(override, os.X_OK):
+            return override
+        raise ValueError("PUZZLLM_KILIX_CHAT is not an executable")
+    checkout = os.path.expanduser("~/gpu_terminal/kilix-apps/kilix-chat/kilix-chat")
+    if os.access(checkout, os.X_OK):
+        return checkout
+    found = shutil.which("kilix-chat")
+    if found:
+        return found
+    raise ValueError("kilix-chat was not found (set PUZZLLM_KILIX_CHAT)")
+
+
+def run_d3_talk(state, argv):
+    """Serve d3-talk through kilix-chat, then start the agent on that socket."""
+    if D3_MODEL not in installed_models():
+        raise ValueError(f"{D3_TALK} needs the Ollama model {D3_MODEL}")
+    launcher = kilix_chat_launcher()
+    log_path = os.path.join(os.path.abspath(state), "d3-talk.log")
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind((HOST, 0))
+        port = probe.getsockname()[1]
+    print("d3-talk-units: starting kilix-chat with d3:2b for the Pi harness.",
+          file=sys.stderr, flush=True)
+    with open(log_path, "ab") as log_file:
+        chat = subprocess.Popen(
+            [launcher, "--model", f"d3-talk:{D3_MODEL}", "--max-tokens", "256",
+             "serve", "--host", HOST, "--port", str(port), "--alias", D3_TALK],
+            stdin=subprocess.DEVNULL, stdout=log_file, stderr=subprocess.STDOUT)
+    try:
+        started = False
+        for _ in range(150):
+            if chat_ready(port):
+                started = True
+                break
+            if chat.poll() is not None:
+                break
+            time.sleep(0.2)
+        if not started:
+            raise ValueError(f"kilix-chat did not start: {last_log_line(log_path)}")
+        with tempfile.TemporaryDirectory(prefix="ollama-", dir=os.path.abspath(state)) as directory:
+            server = TalkRelay(os.path.join(directory, "socket"), TalkRelayHandler)
+            server.upstream_port = port
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            child = None
+
+            def terminate(*_):
+                if child is not None and child.poll() is None:
+                    child.terminate()
+
+            signal.signal(signal.SIGTERM, terminate)
+            signal.signal(signal.SIGHUP, terminate)
+            try:
+                child = subprocess.Popen(
+                    [os.path.join(directory, "socket") if arg == "@OLLAMA_SOCKET@" else arg for arg in argv])
+                return child.wait()
+            finally:
+                terminate()
+                server.shutdown()
+                server.server_close()
+    finally:
+        if chat.poll() is None:
+            chat.terminate()
+        try:
+            chat.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            chat.kill()
+
+
 def run_host(state, model, argv):
     if model.startswith(HARNESS):
         return run_harness(state, model, argv)
+    if model == D3_TALK:
+        return run_d3_talk(state, argv)
     if model not in offered_models():
         raise ValueError("the selected model is no longer installed")
     metadata = model_metadata(model)
