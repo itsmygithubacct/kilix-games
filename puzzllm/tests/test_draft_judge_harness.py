@@ -33,6 +33,13 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual(helper.harness_options(name, FOUND), [f"{name}/J:{m}" for m in FOUND["judges"]])
         self.assertEqual(helper.harness_options(FULL, FOUND), [])
 
+    def test_the_installed_pair_is_one_ready_row(self):
+        self.assertEqual(helper.ready_pairs(FOUND),
+                         ["draft_judge_harness/W:qwen3.5-0.8b:4/D:4/J:d3-2b"])
+        self.assertEqual(helper.ready_pairs({"workers": ["qwen3.5-4b"], "judges": ["d3-2b"]}), [])
+        workers, drafts, judge = helper.parse_harness(helper.READY_PAIR)
+        self.assertEqual((workers, drafts, judge), ([("qwen3.5-0.8b", 4)], 4, "d3-2b"))
+
     def test_bad_names_are_refused(self):
         for name in ("draft_judge_harness/D:4", "draft_judge_harness/W:a:9", "draft_judge_harness/W:a:1/J:x",
                      "draft_judge_harness/W:a/W:b:1", "draft_judge_harness/W:a:1/W:a:2/D:2/J:x",

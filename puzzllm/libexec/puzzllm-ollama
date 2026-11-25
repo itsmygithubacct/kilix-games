@@ -45,16 +45,48 @@ JUDGE_TEXT = 5000          # characters of the request and of each reply the jud
 HARNESS = "draft_judge_harness"
 HARNESS_SLOTS = 8
 HARNESS_DRAFTS = 16
+# One menu row: four slots of the 0.8B write the drafts, d3:2b picks one.
+# Four slots fit beside d3:2b on a 6 GB GPU at the 32,768-token context the game asks for.
+READY_PAIR = f"{HARNESS}/W:qwen3.5-0.8b:4/D:4/J:d3-2b"
+
+
+def _supports_stack(path):
+    """True when this launcher answers `stack choices`. The installed 0.1.0 kilix-llm does not."""
+    try:
+        child = subprocess.run([path, "stack", "choices", "--json"], stdin=subprocess.DEVNULL,
+                               capture_output=True, text=True, timeout=30, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return child.returncode == 0 and child.stdout.lstrip().startswith("{")
 
 
 def kilix_llm():
-    """The kilix-llm launcher: PUZZLLM_KILIX_LLM, then PATH, then Kilix's own install."""
-    named = os.environ.get("PUZZLLM_KILIX_LLM") or shutil.which("kilix-llm")
-    home = os.path.expanduser("~/.local/gpu_terminal/kilix-llm/kilix-llm")
-    for path in (named, home):
-        if path and os.path.isfile(path) and os.access(path, os.X_OK):
+    """A kilix-llm that has `stack`. An explicit PUZZLLM_KILIX_LLM is used as given.
+
+    Otherwise the first of Kilix's install, PATH, and the 0.2.4 stack checkout
+    that actually answers `stack choices`. PATH is often kilix-llm 0.1.0, which
+    has no stack command, so a hit there is not enough.
+    """
+    named = os.environ.get("PUZZLLM_KILIX_LLM")
+    if named and os.path.isfile(named) and os.access(named, os.X_OK):
+        return named
+    candidates = [
+        os.path.expanduser("~/.local/gpu_terminal/kilix-llm/kilix-llm"),
+        shutil.which("kilix-llm"),
+        os.path.expanduser("~/gpu_terminal/worktrees/024-stack-llm/kilix-llm"),
+    ]
+    for path in candidates:
+        if path and os.path.isfile(path) and os.access(path, os.X_OK) and _supports_stack(path):
             return path
     return None
+
+
+def ready_pairs(found):
+    """Complete harness names for pairs that are installed, offered as their own model row."""
+    workers, judges = set(found.get("workers") or []), set(found.get("judges") or [])
+    if "qwen3.5-0.8b" in workers and "d3-2b" in judges:
+        return [READY_PAIR]
+    return []
 
 
 def harness_choices():
@@ -803,8 +835,11 @@ def main():
         for name in offered_models():
             controls, _, _ = thinking_controls(model_metadata(name))
             print(controls + name, flush=True)
-        if harness_choices():
+        found = harness_choices()
+        if found:
             print("0" + HARNESS, flush=True)
+            for name in ready_pairs(found):
+                print("0" + name, flush=True)
     elif mode == "harness":
         found = harness_choices()
         if not found:
