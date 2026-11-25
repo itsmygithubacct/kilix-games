@@ -491,7 +491,13 @@ downloaded, and `codex` and `claude` when those commands are installed; the
 judge may also be a d3 decision model from the catalogue. The finished choice
 is one name, for example
 `draft_judge_harness/W:qwen3.5-0.8b:4/D:4/J:d3-2b`, and `PUZZLLM_OLLAMA_MODEL`
-accepts the same name. Unlike the `_ollama` choice above, the workers and the
+accepts the same name. The list also offers two finished rows.
+`draft_judge_harness/W:qwen3.5-2b:3/D:4/J:d3-2b` is shown before the 2B file
+is downloaded; choosing it downloads the missing catalogue weights and then
+loads them. `draft_judge_harness/W:qwen3.5-4b:1/D:4/J:qwen3.5-4b` is the
+catalogue Q6 4B drafting and judging its own drafts. That judge runs on the
+CPU, and the worker keeps the GPU, so the weights are not loaded twice into
+video memory. Unlike the `_ollama` choice above, the workers and the
 judge stay loaded together and the drafts are written at the same time, so
 every model must fit in memory at once; `kilix-llm stack fit` reports how many
 copies fit on this machine. Each worker slot has `PUZZLLM_CTX` tokens of
