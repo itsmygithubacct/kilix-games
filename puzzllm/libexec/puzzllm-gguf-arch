@@ -1,7 +1,8 @@
 #!/usr/bin/python3 -I
 """puzzllm-gguf-arch FILE - print a GGUF's architecture and context length.
 
-Only the metadata header is read. A file that is not GGUF prints nothing and
+With --classify, exit 0 for an ordinary architecture, 10 for text diffusion,
+and 1 for unreadable metadata. Only the metadata header is read. A file that is not GGUF prints nothing and
 exits 1, so callers treat it as an ordinary llama.cpp model and let
 llama-server report the problem.
 """
@@ -47,7 +48,7 @@ def value(source, kind):
     return struct.unpack(FORMATS[kind], read(source, SIZES[kind]))[0]
 
 
-def main(path):
+def main(path, classify=False):
     with open(path, "rb") as source:
         if read(source, 4) != b"GGUF":
             raise ValueError("not GGUF")
@@ -59,6 +60,13 @@ def main(path):
             key = text(source)
             (kind,) = struct.unpack("<I", read(source, 4))
             info[key] = value(source, kind)
+            if classify and key == "general.architecture":
+                arch = info[key]
+                if not isinstance(arch, str) or not arch:
+                    raise ValueError("no architecture")
+                return 10 if arch in ("llada", "llada-moe", "dream", "rnd1") else 0
+            if not classify and "general.architecture" in info and f"{info['general.architecture']}.context_length" in info:
+                break
     arch = info.get("general.architecture")
     if not isinstance(arch, str) or not arch:
         raise ValueError("no architecture")
@@ -68,6 +76,6 @@ def main(path):
 
 if __name__ == "__main__":
     try:
-        main(sys.argv[1])
+        sys.exit(main(sys.argv[-1], sys.argv[1] == "--classify"))
     except (IndexError, OSError, ValueError, struct.error):
         sys.exit(1)

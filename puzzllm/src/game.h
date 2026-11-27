@@ -33,7 +33,8 @@ typedef enum thinking_support {
 typedef struct model_option {
     char name[OLLAMA_NAME_CAP];
     thinking_support thinking;
-    bool diffusion;           /* a GGUF in the diffusion folder, served by kilix-chat */
+    bool diffusion;           /* architecture served by kilix-chat */
+    bool in_diffusion_folder;
 } model_option;
 
 typedef struct game_menu {

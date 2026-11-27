@@ -330,7 +330,7 @@ PUZZLLM_DIFFUSION_MODELS=$diffusion KILIX_LLM_MODELS_DIR=$models PUZZLLM_FETCH_F
 [ "$rc" -eq 0 ] && grep -qx 'saved tiny-diffusion.gguf' "$scratch/out" &&
     [ "$(cat "$diffusion/tiny-diffusion.gguf")" = "puzzllm-fetch-ok" ] && [ ! -e "$models/tiny-diffusion.gguf" ] &&
     pass "a diffusion GGUF is saved into the diffusion folder" || fail "diffusion fetch rc=$rc $(cat "$scratch/out")"
-out=$(env -u PUZZLLM_DIFFUSION_MODELS XDG_DATA_HOME="$scratch/xdg" PUZZLLM_FETCH_FIXTURE_ID=fixture \
+out=$(env -u PUZZLLM_DIFFUSION_MODELS XDG_DATA_HOME="$scratch/xdg" KILIX_LLM_MODELS_DIR="$models" PUZZLLM_FETCH_FIXTURE_ID=fixture \
     PUZZLLM_FETCH_FIXTURE_FILE=tiny-diffusion.gguf PUZZLLM_FETCH_FIXTURE_BYTES=$bytes \
     PUZZLLM_FETCH_FIXTURE_SHA=$sha PUZZLLM_FETCH_FIXTURE_URL=$url "$fetch" diffusion fixture); rc=$?
 [ "$rc" -eq 0 ] && [ -f "$scratch/xdg/puzzllm/diffusion/tiny-diffusion.gguf" ] &&

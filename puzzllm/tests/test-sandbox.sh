@@ -150,6 +150,15 @@ PY
         grep -q 'diffusion model tiny-llada ready; starting omp' "$scratch/diffusion-agent.log" &&
         pass "a diffusion GGUF reaches omp through kilix-chat" ||
         fail "diffusion agent chain: $(tail -n 8 "$scratch/diffusion-agent.log" | tr '\n' ' ')"
+    if PUZZLLM_COMPUTE=gpu PUZZLLM_KILIX_CHAT=$chat PUZZLLM_DIFFUSION_CLI=$here/tests/fake-diffusion/llama-diffusion-cli \
+            PUZZLLM_OMP=$here/tests/fake-omp PUZZLLM_MODEL=$diffusion_model \
+            timeout 60 "$sandbox" agent </dev/null >"$scratch/diffusion-gpu.log" 2>&1 &&
+            grep -q 'on GPU (Vulkan1)' "$scratch/diffusion-gpu.log" &&
+            grep -q 'fake-omp: wrote hello_world.txt' "$scratch/diffusion-gpu.log"; then
+        pass "diffusion GPU probe loads its bundled libraries and completes a request"
+    else
+        fail "diffusion GPU: $(tail -n 6 "$scratch/diffusion-gpu.log")"
+    fi
     grep -q 'id: "tiny-llada"' "$PUZZLLM_STATE/agent/models.yml" &&
         grep -q 'contextWindow: 4096' "$PUZZLLM_STATE/agent/models.yml" &&
         grep -q 'maxTokens: 512' "$PUZZLLM_STATE/agent/models.yml" &&

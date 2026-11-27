@@ -508,9 +508,14 @@ static void apply_locked_model(game *g, const char *label)
             char dir[4096];
             char path[sizeof g->llama_model];
             models_directory(dir, sizeof dir);
-            int n = snprintf(path, sizeof path, "%s/%s", dir, rest);
-            if (dir[0] && n > 0 && (size_t)n < sizeof path && access(path, R_OK) == 0)
-                memcpy(g->llama_model, path, (size_t)n + 1);
+            for (int folder = 0; folder < 2; folder++) {
+                if (folder == 1) diffusion_directory(dir, sizeof dir);
+                int n = snprintf(path, sizeof path, "%s/%s", dir, rest);
+                if (dir[0] && n > 0 && (size_t)n < sizeof path && access(path, R_OK) == 0) {
+                    memcpy(g->llama_model, path, (size_t)n + 1);
+                    break;
+                }
+            }
         }
     }
     if (codex || grok || claude) {
@@ -976,6 +981,7 @@ static void add_model(game_menu *menu)
     if (!list) return;
     menu->models = list;
     model_option *model = &list[menu->count++];
+    *model = (model_option){0};
     snprintf(model->name, sizeof model->name, "%.*s", (int)sizeof model->name - 1, name);
     model->thinking = menu->catalog_provider ? THINK_UNAVAILABLE : (thinking_support)(menu->line[0] - '0');
 }
@@ -1505,7 +1511,7 @@ static bool ollama_pull_name(const char *name)
     return true;
 }
 
-static void scan_gguf_folder(game_menu *menu, bool diffusion)
+static void scan_gguf_folder(game_menu *menu, const char *helper, bool diffusion)
 {
     char dir[4096];
     if (diffusion) diffusion_directory(dir, sizeof dir);
@@ -1522,20 +1528,35 @@ static void scan_gguf_folder(game_menu *menu, bool diffusion)
         n = snprintf(path, sizeof path, "%s/%s", dir, ent->d_name);
         if (n < 0 || (size_t)n >= sizeof path) continue;
         if (lstat(path, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0) continue;
+        pid_t child = fork();
+        if (child == 0) {
+            execl(helper, helper, "--classify", path, (char *)NULL);
+            _exit(127);
+        }
+        int status;
+        pid_t done;
+        if (child < 0) continue;
+        do { done = waitpid(child, &status, 0); } while (done < 0 && errno == EINTR);
+        if (done < 0 || !WIFEXITED(status)) continue;
+        int kind = WEXITSTATUS(status);
+        if (kind != 0 && kind != 10) continue;
         snprintf(menu->gguf[menu->gguf_count].name, sizeof menu->gguf[0].name, "%s", ent->d_name);
         menu->gguf[menu->gguf_count].thinking = THINK_UNAVAILABLE;
-        menu->gguf[menu->gguf_count].diffusion = diffusion;
+        menu->gguf[menu->gguf_count].diffusion = kind == 10;
+        menu->gguf[menu->gguf_count].in_diffusion_folder = diffusion;
         menu->gguf_count++;
     }
     closedir(folder);
 }
 
 /* llama.cpp GGUFs first (the default Qwen leads), then diffusion GGUFs, each by name. */
-static void scan_ggufs(game_menu *menu)
+static void scan_ggufs(game_menu *menu, const char *root)
 {
     menu->gguf_count = 0;
-    scan_gguf_folder(menu, false);
-    scan_gguf_folder(menu, true);
+    char helper[4096];
+    snprintf(helper, sizeof helper, "%s/libexec/puzzllm-gguf-arch", root);
+    scan_gguf_folder(menu, helper, false);
+    scan_gguf_folder(menu, helper, true);
     for (int i = 1; i < menu->gguf_count; i++) {
         model_option item = menu->gguf[i];
         int j = i;
@@ -1559,7 +1580,7 @@ static bool gguf_path(const game_menu *menu, int index, char *out, size_t cap)
     char dir[4096];
     int n;
     if (index < 0 || index >= menu->gguf_count) return false;
-    if (menu->gguf[index].diffusion) diffusion_directory(dir, sizeof dir);
+    if (menu->gguf[index].in_diffusion_folder) diffusion_directory(dir, sizeof dir);
     else models_directory(dir, sizeof dir);
     n = snprintf(out, cap, "%s/%s", dir, menu->gguf[index].name);
     return dir[0] && n > 0 && (size_t)n < cap && access(out, R_OK) == 0;
@@ -2252,7 +2273,7 @@ static void menu_key(game *g, const key_event *ev)
             menu->model_selected = 0;
             menu->harness_pick = false;
             if (menu->selected == MENU_LOCAL) {
-                scan_ggufs(menu);
+                scan_ggufs(menu, g->root);
                 for (int i = 0; i < menu->gguf_count && g->llama_model[0]; i++) {
                     char path[sizeof g->llama_model];
                     if (gguf_path(menu, i, path, sizeof path) && strcmp(path, g->llama_model) == 0)

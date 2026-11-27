@@ -10,7 +10,13 @@ import sys
 
 args = sys.argv[1:]
 if "--list-devices" in args:
-    print("Available devices:\n  Vulkan0: Stand-in GPU (6144 MiB, 6144 MiB free)")
+    if os.path.dirname(os.path.realpath(__file__)) not in os.getenv("LD_LIBRARY_PATH", "").split(":"):
+        sys.exit("diffusion runtime library directory missing")
+    if os.getenv("MESA_VK_DEVICE_SELECT") == "list":
+        print('  GPU 0: 1234:5678 "Stand-in GPU" discrete GPU 0000:01:00.0')
+        sys.exit(0)
+    print("Available devices:\n  Vulkan0: Integrated GPU (16000 MiB, 16000 MiB free)"
+          "\n  Vulkan1: Stand-in GPU (6144 MiB, 6144 MiB free)")
     sys.exit(0)
 log = args[args.index("--log-file") + 1]
 with open(os.path.join(os.path.dirname(log), "fake-diffusion-args.json"), "w") as out:

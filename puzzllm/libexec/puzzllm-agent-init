@@ -87,13 +87,24 @@ think_args=(--reasoning-budget 0)
 [ "${PUZZLLM_THINK:-0}" = 1 ] && think_args=()
 device_args=(--device none --gpu-layers 0)
 placement=CPU
+diffusion_device=${PUZZLLM_GPU:-}
 if [ "$compute" = gpu ] || [ -n "${PUZZLLM_GPU:-}" ]; then
     probe=/opt/puzzllm/llama/llama-server
     [ "${PUZZLLM_DIFFUSION:-0}" = 1 ] && probe=/opt/puzzllm/diffusion/llama-diffusion-cli
-    if ! "$probe" --list-devices >"$log" 2>&1 ||
+    if ! LD_LIBRARY_PATH="${probe%/*}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$probe" --list-devices >"$log" 2>&1 ||
        ! grep -Eq '^  [^[:space:]:]+: ' "$log"; then
         say "llama.cpp found no GPU inside the sandbox. Select CPU or check the GPU backend."
         exit 2
+    fi
+    # On hybrid Vulkan laptops the first device may be the integrated GPU.
+    # Match the discrete device by name: Mesa and llama.cpp number them differently.
+    if [ "${PUZZLLM_DIFFUSION:-0}" = 1 ] && [ -z "$diffusion_device" ] &&
+       [ "$(grep -c '^  Vulkan[0-9]*: ' "$log")" -gt 1 ]; then
+        discrete=$(MESA_VK_DEVICE_SELECT=list LD_LIBRARY_PATH="${probe%/*}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+            "$probe" --list-devices 2>&1 | sed -n 's/.*"\([^"]*\)" discrete GPU .*/\1/p' | head -n 1)
+        if [ -n "$discrete" ]; then
+            diffusion_device=$(awk -v name="$discrete" 'index($0, ": " name " (") { sub(":", "", $1); print $1; exit }' "$log")
+        fi
     fi
     device_args=(--gpu-layers 99)
     [ -n "${PUZZLLM_GPU:-}" ] && device_args+=(--device "$PUZZLLM_GPU")
@@ -104,9 +115,10 @@ if [ "${PUZZLLM_DIFFUSION:-0}" = 1 ]; then
     # Every turn is one llama-diffusion-cli run over the whole conversation.
     name="diffusion model $model_id"
     server_name=kilix-chat
-    chat_device=()
-    [ "$placement" = GPU ] && [ -n "${PUZZLLM_GPU:-}" ] && chat_device=(--device "$PUZZLLM_GPU")
-    say "starting $name on $placement through kilix-chat"
+    chat_device=(--device none)
+    [ "$placement" = GPU ] && chat_device=()
+    [ "$placement" = GPU ] && [ -n "$diffusion_device" ] && chat_device=(--device "$diffusion_device")
+    say "starting $name on $placement${diffusion_device:+ ($diffusion_device)} through kilix-chat"
     /usr/bin/python3 -I /opt/puzzllm/kilix-chat/kilix-chat --model /opt/puzzllm/model.gguf "${chat_device[@]}" \
         --max-tokens "${PUZZLLM_MAX_TOKENS:-512}" serve --host 127.0.0.1 --port "$port" --alias "$model_id" \
         >"$log" 2>&1 &

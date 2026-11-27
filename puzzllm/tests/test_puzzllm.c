@@ -2730,6 +2730,20 @@ static void wait_fetch(void)
     }
 }
 
+static void write_gguf_fixture(const char *path, const char *arch)
+{
+    /* GGUF v3: zero tensors, one string metadata entry. */
+    const char prefix[] = "GGUF\3\0\0\0" "\0\0\0\0\0\0\0\0" "\1\0\0\0\0\0\0\0"
+                          "\24\0\0\0\0\0\0\0" "general.architecture" "\10\0\0\0";
+    unsigned char length[8] = {(unsigned char)strlen(arch)};
+    FILE *out = fopen(path, "wb");
+    if (!out) return;
+    fwrite(prefix, 1, sizeof prefix - 1, out);
+    fwrite(length, 1, sizeof length, out);
+    fwrite(arch, 1, strlen(arch), out);
+    fclose(out);
+}
+
 static void test_downloads(void)
 {
     char err[256], state[2300], models[2400], helper[2400], log[2400], file[2500];
@@ -2740,10 +2754,10 @@ static void test_downloads(void)
         "if [ \"$1\" = gguf ]; then\n"
         "  mkdir -p -- \"$KILIX_LLM_MODELS_DIR\"\n"
         "  if [ \"$2\" = gemma4-e2b-q4-k-m ]; then\n"
-        "    printf x > \"$KILIX_LLM_MODELS_DIR/gemma-4-E2B-it-Q4_K_M.gguf\"\n"
+        "    cp \"$KILIX_LLM_MODELS_DIR/fixture\" \"$KILIX_LLM_MODELS_DIR/gemma-4-E2B-it-Q4_K_M.gguf\"\n"
         "    printf 'saved gemma-4-E2B-it-Q4_K_M.gguf\\n'; exit 0\n"
         "  fi\n"
-        "  printf x > \"$KILIX_LLM_MODELS_DIR/Qwen3.5-0.8B-Q8_0.gguf\"\n"
+        "  cp \"$KILIX_LLM_MODELS_DIR/fixture\" \"$KILIX_LLM_MODELS_DIR/Qwen3.5-0.8B-Q8_0.gguf\"\n"
         "  printf 'saved Qwen3.5-0.8B-Q8_0.gguf\\n'\n"
         "  exit 0\n"
         "fi\n"
@@ -2772,6 +2786,9 @@ static void test_downloads(void)
     snprintf(log, sizeof log, "%s/fetch.log", state);
     snprintf(file, sizeof file, "%s/Qwen3.5-0.8B-Q8_0.gguf", models);
     mkdir(models, 0700);
+    char fixture[2500];
+    snprintf(fixture, sizeof fixture, "%s/fixture", models);
+    write_gguf_fixture(fixture, "qwen");
     write_file(helper, script, strlen(script));
     chmod(helper, 0755);
     setenv("KILIX_LLM_MODELS_DIR", models, 1);
@@ -2861,20 +2878,25 @@ static void test_downloads(void)
     snprintf(diffusion_dir, sizeof diffusion_dir, "%s/diffusion", state);
     snprintf(diffusion_file, sizeof diffusion_file, "%s/A-llada.gguf", diffusion_dir);
     mkdir(diffusion_dir, 0700);
-    write_file(diffusion_file, "x", 1);
+    write_gguf_fixture(diffusion_file, "llada");
+    char misplaced[2500], invalid[2500];
+    snprintf(misplaced, sizeof misplaced, "%s/Z-ordinary.gguf", diffusion_dir);
+    write_gguf_fixture(misplaced, "qwen");
+    snprintf(invalid, sizeof invalid, "%s/tiny-diffusion.gguf", models);
+    write_file(invalid, "puzzllm-fetch-ok", 16);
     setenv("PUZZLLM_DIFFUSION_MODELS", diffusion_dir, 1);
     menu_to(MENU_LOCAL);
     menu_press(KEY_ENTER);
-    CHECK(G.menu.gguf_count == 3 && !G.menu.gguf[0].diffusion && !G.menu.gguf[1].diffusion &&
-          G.menu.gguf[2].diffusion && !strcmp(G.menu.gguf[2].name, "A-llada.gguf"),
+    CHECK(G.menu.gguf_count == 4 && !G.menu.gguf[0].diffusion && !G.menu.gguf[1].diffusion &&
+          !G.menu.gguf[2].diffusion && G.menu.gguf[3].diffusion && !strcmp(G.menu.gguf[3].name, "A-llada.gguf"),
           "diffusion GGUFs follow the llama.cpp GGUFs in the model list");
-    G.menu.model_selected = 2;
+    G.menu.model_selected = 3;
     menu_press(KEY_ENTER);
     CHECK(!strcmp(G.llama_model, diffusion_file), "choosing a diffusion GGUF passes its own folder's path: %s",
           G.llama_model);
     menu_to(MENU_LOCAL);
     menu_press(KEY_ENTER);
-    CHECK(G.menu.model_selected == 2, "the model list reopens on the chosen diffusion GGUF");
+    CHECK(G.menu.model_selected == 3, "the model list reopens on the chosen diffusion GGUF");
     menu_press(KEY_ESCAPE);
     unsetenv("PUZZLLM_DIFFUSION_MODELS");
 
@@ -3151,7 +3173,7 @@ static void test_draft_judge_lists_with_llama(void)
     snprintf(models, sizeof models, "%s/models", state);
     snprintf(file, sizeof file, "%s/Qwen3.5-0.8B-Q8_0.gguf", models);
     mkdir(models, 0700);
-    write_file(file, "x", 1);
+    write_gguf_fixture(file, "qwen");
     setenv("KILIX_LLM_MODELS_DIR", models, 1);
     {
         char empty[2400];
