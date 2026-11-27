@@ -2034,9 +2034,13 @@ static void menu_key(game *g, const key_event *ev)
     case KEY_ENTER:
         if (ev->action == 2) break;
         menu->notice[0] = 0;
-        if (menu->selected == MENU_BENCH) {
-            game_open_bench_menu(g);
-            break;
+        if (menu->page == MENU_PAGE_MODE) {
+            bool campaign = menu->selected == MENU_CAMPAIGN;
+            open_menu(g);
+            menu->selected = MENU_RESUME;
+            if (campaign == g->campaign) break;
+            /* Apply the same campaign transition as the in-game setting. */
+            menu->selected = MENU_CAMPAIGN;
         }
         if (menu->selected == MENU_CHAT) {
             open_chat(g);
@@ -2074,6 +2078,7 @@ static void menu_key(game *g, const key_event *ev)
                 snprintf(menu->notice, sizeof menu->notice, "Could not save the campaign setting.");
             else {
                 g->campaign = enabled;
+                menu->selected = MENU_RESUME;
                 if (enabled)
                     snprintf(menu->notice, sizeof menu->notice, "Game reset. Campaign locked to %s.", g->campaign_model);
                 else
@@ -2421,7 +2426,11 @@ bool game_init(game *g, const char *root, const char *state, bool spawn,
     game_enter_level(g, game_load_progress(state, g->levels.count));
     art_load_room(&g->room, root);
     g->started = !spawn;
-    if (spawn) open_menu(g);
+    if (spawn) {
+        g->menu.open = true;
+        g->menu.page = MENU_PAGE_MODE;
+        g->menu.selected = MENU_CAMPAIGN;
+    }
     return true;
 }
 
@@ -2744,6 +2753,7 @@ void game_key(game *g, const key_event *ev)
                 g->menu.page = MENU_PAGE_MODEL;
                 g->menu.selected = MENU_DOWNLOADS;
             }
+            else if (g->menu.open && g->menu.page == MENU_PAGE_MODE) g->quit = true;
             else if (g->menu.open && bench_category_back(g)) return;
             else if (g->menu.open && g->menu.page != MENU_PAGE_MAIN) {
                 int page = g->menu.page;
@@ -2751,11 +2761,15 @@ void game_key(game *g, const key_event *ev)
                 g->menu.selected = page == MENU_PAGE_MODEL ? MENU_MODEL :
                                    page == MENU_PAGE_SCORES ? MENU_SCORES :
                                    page == MENU_PAGE_DISPLAY ? MENU_DISPLAY :
-                                   page == MENU_PAGE_BENCH ? MENU_BENCH :
+                                   page == MENU_PAGE_BENCH ? MENU_RESUME :
                                    page == MENU_PAGE_BETWEEN ? MENU_BETWEEN : MENU_RESETS;
             }
             else if (!g->menu.open) open_menu(g);
             else if (g->started) g->menu.open = false;
+            else {
+                g->menu.page = MENU_PAGE_MODE;
+                g->menu.selected = g->campaign ? MENU_CAMPAIGN : MENU_PLAYGROUND;
+            }
         }
         return;
     }
@@ -2914,7 +2928,7 @@ void game_pointer(game *g, int x, int y, pointer_action action)
         if (action == POINTER_DOWN && !g->menu.confirm_reset && !g->menu.leaderboard_open &&
             !g->menu.details_open && !g->menu.model_submenu && !g->menu.prompt_edit && !g->menu.name_edit) {
             int item = menu_choice_at(g->menu.page, x, y);
-            if (item == MENU_MODEL || provider_name(item) || item == MENU_CAMPAIGN || item == MENU_BENCH || (item >= 0 && (g->menu.page == MENU_PAGE_BENCH ||
+            if (item == MENU_MODEL || provider_name(item) || item == MENU_CAMPAIGN || item == MENU_PLAYGROUND || (item >= 0 && (g->menu.page == MENU_PAGE_BENCH ||
                 g->menu.page == MENU_PAGE_YESNO || g->menu.page == MENU_PAGE_FREETEXT ||
                 g->menu.page == MENU_PAGE_CODING))) {
                 g->bench.redraw = true;

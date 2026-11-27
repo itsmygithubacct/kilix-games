@@ -106,9 +106,10 @@ Hints come one at a time, every 45 seconds or on H. Progress is kept in
 reached. If an agent or shell session ends, press Enter on its screen to
 start a new one.
 
-The game opens on its menu in this order: **Harness**, **Model**, then
-**Start game** (or resume, or continue a saved level). Below those are
-**Campaign**, **Scores**, **Display**, **Bench**, **Auto**, **Between levels**, **Reset**, and **Exit game**.
+The opening menu offers **Campaign** and **Playground**. Campaign resumes an
+active campaign or starts one at level 1 with the current model. Playground
+uses the ordinary room progression with an unlocked model. After choosing a
+mode, use the game menu to start or resume play, change settings, or view scores.
 Under **Model**, select Codex, Claude, or Grok, then choose a model and its effort level. Each list includes the configured default. Enter opens a group. Escape steps back one page, and closes the menu once
 play has started.
 
@@ -119,7 +120,7 @@ room and that room starts again. Auto stops in the last playable room.
 An eligible campaign is ranked there as soon as the door opens and the
 agent reports token use. The setting is remembered.
 
-**Bench** offers **Yes/No**, **Free Text** and **Coding**. Select a category and then a suite with the mouse or the arrow keys and Enter.
+The standalone **Kilix Bench** app and the legacy benchmark selector offer **Yes/No**, **Free Text** and **Coding**. Select a category and then a suite with the mouse or the arrow keys and Enter.
 Open the same selector in a separate terminal with `bin/puzzllm --bench-menu`
 while a campaign is running. Escape returns from a benchmark to the selector.
 

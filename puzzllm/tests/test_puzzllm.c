@@ -1520,6 +1520,38 @@ static void menu_close(void)
         menu_press(KEY_ESCAPE);
 }
 
+static void test_opening_modes(void)
+{
+    char err[256], state[2300];
+    int rows[3];
+    sub(state, sizeof state, "opening-modes");
+    CHECK(game_init(&G, ".", state, true, err, sizeof err), "opening menu: %s", err);
+    G.spawn = false;
+    CHECK(G.menu.open && G.menu.page == MENU_PAGE_MODE &&
+          menu_page_rows(G.menu.page, false, rows, 3) == 2 &&
+          rows[0] == MENU_CAMPAIGN && rows[1] == MENU_PLAYGROUND,
+          "startup offers Campaign and Playground");
+    menu_press(KEY_DOWN);
+    menu_press(KEY_ENTER);
+    CHECK(!G.campaign && G.menu.page == MENU_PAGE_MAIN && G.menu.selected == MENU_RESUME,
+          "Playground opens ordinary play");
+    menu_press(KEY_ESCAPE);
+    CHECK(G.menu.page == MENU_PAGE_MODE, "Back returns to the mode selector before play");
+    int y = 0;
+    while (y < L.h && menu_choice_at(G.menu.page, L.w/2, y) != MENU_CAMPAIGN) y++;
+    game_pointer(&G, L.w/2, y, POINTER_DOWN);
+    CHECK(G.campaign && G.menu.page == MENU_PAGE_MAIN && G.menu.selected == MENU_RESUME,
+          "clicking Campaign sets up the ranked game");
+    game_shutdown(&G);
+    CHECK(game_init(&G, ".", state, true, err, sizeof err), "reopen campaign: %s", err);
+    G.spawn = false;
+    menu_press(KEY_ENTER);
+    CHECK(G.campaign && G.menu.selected == MENU_RESUME, "Campaign resumes an existing run");
+    menu_press(KEY_ENTER);
+    CHECK(G.started && !G.menu.open, "Start enters the selected game");
+    game_shutdown(&G);
+}
+
 static void test_menu(void)
 {
     char err[256], state[2300];
@@ -1602,8 +1634,7 @@ static void test_bench_menu(void)
     CHECK(!strcmp(G.menu.notice, "Could not open kilix-chat."), "a silent helper failure is reported");
     unsetenv("PUZZLLM_CHAT");
     menu_close();
-    menu_to(MENU_BENCH);
-    menu_press(KEY_ENTER);
+    game_open_bench_menu(&G);
     CHECK(G.menu.page == MENU_PAGE_BENCH && !G.bench.open && G.menu.selected == MENU_YESNO,
           "Bench opens the suite picker with the Yes/No category selected");
     menu_press(KEY_ENTER);
@@ -1805,10 +1836,8 @@ static void test_bench_menu(void)
     menu_press(KEY_ESCAPE);
     CHECK(G.menu.page == MENU_PAGE_BENCH, "Back returns to categories");
     menu_press(KEY_ESCAPE);
-    CHECK(G.menu.page == MENU_PAGE_MAIN && G.menu.selected == MENU_BENCH, "Back returns to Bench");
-    int bench_y = 0;
-    while (bench_y < L.h && menu_choice_at(MENU_PAGE_MAIN, L.w/2, bench_y) != MENU_BENCH) bench_y++;
-    game_pointer(&G, L.w/2, bench_y, POINTER_DOWN);
+    CHECK(G.menu.page == MENU_PAGE_MAIN, "Back returns to the game menu");
+    game_open_bench_menu(&G);
     menu_press(KEY_ENTER);
     int boolq_y = 0;
     while (boolq_y < L.h && menu_choice_at(MENU_PAGE_YESNO, L.w/2, boolq_y) != MENU_BENCH_BOOLQ) boolq_y++;
@@ -3028,9 +3057,10 @@ static void test_start_and_reset_menu(void)
     CHECK(game_init(&G, ".", state, true, err, sizeof err), "interactive launch: %s", err);
     CHECK(G.menu.open && !G.started && G.omp.pid == 0 && G.shell.pid == 0,
           "interactive launch waits at menu before starting the terminals");
-    menu_press(KEY_ESCAPE);
-    CHECK(G.menu.open, "Escape keeps the initial menu open");
     G.spawn = false;  /* Drive the menu without running the terminal children. */
+    menu_press(KEY_DOWN);
+    menu_press(KEY_ENTER);
+    CHECK(G.menu.page == MENU_PAGE_MAIN && G.sc.level == 2, "Playground preserves saved progress");
     menu_to(MENU_LOCAL);
     menu_press(KEY_ENTER);
     CHECK(G.menu.model_submenu == MENU_LOCAL && !G.started,
@@ -3523,6 +3553,7 @@ int main(void)
         return 2;
     }
     snprintf(scratch, sizeof scratch, "%s", dir);
+    test_opening_modes();
     test_menu();
     test_bench_menu();
     test_agent_frames();

@@ -318,8 +318,9 @@ static void room_background(sr_canvas *c, const room_art *art, const char *style
 
 int menu_page_rows(int page, bool neuronte, int *out, int cap)
 {
+    static const int mode_rows[] = { MENU_CAMPAIGN, MENU_PLAYGROUND };
     static const int main_rows[] = {
-        MENU_HARNESS, MENU_MODEL, MENU_RESUME, MENU_CAMPAIGN, MENU_SCORES, MENU_DISPLAY, MENU_BENCH, MENU_CHAT, MENU_AUTO, MENU_BETWEEN, MENU_RESETS, MENU_QUIT
+        MENU_HARNESS, MENU_MODEL, MENU_RESUME, MENU_CAMPAIGN, MENU_SCORES, MENU_DISPLAY, MENU_CHAT, MENU_AUTO, MENU_BETWEEN, MENU_RESETS, MENU_QUIT
     };
     static const int model_rows[] = {
         MENU_CODEX, MENU_GROK, MENU_CLAUDE, MENU_LOCAL, MENU_OLLAMA,
@@ -343,7 +344,10 @@ int menu_page_rows(int page, bool neuronte, int *out, int cap)
     static const int text_rows[] = { MENU_KILIX_OPS, MENU_IFEVAL, MENU_GSM8K, MENU_STOP_TEXT };
     const int *rows = main_rows;
     int n = (int)(sizeof main_rows / sizeof main_rows[0]);
-    if (page == MENU_PAGE_MODEL) {
+    if (page == MENU_PAGE_MODE) {
+        rows = mode_rows;
+        n = 2;
+    } else if (page == MENU_PAGE_MODEL) {
         rows = model_rows;
         n = (int)(sizeof model_rows / sizeof model_rows[0]);
     } else if (page == MENU_PAGE_SCORES) {
@@ -410,6 +414,7 @@ void render_menu(sr_canvas *c, int selected, const char *active_model,
                  bool naming, bool auto_play, level_session_mode session_mode, bool level_cleanup)
 {
     static const char *const actions[] = {
+        [MENU_PLAYGROUND] = "Playground",
         [MENU_QUIT] = "Exit game", [MENU_RESET] = "Reset Game",
         [MENU_RESET_LEVEL] = "Reset Level",
         [MENU_MODEL_DETAILS] = "Model prompt and tools",
@@ -476,7 +481,7 @@ void render_menu(sr_canvas *c, int selected, const char *active_model,
         return;
     }
     art_menu_panel(c, x, y, width, height);
-    const char *title = page == MENU_PAGE_MODEL ? "Model" :
+    const char *title = page == MENU_PAGE_MODE ? "PuzzLLM" : page == MENU_PAGE_MODEL ? "Model" :
                         page == MENU_PAGE_SCORES ? "Scores" :
                         page == MENU_PAGE_DISPLAY ? "Display" :
                         page == MENU_PAGE_RESET ? "Reset" :
@@ -487,7 +492,11 @@ void render_menu(sr_canvas *c, int selected, const char *active_model,
                         page == MENU_PAGE_CODING ? "Coding" :
                         page == MENU_PAGE_BETWEEN ? "Between levels" : "Game menu";
     draw_text(c, x + 18, y + 13, title, 0xffde8c, 1);
-    if (page == MENU_PAGE_BENCH) snprintf(label, sizeof label, "Choose a benchmark category.");
+    if (page == MENU_PAGE_MODE)
+        snprintf(label, sizeof label, "%s", selected == MENU_PLAYGROUND ? "Play rooms with any model." :
+                 campaign ? "Continue your campaign with its locked model." :
+                            "Start at level 1 with the current model locked.");
+    else if (page == MENU_PAGE_BENCH) snprintf(label, sizeof label, "Choose a benchmark category.");
     else if (page == MENU_PAGE_YESNO) snprintf(label, sizeof label, "Each benchmark has its own rankings.");
     else if (page == MENU_PAGE_CODING) snprintf(label, sizeof label, "Code reasoning, function completion and terminal tasks.");
     else if (page == MENU_PAGE_FREETEXT) snprintf(label, sizeof label, "Grade generated answers on the local model.");
@@ -532,6 +541,7 @@ void render_menu(sr_canvas *c, int selected, const char *active_model,
             snprintf(label, sizeof label, "Clean up workspace each level: %s", level_cleanup ? "On" : "Off");
         else if (i == MENU_AUTO)
             snprintf(label, sizeof label, "Auto: %s", auto_play ? "On" : "Off");
+        else if (i == MENU_CAMPAIGN && page == MENU_PAGE_MODE) snprintf(label, sizeof label, "Campaign");
         else if (i == MENU_CAMPAIGN)
             snprintf(label, sizeof label, "Campaign: %s",
                      campaign && campaign_model && *campaign_model ? campaign_model : "Off");
@@ -551,6 +561,7 @@ void render_menu(sr_canvas *c, int selected, const char *active_model,
         text_line(c, x + 18, y + height - 48, notice, 0xa6b5c6, (width - 36) / CELL_W);
     draw_text(c, x + 18, y + height - 26,
               naming ? "Type an Ollama name    Enter pull    Esc cancel" :
+              page == MENU_PAGE_MODE ? "Up/Down move    Enter select    Esc quit" :
               page != MENU_PAGE_MAIN ? "Up/Down move    Enter select    Esc back" :
               started ? "Up/Down move    Enter select    Esc close" : "Up/Down move    Enter select",
               0xbccadb, 1);
