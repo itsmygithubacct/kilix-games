@@ -146,6 +146,18 @@ mount_pi() {
         args+=(--ro-bind "$(readlink -f "$node")" /opt/puzzllm/bin/node)
     fi
     args+=(--setenv PUZZLLM_PI_COMMAND "$pi_command")
+    local selection=default tools=() names=(read bash edit write grep find ls) i
+    if [[ -f $state/pi-tools ]]; then
+        selection=$(<"$state/pi-tools")
+    fi
+    if [[ $selection != default ]]; then
+        [[ $selection =~ ^[01]{7}$ ]] || die "Invalid Pi tool selection. Choose Model > Pi tools > Use Pi defaults."
+        for i in "${!names[@]}"; do
+            [[ ${selection:i:1} == 1 ]] && tools+=("${names[i]}")
+        done
+        local IFS=,
+        args+=(--setenv PUZZLLM_PI_TOOLS "${tools[*]:-none}")
+    fi
     fd=$(command -v fd || command -v fdfind || true)
     if [ -z "$fd" ]; then
         fd=$state/runtime/bin/fd

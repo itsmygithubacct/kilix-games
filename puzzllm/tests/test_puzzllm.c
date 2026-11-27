@@ -1520,6 +1520,38 @@ static void menu_close(void)
         menu_press(KEY_ESCAPE);
 }
 
+static void test_pi_tools_menu(void)
+{
+    char err[256], state[2300], preference[2400];
+    sub(state, sizeof state, "pi-tools-menu");
+    snprintf(preference, sizeof preference, "%s/pi-tools", state);
+    CHECK(game_init(&G, ".", state, false, err, sizeof err), "Pi tool setup: %s", err);
+    menu_to(MENU_PI_TOOLS);
+    menu_press(KEY_ENTER);
+    CHECK(G.menu.page == MENU_PAGE_PI_TOOLS && G.menu.selected == MENU_PI_READ && !*G.pi_tools,
+          "Pi defaults remain active until a tool is changed");
+    menu_press(KEY_DOWN);
+    menu_press(KEY_ENTER);
+    CHECK(!strcmp(G.pi_tools, "1011000") && file_contains(preference, "1011000"),
+          "keyboard toggle disables bash and saves the selection");
+    int y = 0;
+    while (y < L.h && menu_choice_at(G.menu.page, L.w/2, y) != MENU_PI_FIND) y++;
+    game_pointer(&G, L.w/2, y, POINTER_DOWN);
+    CHECK(!strcmp(G.pi_tools, "1011010"), "clicking find enables just that tool");
+    menu_press(KEY_ESCAPE);
+    CHECK(G.menu.page == MENU_PAGE_MODEL && G.menu.selected == MENU_PI_TOOLS,
+          "Back returns to the Pi tools row");
+    game_shutdown(&G);
+    CHECK(game_init(&G, ".", state, false, err, sizeof err) && !strcmp(G.pi_tools, "1011010"),
+          "custom Pi tool selection survives a restart");
+    menu_to(MENU_PI_TOOLS);
+    menu_press(KEY_ENTER);
+    menu_press(KEY_END);
+    menu_press(KEY_ENTER);
+    CHECK(!*G.pi_tools && file_contains(preference, "default"), "Pi defaults can be restored");
+    game_shutdown(&G);
+}
+
 static void test_opening_modes(void)
 {
     char err[256], state[2300];
@@ -3553,6 +3585,7 @@ int main(void)
         return 2;
     }
     snprintf(scratch, sizeof scratch, "%s", dir);
+    test_pi_tools_menu();
     test_opening_modes();
     test_menu();
     test_bench_menu();

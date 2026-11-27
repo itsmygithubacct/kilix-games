@@ -324,8 +324,10 @@ int menu_page_rows(int page, bool neuronte, int *out, int cap)
     };
     static const int model_rows[] = {
         MENU_CODEX, MENU_GROK, MENU_CLAUDE, MENU_LOCAL, MENU_OLLAMA,
-        MENU_MODEL_DETAILS, MENU_THINKING, MENU_COMPUTE, MENU_YOLO, MENU_DOWNLOADS
+        MENU_MODEL_DETAILS, MENU_THINKING, MENU_COMPUTE, MENU_PI_TOOLS, MENU_YOLO, MENU_DOWNLOADS
     };
+    static const int pi_rows[] = { MENU_PI_READ, MENU_PI_BASH, MENU_PI_EDIT, MENU_PI_WRITE,
+                                   MENU_PI_GREP, MENU_PI_FIND, MENU_PI_LS, MENU_PI_DEFAULTS };
     static const int score_rows[] = {
         MENU_LEADERBOARD, MENU_CAMPAIGN_BOARD, MENU_CLEAR_CAMPAIGN
     };
@@ -350,6 +352,9 @@ int menu_page_rows(int page, bool neuronte, int *out, int cap)
     } else if (page == MENU_PAGE_MODEL) {
         rows = model_rows;
         n = (int)(sizeof model_rows / sizeof model_rows[0]);
+    } else if (page == MENU_PAGE_PI_TOOLS) {
+        rows = pi_rows;
+        n = sizeof pi_rows / sizeof pi_rows[0];
     } else if (page == MENU_PAGE_SCORES) {
         rows = score_rows;
         n = (int)(sizeof score_rows / sizeof score_rows[0]);
@@ -409,11 +414,14 @@ int menu_choice_at(int page, int x, int y)
 
 void render_menu(sr_canvas *c, int selected, const char *active_model,
                  bool started, int level, bool confirm_reset, const char *notice, int support, bool thinking_enabled, const char *hosted_agent,
-                 bool pi, compute_mode compute, bool tooltips, bool room_buttons,
+                 bool pi, const char *pi_tools, compute_mode compute, bool tooltips, bool room_buttons,
                  bool campaign, const char *campaign_model, bool hints_file, bool yolo, int page,
                  bool naming, bool auto_play, level_session_mode session_mode, bool level_cleanup)
 {
     static const char *const actions[] = {
+        [MENU_PI_TOOLS] = "Pi tools >", [MENU_PI_DEFAULTS] = "Use Pi defaults",
+        [MENU_PI_READ] = "read", [MENU_PI_BASH] = "bash", [MENU_PI_EDIT] = "edit",
+        [MENU_PI_WRITE] = "write", [MENU_PI_GREP] = "grep", [MENU_PI_FIND] = "find", [MENU_PI_LS] = "ls",
         [MENU_PLAYGROUND] = "Playground",
         [MENU_QUIT] = "Exit game", [MENU_RESET] = "Reset Game",
         [MENU_RESET_LEVEL] = "Reset Level",
@@ -481,7 +489,7 @@ void render_menu(sr_canvas *c, int selected, const char *active_model,
         return;
     }
     art_menu_panel(c, x, y, width, height);
-    const char *title = page == MENU_PAGE_MODE ? "PuzzLLM" : page == MENU_PAGE_MODEL ? "Model" :
+    const char *title = page == MENU_PAGE_PI_TOOLS ? "Pi tools" : page == MENU_PAGE_MODE ? "PuzzLLM" : page == MENU_PAGE_MODEL ? "Model" :
                         page == MENU_PAGE_SCORES ? "Scores" :
                         page == MENU_PAGE_DISPLAY ? "Display" :
                         page == MENU_PAGE_RESET ? "Reset" :
@@ -492,7 +500,10 @@ void render_menu(sr_canvas *c, int selected, const char *active_model,
                         page == MENU_PAGE_CODING ? "Coding" :
                         page == MENU_PAGE_BETWEEN ? "Between levels" : "Game menu";
     draw_text(c, x + 18, y + 13, title, 0xffde8c, 1);
-    if (page == MENU_PAGE_MODE)
+    if (page == MENU_PAGE_PI_TOOLS)
+        snprintf(label, sizeof label, "%s", *pi_tools ? "Custom selection for the next Pi session." :
+                 "Using Pi defaults. Select a tool to customize.");
+    else if (page == MENU_PAGE_MODE)
         snprintf(label, sizeof label, "%s", selected == MENU_PLAYGROUND ? "Play rooms with any model." :
                  campaign ? "Continue your campaign with its locked model." :
                             "Start at level 1 with the current model locked.");
@@ -510,7 +521,10 @@ void render_menu(sr_canvas *c, int selected, const char *active_model,
             draw_fill(c, x + 11, row_y, width - 22, row_h - 2, 0x354356, 1);
             draw_fill(c, x + 11, row_y, 3, row_h - 2, 0xe0c070, 1);
         }
-        if (i == MENU_RESUME) {
+        if (i >= MENU_PI_READ && i <= MENU_PI_LS) {
+            bool on = *pi_tools ? pi_tools[i - MENU_PI_READ] == '1' : i <= MENU_PI_WRITE;
+            snprintf(label, sizeof label, "%s  %s", on ? "[x]" : "[ ]", actions[i]);
+        } else if (i == MENU_RESUME) {
             if (started) snprintf(label, sizeof label, "Resume game");
             else if (level > 1) snprintf(label, sizeof label, "Continue from level %d", level);
             else snprintf(label, sizeof label, "Start game");

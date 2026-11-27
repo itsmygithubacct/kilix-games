@@ -356,7 +356,7 @@ fi
 
 if PUZZLLM_HARNESS=pi PUZZLLM_PI=$here/tests/fake-pi PUZZLLM_OLLAMA_MODEL=test/agent:7b \
         timeout 20 "$sandbox" agent < /dev/null > "$scratch/pi.log" 2>&1 &&
-        grep -q 'fake-pi: asked' "$scratch/pi.log"; then
+        grep -q 'fake-pi: asked' "$scratch/pi.log" && grep -qx 'fake-pi tools=default' "$scratch/pi.log"; then
     pass "Pi asks for approval unless yolo is on"
 else
     fail "Pi approvals: $(tail -n 8 "$scratch/pi.log" | tr '\n' ' ')"
@@ -369,6 +369,25 @@ if PUZZLLM_YOLO=1 PUZZLLM_HARNESS=pi PUZZLLM_PI=$here/tests/fake-pi \
 else
     fail "Pi yolo: $(tail -n 8 "$scratch/pi-yolo.log" | tr '\n' ' ')"
 fi
+
+# Exercise the saved menu preference through bubblewrap and the actual agent init.
+for selection in 1000111 0000000 default; do
+    case $selection in
+        1000111) expected=read,grep,find,ls ;;
+        0000000) expected=none ;;
+        default) expected=default ;;
+    esac
+    printf '%s\n' "$selection" > "$PUZZLLM_STATE/pi-tools"
+    if PUZZLLM_HARNESS=pi PUZZLLM_PI=$here/tests/fake-pi \
+            PUZZLLM_LLAMA_SERVER=$here/tests/fake-llama/llama-server \
+            PUZZLLM_MODEL=$here/tests/fake-llama/model.gguf \
+            timeout 20 "$sandbox" agent </dev/null > "$scratch/pi-tools.log" 2>&1 &&
+            grep -qx "fake-pi tools=$expected" "$scratch/pi-tools.log"; then
+        pass "Pi received tool selection $expected"
+    else
+        fail "Pi tools $expected: $(tail -n 4 "$scratch/pi-tools.log")"
+    fi
+done
 
 script_state=$scratch/script-state
 rm -rf "$script_state"

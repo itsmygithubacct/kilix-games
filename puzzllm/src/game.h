@@ -156,6 +156,7 @@ typedef struct game {
     thinking_support thinking_support;
     bool thinking_enabled;
     compute_mode compute;
+    char pi_tools[8]; /* Seven on/off digits in menu order, or empty for Pi defaults. */
     bool tooltips, room_buttons, hints_file, campaign, auto_play;
     char campaign_model[SCORE_MODEL_CAP];
     level_session_mode session_mode;

@@ -384,6 +384,11 @@ Otherwise it installs a private copy of `fd` before starting the offline sandbox
 Switching restarts the agent in the same workspace. The choice is saved,
 and Pi stores its game configuration and session history under `pi/`.
 
+**Model → Pi tools** configures the built-in tools for the next Pi session.
+Toggle read, bash, edit, write, grep, find, or ls individually. Disabling
+all seven starts Pi with `--no-tools`. **Use Pi defaults** restores Pi's
+own tool selection. The choice is saved across game restarts.
+
 Choose **Codex (OpenAI)** to run the Codex CLI in the agent pane with the
 same game workspace. The option needs Codex CLI with permission-profile
 support and an internet connection. On first use, follow the device

@@ -33,13 +33,18 @@ health() {
 
 start_pi() {
     local thinking=off
-    local -a pi_yolo=()
+    local -a pi_yolo=() pi_tools=()
+    case ${PUZZLLM_PI_TOOLS:-} in
+        none) pi_tools=(--no-tools) ;;
+        "") ;;
+        *) pi_tools=(--tools "$PUZZLLM_PI_TOOLS") ;;
+    esac
     [ "${PUZZLLM_THINK:-0}" = 1 ] && thinking=medium
     [ "${PUZZLLM_YOLO:-0}" = 1 ] && pi_yolo=(--no-approve)
     exec "$PUZZLLM_PI_COMMAND" --provider puzzllm-local --model "$model_id" \
         --models "puzzllm-local/$model_id" --thinking "$thinking" \
         --session-dir "$PI_CODING_AGENT_DIR/sessions" \
-        --offline "${pi_yolo[@]}" --no-extensions --no-skills --no-prompt-templates \
+        --offline "${pi_tools[@]}" "${pi_yolo[@]}" --no-extensions --no-skills --no-prompt-templates \
         --no-context-files --no-themes \
         --append-system-prompt "Inspect the player shell as described in ~/docs/tmux.md." "$@"
 }

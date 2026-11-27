@@ -11,3 +11,13 @@ else
         *) printf 'fake-pi: asked\n' ;;
     esac
 fi
+
+tools=default
+while (($#)); do
+    case $1 in
+        --tools) shift; tools=${1:?missing tool list} ;;
+        --no-tools) tools=none ;;
+    esac
+    shift
+done
+printf 'fake-pi tools=%s\n' "$tools"

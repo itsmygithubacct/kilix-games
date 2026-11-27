@@ -2034,6 +2034,25 @@ static void menu_key(game *g, const key_event *ev)
     case KEY_ENTER:
         if (ev->action == 2) break;
         menu->notice[0] = 0;
+        if (menu->selected == MENU_PI_TOOLS) {
+            menu->page = MENU_PAGE_PI_TOOLS;
+            menu_move(g, 0);
+            break;
+        }
+        if (menu->page == MENU_PAGE_PI_TOOLS) {
+            char next[8];
+            snprintf(next, sizeof next, "%s", *g->pi_tools ? g->pi_tools : "1111000");
+            if (menu->selected == MENU_PI_DEFAULTS) next[0] = 0;
+            else {
+                int tool = menu->selected - MENU_PI_READ;
+                if (tool < 0 || tool > MENU_PI_LS - MENU_PI_READ) break;
+                next[tool] = next[tool] == '1' ? '0' : '1';
+            }
+            if (g->state_lock >= 0 && save_state_line(g->state, "pi-tools", *next ? next : "default"))
+                strcpy(g->pi_tools, next);
+            else snprintf(menu->notice, sizeof menu->notice, "Could not save Pi tools.");
+            break;
+        }
         if (menu->page == MENU_PAGE_MODE) {
             bool campaign = menu->selected == MENU_CAMPAIGN;
             open_menu(g);
@@ -2381,6 +2400,8 @@ bool game_init(game *g, const char *root, const char *state, bool spawn,
         return false;
     }
     g->compute = load_compute(state);
+    if (!load_preference(state, "pi-tools", g->pi_tools) || strlen(g->pi_tools) != 7 ||
+        strspn(g->pi_tools, "01") != 7) g->pi_tools[0] = 0;
     char harness[8];
     g->use_pi = g->act.pi = load_preference(state, "harness", harness) && strcmp(harness, "pi") == 0;
     char tips[8];
@@ -2749,6 +2770,10 @@ void game_key(game *g, const key_event *ev)
                 g->menu.model_submenu = 0;
                 if (g->menu.catalog_provider) discover_ollama(g);
             }
+            else if (g->menu.open && g->menu.page == MENU_PAGE_PI_TOOLS) {
+                g->menu.page = MENU_PAGE_MODEL;
+                g->menu.selected = MENU_PI_TOOLS;
+            }
             else if (g->menu.open && g->menu.page == MENU_PAGE_DOWNLOAD) {
                 g->menu.page = MENU_PAGE_MODEL;
                 g->menu.selected = MENU_DOWNLOADS;
@@ -2928,7 +2953,8 @@ void game_pointer(game *g, int x, int y, pointer_action action)
         if (action == POINTER_DOWN && !g->menu.confirm_reset && !g->menu.leaderboard_open &&
             !g->menu.details_open && !g->menu.model_submenu && !g->menu.prompt_edit && !g->menu.name_edit) {
             int item = menu_choice_at(g->menu.page, x, y);
-            if (item == MENU_MODEL || provider_name(item) || item == MENU_CAMPAIGN || item == MENU_PLAYGROUND || (item >= 0 && (g->menu.page == MENU_PAGE_BENCH ||
+            if (item == MENU_PI_TOOLS || (g->menu.page == MENU_PAGE_PI_TOOLS && item >= 0) ||
+                item == MENU_MODEL || provider_name(item) || item == MENU_CAMPAIGN || item == MENU_PLAYGROUND || (item >= 0 && (g->menu.page == MENU_PAGE_BENCH ||
                 g->menu.page == MENU_PAGE_YESNO || g->menu.page == MENU_PAGE_FREETEXT ||
                 g->menu.page == MENU_PAGE_CODING))) {
                 g->bench.redraw = true;
@@ -3503,7 +3529,7 @@ void game_render(game *g, sr_canvas *c)
                     g->started, g->sc.level + 1, g->menu.confirm_reset,
                     (g->menu.page == MENU_PAGE_FREETEXT || g->menu.page == MENU_PAGE_CODING) ?
                     g->menu.text_status : g->menu.notice,
-                    g->thinking_support, g->thinking_enabled, v.hosted_agent, g->use_pi,
+                    g->thinking_support, g->thinking_enabled, v.hosted_agent, g->use_pi, g->pi_tools,
                     g->compute, g->tooltips, g->room_buttons, g->campaign, g->campaign_model,
                     g->hints_file, g->yolo, g->menu.page, g->menu.name_edit, g->auto_play,
                     g->session_mode, g->level_cleanup);
