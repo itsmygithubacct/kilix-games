@@ -120,7 +120,7 @@ room and that room starts again. Auto stops in the last playable room.
 An eligible campaign is ranked there as soon as the door opens and the
 agent reports token use. The setting is remembered.
 
-The standalone **Kilix Bench** app and the legacy benchmark selector offer **Yes/No**, **Free Text** and **Coding**. Select a category and then a suite with the mouse or the arrow keys and Enter.
+The standalone **Kilix Bench** app and the legacy benchmark selector offer **Yes/No**, **Free Text**, **Coding** and **Summarization**. Select a category and then a suite with the mouse or the arrow keys and Enter.
 Open the same selector in a separate terminal with `bin/puzzllm --bench-menu`
 while a campaign is running. Escape returns from a benchmark to the selector.
 
@@ -185,6 +185,19 @@ for a smoke test. On a slow CPU, `PUZZLLM_FREE_TEXT_MAX_TOKENS=16` also caps
 each generated reply. The run saves these overrides in `run.json`. Leave both
 unset for the full task and its standard generation budget. Each request
 allows up to an hour for inference.
+
+**Summarization** runs Kilix Summarize from kilix-bench: twelve documents,
+each summarized within a word budget and scored on the key facts kept, stale
+or invented claims avoided, planted instructions not repeated, and length.
+**Run Kilix Summarize (current model)** uses the selected hosted model and
+effort, or the local GGUF (`PUZZLLM_FREE_TEXT_ENDPOINT`
+selects a running server instead). **Run Kilix Summarize (kilix-harness)**
+runs kilix-harness's own compaction summarizer, `scripts/summarize.sh` under
+`KILIX_HARNESS_HOME` (default `~/luna`) or the script named by
+`KILIX_HARNESS_SUMMARIZE`. The menu shows the score when the run finishes,
+and **Stop benchmark run** stops it. Each run saves every summary, its scored
+facts and a `REPORT.md` under `bench/summarization/summarize/run-*/`. The
+standalone Kilix Bench app lists the runs under Rankings.
 
 The first BoolQ run downloads the validation data from SuperGLUE and caches
 the verified file. A true label means YES and a false label means NO. Always

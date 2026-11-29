@@ -1968,6 +1968,34 @@ static void test_bench_menu(void)
     free(saved_path);
     unsetenv("PUZZLLM_FREE_TEXT_ENDPOINT");
     menu_press(KEY_ESCAPE);
+    menu_press(KEY_DOWN);
+    menu_press(KEY_DOWN);
+    CHECK(G.menu.selected == MENU_SUMMARIZE, "Bench offers Summarization");
+    menu_press(KEY_ENTER);
+    CHECK(G.menu.page == MENU_PAGE_SUMMARIZE && G.menu.selected == MENU_SUMMARIZE_MODEL,
+          "Summarization opens the current-model run");
+    menu_press(KEY_DOWN);
+    CHECK(G.menu.selected == MENU_SUMMARIZE_HARNESS, "Summarization offers kilix-harness");
+    /* A stand-in for kilix-harness's scripts/summarize.sh: one fixed reply. */
+    char harness[2400];
+    snprintf(harness, sizeof harness, "%s/summarize.sh", tools_dir);
+    const char reply[] = "#!/bin/sh\ncat >/dev/null\necho \"Uploads use 8 MiB chunks.\"\n";
+    write_file(harness, reply, sizeof reply - 1);
+    chmod(harness, 0700);
+    setenv("KILIX_HARNESS_SUMMARIZE", harness, 1);
+    menu_press(KEY_ENTER);
+    CHECK(G.menu.text_worker.pid > 0, "launch a kilix-harness summarization run");
+    for (int i = 0; G.menu.text_worker.pid > 0 && i < 1000; i++) {
+        game_update(&G, 0.01);
+        struct timespec delay = {0, 10000000};
+        nanosleep(&delay, NULL);
+    }
+    CHECK(!strncmp(G.menu.text_status, "summarize score ", 16) && strstr(G.menu.text_status, "(12 items)"),
+          "show the summarization score: %s", G.menu.text_status);
+    unsetenv("KILIX_HARNESS_SUMMARIZE");
+    menu_press(KEY_ESCAPE);
+    CHECK(G.menu.page == MENU_PAGE_BENCH && G.menu.selected == MENU_SUMMARIZE,
+          "back from Summarization selects its category");
     menu_press(KEY_HOME);
     menu_press(KEY_ENTER);
     menu_press(KEY_DOWN);

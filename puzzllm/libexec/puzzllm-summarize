@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Run Kilix Summarize for the game: puzzllm-summarize STATE PROVIDER MODEL EFFORT.
+
+PROVIDER is a hosted provider name, kilix-harness, or local. local uses
+PUZZLLM_FREE_TEXT_ENDPOINT (with PUZZLLM_FREE_TEXT_MODEL) when it is set and
+otherwise serves MODEL, a GGUF file, with llama.cpp. The last line printed is
+"summarize score N% (M items)" or "Failed: ...".
+"""
+from pathlib import Path
+import os
+import signal
+import subprocess
+import sys
+
+sys.dont_write_bytecode = True
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "third_party/kilix-bench/src"))
+
+
+def main(state, provider, model="", effort=""):
+    from kilix_bench.summarize.__main__ import main as summarize
+    argv = ["--state", state, "run"]
+    if provider == "local":
+        endpoint = os.environ.get("PUZZLLM_FREE_TEXT_ENDPOINT")
+        if endpoint:
+            argv += ["--provider", "endpoint", "--endpoint", endpoint,
+                     "--model", os.environ.get("PUZZLLM_FREE_TEXT_MODEL", "")]
+        else:
+            if not model:
+                os.environ.setdefault("PUZZLLM_ROOT", str(ROOT))
+                settings = subprocess.check_output([ROOT / "libexec/puzzllm-sandbox", "paths"], text=True)
+                model = dict(line.split("=", 1) for line in settings.splitlines() if "=" in line).get("model", "")
+            argv += ["--provider", "gguf", "--model", model]
+    else:
+        argv += ["--provider", provider, "--model", model]
+        if effort:
+            argv += ["--effort", effort]
+    return summarize(argv)
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
+    signal.signal(signal.SIGHUP, lambda signum, frame: sys.exit(128 + signum))
+    if not 3 <= len(sys.argv) <= 5:
+        print("Failed: usage: puzzllm-summarize STATE PROVIDER [MODEL [EFFORT]]", flush=True)
+        sys.exit(2)
+    try:
+        sys.exit(main(*sys.argv[1:]))
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print(f"Failed: {exc}", flush=True)
+        sys.exit(1)

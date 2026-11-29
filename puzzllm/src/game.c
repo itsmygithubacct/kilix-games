@@ -1959,19 +1959,42 @@ void game_open_bench_menu(game *g)
     g->bench.redraw = true;
 }
 
-static void text_run(game *g, const char *suite)
+static bool text_helper(game *g, const char *name, char *helper, size_t cap)
+{
+    if (snprintf(helper, cap, "%s/libexec/%s", g->root, name) < (int)cap) return true;
+    snprintf(g->menu.text_status, sizeof g->menu.text_status, "Game path too long.");
+    return false;
+}
+
+static void text_spawn(game *g, char **argv)
 {
     game_menu *m = &g->menu;
-    if (m->text_worker.pid > 0) return;
-    char helper[4096];
-    if (snprintf(helper, sizeof helper, "%s/libexec/puzzllm-free-text", g->root) >= (int)sizeof helper) {
-        snprintf(m->text_status, sizeof m->text_status, "Game path too long.");
-        return;
-    }
-    char *argv[] = {helper, (char *)suite, g->state, g->llama_model, NULL};
     m->text_len = 0;
     snprintf(m->text_status, sizeof m->text_status, "%s", pty_spawn(&m->text_worker, argv, NULL, 100, 24) ?
              "Starting benchmark..." : "Could not launch benchmark.");
+}
+
+static void text_run(game *g, const char *suite)
+{
+    char helper[4096];
+    if (g->menu.text_worker.pid > 0 || !text_helper(g, "puzzllm-free-text", helper, sizeof helper)) return;
+    char *argv[] = {helper, (char *)suite, g->state, g->llama_model, NULL};
+    text_spawn(g, argv);
+}
+
+/* Kilix Summarize on the selected hosted model, the local GGUF model (or the
+ * PUZZLLM_FREE_TEXT_ENDPOINT server), or kilix-harness's own summarizer. */
+static void summarize_run(game *g, bool harness)
+{
+    char helper[4096];
+    if (g->menu.text_worker.pid > 0 || !text_helper(g, "puzzllm-summarize", helper, sizeof helper)) return;
+    const char *provider = harness ? "kilix-harness" : g->use_codex ? "codex" : g->use_grok ? "grok" :
+                           g->use_claude ? "claude" : "local";
+    bool hosted = !harness && (g->use_codex || g->use_grok || g->use_claude);
+    char *argv[] = {helper, g->state, (char *)provider,
+                    harness ? "" : hosted ? g->hosted_model : g->llama_model,
+                    hosted ? g->hosted_effort : "", NULL};
+    text_spawn(g, argv);
 }
 
 static void poll_text(game *g)
@@ -2002,9 +2025,10 @@ static void poll_text(game *g)
 static bool bench_category_back(game *g)
 {
     int page = g->menu.page;
-    if (page != MENU_PAGE_YESNO && page != MENU_PAGE_FREETEXT && page != MENU_PAGE_CODING) return false;
+    if (page != MENU_PAGE_YESNO && page != MENU_PAGE_FREETEXT && page != MENU_PAGE_CODING &&
+        page != MENU_PAGE_SUMMARIZE) return false;
     game_open_bench_menu(g);
-    g->menu.selected = page == MENU_PAGE_CODING ? MENU_CODING :
+    g->menu.selected = page == MENU_PAGE_CODING ? MENU_CODING : page == MENU_PAGE_SUMMARIZE ? MENU_SUMMARIZE :
                        page == MENU_PAGE_YESNO ? MENU_YESNO : MENU_FREETEXT;
     return true;
 }
@@ -2225,9 +2249,13 @@ static void menu_key(game *g, const key_event *ev)
             menu_move(g, 0);
             break;
         }
-        if (menu->selected == MENU_CODING) {
-            menu->page = MENU_PAGE_CODING;
+        if (menu->selected == MENU_CODING || menu->selected == MENU_SUMMARIZE) {
+            menu->page = menu->selected == MENU_CODING ? MENU_PAGE_CODING : MENU_PAGE_SUMMARIZE;
             menu_move(g, 0);
+            break;
+        }
+        if (menu->selected == MENU_SUMMARIZE_MODEL || menu->selected == MENU_SUMMARIZE_HARNESS) {
+            summarize_run(g, menu->selected == MENU_SUMMARIZE_HARNESS);
             break;
         }
         if (menu->selected == MENU_CRUXEVAL || menu->selected == MENU_HUMANEVAL_PLUS ||
@@ -2977,6 +3005,7 @@ void game_pointer(game *g, int x, int y, pointer_action action)
             if (item == MENU_PI_TOOLS || (g->menu.page == MENU_PAGE_PI_TOOLS && item >= 0) ||
                 item == MENU_MODEL || provider_name(item) || item == MENU_CAMPAIGN || item == MENU_PLAYGROUND || (item >= 0 && (g->menu.page == MENU_PAGE_BENCH ||
                 g->menu.page == MENU_PAGE_YESNO || g->menu.page == MENU_PAGE_FREETEXT ||
+                g->menu.page == MENU_PAGE_SUMMARIZE ||
                 g->menu.page == MENU_PAGE_CODING))) {
                 g->bench.redraw = true;
                 g->menu.selected = item;
@@ -3548,7 +3577,8 @@ void game_render(game *g, sr_canvas *c)
     } else if (g->menu.open)
         render_menu(c, g->menu.selected, v.agent_model,
                     g->started, g->sc.level + 1, g->menu.confirm_reset,
-                    (g->menu.page == MENU_PAGE_FREETEXT || g->menu.page == MENU_PAGE_CODING) ?
+                    (g->menu.page == MENU_PAGE_FREETEXT || g->menu.page == MENU_PAGE_CODING ||
+                     g->menu.page == MENU_PAGE_SUMMARIZE) ?
                     g->menu.text_status : g->menu.notice,
                     g->thinking_support, g->thinking_enabled, v.hosted_agent, g->use_pi, g->pi_tools,
                     g->compute, g->tooltips, g->room_buttons, g->campaign, g->campaign_model,
