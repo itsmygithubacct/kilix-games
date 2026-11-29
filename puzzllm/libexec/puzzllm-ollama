@@ -34,6 +34,7 @@ HYBRIDS = {"qwen3.5-4b_draft_d3-4b_judge_ollama": ("qwen3.5:4b", "d3:4b")}
 # Pi talks to kilix-chat, which asks d3:2b for each next word, token or letter.
 # Offered when that Ollama model is installed. The game selects the Pi harness.
 D3_TALK = "d3-talk-units"
+DIRECT_D3 = "d3-talk-units-llama.cpp"
 D3_MODEL = "d3:2b"
 DRAFTS = 4                 # sampled drafts written when the first is not accepted
 DRAFT_ACCEPT = 0.9         # a first draft rated at least this is returned as is
@@ -924,21 +925,53 @@ def kilix_chat_launcher():
     raise ValueError("kilix-chat was not found (set PUZZLLM_KILIX_CHAT)")
 
 
-def run_d3_talk(state, argv):
+def direct_d3_launcher():
+    """Find a launcher with the d3 command without installing a model or runtime."""
+    override = os.environ.get("PUZZLLM_KILIX_LLM")
+    candidates = [override] if override else [
+        shutil.which("kilix-llm"),
+        os.path.expanduser("~/gpu_terminal/worktrees/024-integration-kilix-llm/kilix-llm")]
+    for path in candidates:
+        if path:
+            try:
+                result = subprocess.run([path, "d3", "--help"], capture_output=True,
+                                        stdin=subprocess.DEVNULL, timeout=10)
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+            if result.returncode == 0 and b"--backend" in result.stdout:
+                return path
+    return None
+
+
+def run_d3_talk(state, argv, model=D3_TALK):
     """Serve d3-talk through kilix-chat, then start the agent on that socket."""
-    if D3_MODEL not in installed_models():
+    env = os.environ.copy()
+    decision = D3_MODEL
+    if model == DIRECT_D3:
+        runtime = direct_d3_launcher()
+        if not runtime:
+            raise ValueError("The direct Pi harness requires kilix-llm with the d3 command.")
+        env["KILIX_CHAT_D3_LLM"] = runtime
+        compute = env.get("PUZZLLM_COMPUTE", "auto")
+        device = env.get("PUZZLLM_GPU")
+        gpu = compute == "gpu" or (compute == "auto" and device)
+        env["KILIX_D3_BACKEND"] = "vulkan" if gpu else "cpu"
+        if device and gpu:
+            env["KILIX_CHAT_D3_DEVICE"] = device
+        decision = "llama.cpp/d3-2b"
+    elif D3_MODEL not in installed_models():
         raise ValueError(f"{D3_TALK} needs the Ollama model {D3_MODEL}")
     launcher = kilix_chat_launcher()
     log_path = os.path.join(os.path.abspath(state), "d3-talk.log")
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.bind((HOST, 0))
         port = probe.getsockname()[1]
-    print("d3-talk-units: starting kilix-chat with d3:2b for the Pi harness.",
+    print(f"{model}: starting kilix-chat with {decision} for the Pi harness.",
           file=sys.stderr, flush=True)
     with open(log_path, "ab") as log_file:
         chat = subprocess.Popen(
-            [launcher, "--model", f"d3-talk:{D3_MODEL}", "--max-tokens", "256",
-             "serve", "--host", HOST, "--port", str(port), "--alias", D3_TALK],
+            [launcher, "--model", f"d3-talk:{decision}", "--max-tokens", "256",
+             "serve", "--host", HOST, "--port", str(port), "--alias", model], env=env,
             stdin=subprocess.DEVNULL, stdout=log_file, stderr=subprocess.STDOUT)
     try:
         started = False
@@ -983,8 +1016,8 @@ def run_d3_talk(state, argv):
 def run_host(state, model, argv):
     if model.startswith(HARNESS):
         return run_harness(state, model, argv)
-    if model == D3_TALK:
-        return run_d3_talk(state, argv)
+    if model in (D3_TALK, DIRECT_D3):
+        return run_d3_talk(state, argv, model)
     if model not in offered_models():
         raise ValueError("the selected model is no longer installed")
     metadata = model_metadata(model)
@@ -1075,6 +1108,8 @@ def main():
             controls, _, _ = thinking_controls(model_metadata(name))
             print(controls + name, flush=True)
     elif mode == "list-harness":
+        if direct_d3_launcher():
+            print("0" + DIRECT_D3, flush=True)
         for name in llama_rows(harness_choices()):
             print("0" + name, flush=True)
     elif mode == "harness":

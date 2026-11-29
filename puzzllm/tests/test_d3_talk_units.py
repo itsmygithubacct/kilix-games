@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 
@@ -88,6 +89,21 @@ class D3TalkUnits(unittest.TestCase):
         self.assertEqual(argv[argv.index("--model") + 1], "d3-talk:d3:2b")
         self.assertEqual(argv[argv.index("--alias") + 1], "d3-talk-units")
         self.assertIn("serve", argv)
+
+    def test_direct_row_launches_pi_without_an_ollama_service(self):
+        llm = Path(self.folder.name) / "kilix-llm"
+        llm.write_text("#!/bin/sh\n[ \"$1 $2\" = 'd3 --help' ] && echo --backend\n")
+        llm.chmod(0o755)
+        direct = self.bridge["DIRECT_D3"]
+        env = {"OLLAMA_HOST": "127.0.0.1:1", "PUZZLLM_KILIX_LLM": str(llm),
+               "PUZZLLM_KILIX_CHAT": str(self.launcher)}
+        with mock.patch.dict(os.environ, env):
+            self.assertEqual(self.bridge["direct_d3_launcher"](), str(llm))
+            self.assertEqual(self.bridge["run_host"](self.folder.name, direct,
+                                                     [sys.executable, "-c", "pass"]), 0)
+        argv = self.argv_path.read_text().splitlines()
+        self.assertEqual(argv[argv.index("--model") + 1], "d3-talk:llama.cpp/d3-2b")
+        self.assertEqual(argv[argv.index("--alias") + 1], direct)
 
     def test_a_slow_reply_is_not_cut_by_the_connect_timeout(self):
         """Thirty seconds is only for connecting. A silent reply still arrives."""

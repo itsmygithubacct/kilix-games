@@ -435,6 +435,16 @@ static bool harness_name(const char *name)
            (name[19] == 0 || name[19] == '/');
 }
 
+static bool direct_d3(const char *name)
+{
+    return name && strcmp(name, "d3-talk-units-llama.cpp") == 0;
+}
+
+static bool local_bridge_model(const char *name)
+{
+    return harness_name(name) || direct_d3(name);
+}
+
 /* The harness is picked one part at a time. A name with its judge ("/J:")
  * is complete and is selected like any other model. */
 static bool harness_incomplete(const char *name)
@@ -449,7 +459,7 @@ static void model_label_for(bool codex, bool grok, const char *ollama, const cha
     const char *weights = gguf && *gguf ? gguf : getenv("PUZZLLM_MODEL");
     const char *leaf = weights ? strrchr(weights, '/') : NULL;
     const char *hosted = codex ? "Codex" : grok ? "Grok" : NULL;
-    bool remote = ollama && *ollama && !harness_name(ollama);
+    bool remote = ollama && *ollama && !local_bridge_model(ollama);
     snprintf(model, sizeof model, "%s%s", hosted ? "" : (remote ? "Ollama/" : "llama.cpp/"),
              hosted ? hosted : ollama && *ollama ? ollama :
              weights && *weights ? (leaf ? leaf + 1 : weights) : "Qwen3.5-0.8B-Q8_0.gguf");
@@ -502,9 +512,10 @@ static void apply_locked_model(game *g, const char *label)
         snprintf(g->ollama_model, sizeof g->ollama_model, "%s", label + 7);
     if (!codex && !grok && !claude && strncmp(label, "llama.cpp/", 10) == 0) {
         const char *rest = label + 10;
-        if (harness_name(rest))
+        if (local_bridge_model(rest)) {
             snprintf(g->ollama_model, sizeof g->ollama_model, "%s", rest);
-        else if (plain_gguf_name(rest)) {
+            if (direct_d3(rest)) g->use_pi = g->act.pi = true;
+        } else if (plain_gguf_name(rest)) {
             char dir[4096];
             char path[sizeof g->llama_model];
             models_directory(dir, sizeof dir);
@@ -546,7 +557,7 @@ static void start_metrics(game *g)
     char helper[4096], pid[32];
     const char *gpu = getenv("PUZZLLM_GPU");
     const char *backend = g->use_codex ? "codex" : g->use_grok ? "grok" :
-                          g->use_claude ? "claude" : g->ollama_model[0] ? "ollama" : "llama";
+                          g->use_claude ? "claude" : g->ollama_model[0] && !direct_d3(g->ollama_model) ? "ollama" : "llama";
     bool cpu = g->compute == COMPUTE_CPU || (g->compute == COMPUTE_AUTO && (!gpu || !*gpu));
     char *argv[] = {helper, pid, (char *)backend, g->ollama_model, cpu ? "cpu" : "auto", NULL};
 
@@ -962,7 +973,7 @@ static void add_model(game_menu *menu)
             return;
         if (strspn(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.:/-") != len)
             return;
-        if (!harness_name(name) || menu->harness_count >= HARNESS_ROWS) return;
+        if (!local_bridge_model(name) || menu->harness_count >= HARNESS_ROWS) return;
         model_option *row = &menu->harness[menu->harness_count++];
         memset(row, 0, sizeof *row);
         memcpy(row->name, name, len);
@@ -991,7 +1002,7 @@ static void sync_harness_selection(game *g)
     game_menu *menu = &g->menu;
     int base;
     if (menu->model_submenu != MENU_LOCAL || menu->harness_pick) return;
-    if (!harness_name(g->ollama_model)) return;
+    if (!local_bridge_model(g->ollama_model)) return;
     base = menu->gguf_count > 0 ? menu->gguf_count : 1;
     if (menu->model_selected >= base) return;
     for (int i = 0; i < menu->harness_count; i++) {
@@ -1422,13 +1433,13 @@ static void select_local_model(game *g, const model_option *model)
         return;
     }
     thinking_support support = model ? model->thinking : bundled_thinking();
-    if (hosted_agent(g) ||
+    if (hosted_agent(g) || (direct_d3(name) && !g->use_pi) ||
         strcmp(name, g->ollama_model) != 0 || support != g->thinking_support) {
         g->thinking_enabled = false;
         g->thinking_support = support;
         snprintf(g->ollama_model, sizeof g->ollama_model, "%s", name);
         /* This row is kilix-chat's d3-talk, for the Pi harness. */
-        if (strcmp(name, "d3-talk-units") == 0) {
+        if (strcmp(name, "d3-talk-units") == 0 || direct_d3(name)) {
             g->use_pi = g->act.pi = true;
             if (g->state_lock >= 0)
                 save_state_line(g->state, "harness", "pi");
@@ -1749,7 +1760,7 @@ static int local_menu_count(const game_menu *menu)
 
 static void choose_harness_row(game *g, const model_option *row)
 {
-    if (!row || !harness_name(row->name)) return;
+    if (!row || !local_bridge_model(row->name)) return;
     if (harness_incomplete(row->name)) harness_picker(g, row->name);
     else select_local_model(g, row);
 }
@@ -2691,7 +2702,7 @@ static void press_room_button(game *g, room_button button)
             g->menu.page = MENU_PAGE_MODEL;
             g->menu.selected = g->use_codex ? MENU_CODEX : g->use_grok ? MENU_GROK :
                                g->use_claude ? MENU_CLAUDE :
-                               (g->ollama_model[0] && !harness_name(g->ollama_model)) ? MENU_OLLAMA : MENU_LOCAL;
+                               (g->ollama_model[0] && !local_bridge_model(g->ollama_model)) ? MENU_OLLAMA : MENU_LOCAL;
         }
         if (button == BUTTON_RESET_LEVEL || button == BUTTON_RESET_GAME) {
             g->menu.page = MENU_PAGE_RESET;

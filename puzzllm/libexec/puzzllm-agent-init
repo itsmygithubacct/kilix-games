@@ -64,7 +64,11 @@ if [ -n "${PUZZLLM_OLLAMA_MODEL:-}" ]; then
     for _ in $(seq 1 40); do
         if { exec 3<>"/dev/tcp/127.0.0.1/$port"; } 2>/dev/null; then
             exec 3>&-
-            say "using Ollama model $model_id (compute: $compute, requested ${PUZZLLM_CTX:-32768} context tokens)"
+            if [ "$model_id" = d3-talk-units-llama.cpp ]; then
+                say "using d3:2b through llama.cpp (4096 context tokens)"
+            else
+                say "using Ollama model $model_id (compute: $compute, requested ${PUZZLLM_CTX:-32768} context tokens)"
+            fi
             if [ -n "${PUZZLLM_PI_COMMAND:-}" ]; then
                 tool_prompt=${tool_prompt/and i (a short description)/and no other arguments}
             fi

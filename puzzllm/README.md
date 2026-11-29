@@ -511,6 +511,13 @@ context. Ratings and picks go to `draft-judge.jsonl` in the game state, and
 the harness's own messages to `draft-judge-harness.log`. Ollama is not used
 by this choice, and `PUZZLLM_KILIX_LLM` names a `kilix-llm` outside PATH.
 
+**Pi with direct llama.cpp.** Open the llama.cpp model list and select
+`d3-talk-units-llama.cpp`. This selects Pi and uses kilix-chat to turn d3's
+decisions into messages and Pi tool calls. The first decision starts
+`kilix-llm d3`, which installs the missing runtime, weights and licence.
+The model uses a 4,096-token context. The CPU and GPU compute settings select
+the CPU and Vulkan backends. This option also works with Ollama stopped.
+
 **d3-talk-units.** With `d3:2b` installed, the Ollama list also offers
 `d3-talk-units`. It is for the [Pi](https://pi.dev/) harness. Choosing it
 selects Pi and serves kilix-chat's d3-talk, which asks `d3:2b` for each

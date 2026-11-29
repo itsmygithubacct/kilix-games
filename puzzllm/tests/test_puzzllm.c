@@ -3230,6 +3230,30 @@ static void test_draft_judge_lists_with_llama(void)
     game_shutdown(&G);
 }
 
+static void test_direct_d3_selects_pi(void)
+{
+    char err[256], state[2300];
+    const char *name = "d3-talk-units-llama.cpp";
+    sub(state, sizeof state, "direct-d3");
+    CHECK(game_init(&G, ".", state, false, err, sizeof err), "direct d3 menu: %s", err);
+    menu_to(MENU_LOCAL);
+    menu_press(KEY_ENTER);
+    snprintf(G.menu.harness[0].name, sizeof G.menu.harness[0].name, "%s", name);
+    G.menu.harness_count = 1;
+    menu_press(KEY_END);
+    menu_press(KEY_ENTER);
+    CHECK(G.use_pi && G.act.pi && !strcmp(G.ollama_model, name) && !G.menu.open,
+          "the direct d3 row selects Pi and starts the room");
+    menu_to(MENU_CAMPAIGN);
+    menu_press(KEY_ENTER);
+    CHECK(!strcmp(G.campaign_model, "llama.cpp/d3-talk-units-llama.cpp"),
+          "campaign records direct d3 as a llama.cpp model");
+    game_shutdown(&G);
+    CHECK(game_init(&G, ".", state, false, err, sizeof err) && G.campaign && G.use_pi &&
+          !strcmp(G.ollama_model, name), "campaign restores direct d3 and Pi");
+    game_shutdown(&G);
+}
+
 static void test_harness_menu(void)
 {
     char err[256], state[2300];
@@ -3638,6 +3662,7 @@ int main(void)
     test_model_details_menu();
     test_start_and_reset_menu();
     test_harness_menu();
+    test_direct_d3_selects_pi();
     test_neuroterm();
     test_keys();
     test_levels();

@@ -74,6 +74,9 @@ ollama=${PUZZLLM_OLLAMA_MODEL:-}
 if [ -n "$ollama" ]; then
     [[ $ollama =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.:/-]{0,254}$ ]] || die "invalid Ollama model name"
     model_id=$ollama
+    if [ "$ollama" = d3-talk-units-llama.cpp ]; then
+        ctx=4096
+    fi
 fi
 
 command -v bwrap >/dev/null 2>&1 || die "bubblewrap (bwrap) is not installed"
@@ -216,6 +219,7 @@ llama_bin=$(find_llama)
 model=$(find_model)
 # A text diffusion GGUF cannot be loaded by llama-server; kilix-chat serves it.
 diffusion=0 kilix_chat= diffusion_cli= max_tokens=4096
+[ "$ollama" = d3-talk-units-llama.cpp ] && max_tokens=256
 if [ -z "${PUZZLLM_OLLAMA_MODEL:-}" ] && [ -n "$model" ] && [ -f "$model" ] &&
    read -r model_arch model_context < <("$here/puzzllm-gguf-arch" "$model" 2>/dev/null); then
     case "$model_arch" in
@@ -614,7 +618,7 @@ agent)
     model_name="Qwen 3.5 (local)"
     if [ -n "$ollama" ]; then
         model_name="$ollama (Ollama)"
-        [ "$ollama" = d3-talk-units ] && model_name="d3-talk-units"
+        case "$ollama" in d3-talk-units|d3-talk-units-llama.cpp) model_name=$ollama ;; esac
         args+=(--ro-bind @OLLAMA_SOCKET@ /opt/puzzllm/ollama.sock
                --ro-bind "$here/puzzllm-ollama" /opt/puzzllm/bin/puzzllm-ollama
                --ro-bind "$here/puzzllm-ollama-prompt.txt" /opt/puzzllm/ollama-prompt.txt
