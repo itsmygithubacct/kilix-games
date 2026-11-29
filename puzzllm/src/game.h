@@ -150,6 +150,7 @@ typedef struct game {
     char gguf_env[4608];
     char hosted_model[208], hosted_effort[40];
     bool use_codex;
+    bool use_kilix_harness; /* Codex turns run through kilix-harness's REPL. */
     bool use_grok;
     bool use_claude;
     bool use_pi;

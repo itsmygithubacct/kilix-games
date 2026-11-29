@@ -31,6 +31,8 @@
 #   PUZZLLM_CODEX          Codex CLI executable (default: codex on PATH)
 #   PUZZLLM_GROK           Native Grok Build executable
 #   PUZZLLM_CLAUDE         Claude Code executable (default: claude on PATH)
+#   PUZZLLM_KILIX_HARNESS  kilix-harness checkout (default: ~/luna); its REPL
+#                         plays Codex turns when the Codex harness is kilix-harness
 #   PUZZLLM_YOLO=1         skip harness approval prompts (off by default)
 #   PUZZLLM_OMP           omp binary (default: omp on PATH, then ~/.local/bin/omp)
 #   PUZZLLM_HARNESS       omp (default) or pi
@@ -333,7 +335,7 @@ esac
 # Only the shell server creates the socket. Every agent, including Grok,
 # connects to that same server from its own mount namespace.
 case "$mode" in
-agent|agent-exec|codex|grok|claude|shell|shell-exec)
+agent|agent-exec|codex|kilix-harness|grok|claude|shell|shell-exec)
     (umask 077 && mkdir -p "$state/tmux") || die "cannot create tmux state"
     tmux_mount=--ro-bind
     [ "$mode" = shell ] && tmux_mount=--bind
@@ -390,7 +392,7 @@ agent|agent-exec)
         done
     fi
     ;;
-codex)
+codex|kilix-harness)
     codex_bin=${PUZZLLM_CODEX:-$(command -v codex)}
     [ -n "$codex_bin" ] && [ -x "$codex_bin" ] ||
         die "Codex CLI not found (install codex or set PUZZLLM_CODEX)"
@@ -413,6 +415,19 @@ codex)
            --setenv PUZZLLM_YOLO "$yolo"
            --ro-bind "$here/puzzllm-codex-init" /opt/puzzllm/bin/puzzllm-codex-init)
     [ ! -r /etc/resolv.conf ] || args+=(--ro-bind /etc/resolv.conf /etc/resolv.conf)
+    if [ "$mode" = kilix-harness ]; then
+        # The checkout is read-only. Its conversation, config copy, records and
+        # tool log live in the game state, so play never touches the user's
+        # own kilix-harness history. Codex sign-in is shared with Codex mode.
+        harness_home=$(readlink -f "${PUZZLLM_KILIX_HARNESS:-$HOME/luna}")
+        [ -x "$harness_home/launch.sh" ] ||
+            die "kilix-harness not found (set PUZZLLM_KILIX_HARNESS to its checkout)"
+        (umask 077 && mkdir -p "$state/kilix-harness") || die "cannot create kilix-harness state"
+        args+=(--ro-bind "$harness_home" /opt/puzzllm/kilix-harness
+               --bind "$state/kilix-harness" /opt/puzzllm/kilix-harness-state
+               --setenv PUZZLLM_CODEX_BIN "$codex_command"
+               --ro-bind "$here/puzzllm-kilix-harness-init" /opt/puzzllm/bin/puzzllm-kilix-harness-init)
+    fi
     ;;
 grok)
     grok_bin=${PUZZLLM_GROK:-$(command -v grok || true)}
@@ -462,12 +477,12 @@ shell|shell-exec)
            --ro-bind "$here/puzzllm-shell-init" /opt/puzzllm/bin/puzzllm-shell-init)
     ;;
 *)
-    die "usage: puzzllm-sandbox agent|codex|grok|claude|shell|agent-exec -- CMD|shell-exec -- CMD|paths"
+    die "usage: puzzllm-sandbox agent|codex|kilix-harness|grok|claude|shell|agent-exec -- CMD|shell-exec -- CMD|paths"
     ;;
 esac
 
 case "$mode" in
-agent|agent-exec|codex|grok|claude|shell|shell-exec)
+agent|agent-exec|codex|kilix-harness|grok|claude|shell|shell-exec)
     # This mount must follow the workspace mount.
     (umask 077 && mkdir -p "$state/goals") || die "cannot prepare the goal status socket directory"
     [ ! -L "$state/goals" ] || die "invalid goal status directory"
@@ -699,6 +714,13 @@ codex)
         exec bwrap "${args[@]}" --remount-ro / -- /opt/puzzllm/bin/puzzllm-kilix --inside "$@"
     fi
     exec bwrap "${args[@]}" --remount-ro / -- /opt/puzzllm/bin/puzzllm-codex-init "$codex_command" "$@"
+    ;;
+kilix-harness)
+    if [ "$kilix_session" = 1 ]; then
+        mount_kilix
+        exec bwrap "${args[@]}" --remount-ro / -- /opt/puzzllm/bin/puzzllm-kilix --inside "$@"
+    fi
+    exec bwrap "${args[@]}" --remount-ro / -- /opt/puzzllm/bin/puzzllm-kilix-harness-init "$codex_command" "$@"
     ;;
 grok)
     if [ "$kilix_session" = 1 ]; then

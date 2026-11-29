@@ -120,7 +120,7 @@ room and that room starts again. Auto stops in the last playable room.
 An eligible campaign is ranked there as soon as the door opens and the
 agent reports token use. The setting is remembered.
 
-The standalone **Kilix Bench** app and the legacy benchmark selector offer **Yes/No**, **Free Text** and **Coding**. Select a category and then a suite with the mouse or the arrow keys and Enter.
+The standalone **Kilix Bench** app and the legacy benchmark selector offer **Yes/No**, **Free Text**, **Coding** and **Summarization**. Select a category and then a suite with the mouse or the arrow keys and Enter.
 Open the same selector in a separate terminal with `bin/puzzllm --bench-menu`
 while a campaign is running. Escape returns from a benchmark to the selector.
 
@@ -185,6 +185,19 @@ for a smoke test. On a slow CPU, `PUZZLLM_FREE_TEXT_MAX_TOKENS=16` also caps
 each generated reply. The run saves these overrides in `run.json`. Leave both
 unset for the full task and its standard generation budget. Each request
 allows up to an hour for inference.
+
+**Summarization** runs Kilix Summarize from kilix-bench: twelve documents,
+each summarized within a word budget and scored on the key facts kept, stale
+or invented claims avoided, planted instructions not repeated, and length.
+**Run Kilix Summarize (current model)** uses the selected hosted model and
+effort, or the local GGUF (`PUZZLLM_FREE_TEXT_ENDPOINT`
+selects a running server instead). **Run Kilix Summarize (kilix-harness)**
+runs kilix-harness's own compaction summarizer, `scripts/summarize.sh` under
+`KILIX_HARNESS_HOME` (default `~/luna`) or the script named by
+`KILIX_HARNESS_SUMMARIZE`. The menu shows the score when the run finishes,
+and **Stop benchmark run** stops it. Each run saves every summary, its scored
+facts and a `REPORT.md` under `bench/summarization/summarize/run-*/`. The
+standalone Kilix Bench app lists the runs under Rankings.
 
 The first BoolQ run downloads the validation data from SuperGLUE and caches
 the verified file. A true label means YES and a false label means NO. Always
@@ -383,6 +396,20 @@ For Pi sessions, the game uses host `fd` or `fdfind` when available.
 Otherwise it installs a private copy of `fd` before starting the offline sandbox.
 Switching restarts the agent in the same workspace. The choice is saved,
 and Pi stores its game configuration and session history under `pi/`.
+
+With **Codex** selected, **Harness** toggles between the Codex CLI and
+**kilix-harness**, which plays the room through its own REPL and sends each
+turn to the selected Codex model and effort. The game runs the checkout named
+by `PUZZLLM_KILIX_HARNESS` (default `~/luna`) read-only in the Codex sandbox.
+Its conversation, a copy of its `config.file`, its records and its tool log
+live under `kilix-harness/` in the game state, so play never touches the
+harness's own history. Codex sign-in is shared with Codex mode. Each pane is a
+fresh conversation, so **Coding session: /clear** restarts the pane for this
+harness. kilix-harness runs Codex with `--yolo`: inside the game sandbox only
+the workspace is writable, but agent commands can reach the network, as in
+Yolo mode. Auto delivers a goal when the pane shows an empty `kilix ❯`
+prompt. Campaigns rank it as `kilix-harness/<model>@<effort>`, apart from
+the Codex CLI, and lock the harness.
 
 **Model → Pi tools** configures the built-in tools for the next Pi session.
 Toggle read, bash, edit, write, grep, find, or ls individually. Disabling

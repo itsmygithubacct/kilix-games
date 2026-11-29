@@ -381,6 +381,13 @@ static const char *hosted_agent(const game *g)
     return g->use_codex ? "Codex" : g->use_grok ? "Grok" : g->use_claude ? "Claude" : NULL;
 }
 
+/* The playing harness as rankings and the HUD name it: kilix-harness runs the
+ * selected Codex model through its own REPL, so it ranks separately. */
+static const char *agent_label(const game *g)
+{
+    return g->use_codex && g->use_kilix_harness ? "kilix-harness" : hosted_agent(g);
+}
+
 static void models_directory(char *out, size_t cap)
 {
     const char *dir = getenv("KILIX_LLM_MODELS_DIR");
@@ -468,7 +475,7 @@ static void model_label_for(bool codex, bool grok, const char *ollama, const cha
 
 static void current_model_label(const game *g, char out[SCORE_MODEL_CAP])
 {
-    const char *provider = hosted_agent(g);
+    const char *provider = agent_label(g);
     if (provider) {
         snprintf(out, SCORE_MODEL_CAP, "%s%s%s%s%s", provider,
                  g->hosted_model[0] || g->hosted_effort[0] ? "/" : "", g->hosted_model,
@@ -500,7 +507,9 @@ static unsigned long long fresh_score_id(void)
 
 static void apply_locked_model(game *g, const char *label)
 {
-    bool codex = strncmp(label, "Codex", 5) == 0 && (label[5] == 0 || label[5] == '/');
+    bool harness = strncmp(label, "kilix-harness", 13) == 0 && (label[13] == 0 || label[13] == '/');
+    bool codex = harness || (strncmp(label, "Codex", 5) == 0 && (label[5] == 0 || label[5] == '/'));
+    g->use_kilix_harness = harness;
     bool grok = !codex && strncmp(label, "Grok", 4) == 0 && (label[4] == 0 || label[4] == '/');
     bool claude = !codex && !grok && strncmp(label, "Claude", 6) == 0 &&
                   (label[6] == 0 || label[6] == '/');
@@ -738,7 +747,8 @@ static void spawn_agent_prompt(game *g, const char *prompt)
     activity_begin_session(&g->act, g->state);
     begin_ranked_agent(g);
     char helper[4096], st_env[2100], model_env[OLLAMA_NAME_CAP + 32], yolo_env[18], agent_env[32];
-    char *mode = g->use_codex ? "codex" : g->use_grok ? "grok" : g->use_claude ? "claude" : "agent";
+    char *mode = g->use_codex ? (g->use_kilix_harness ? "kilix-harness" : "codex") :
+                 g->use_grok ? "grok" : g->use_claude ? "claude" : "agent";
     char *argv[] = {helper, "session", (char *)prompt, NULL};
     char *think_env = g->thinking_enabled ? "PUZZLLM_THINK=1" : "PUZZLLM_THINK=0";
     char compute_env[32];
@@ -1970,19 +1980,42 @@ void game_open_bench_menu(game *g)
     g->bench.redraw = true;
 }
 
-static void text_run(game *g, const char *suite)
+static bool text_helper(game *g, const char *name, char *helper, size_t cap)
+{
+    if (snprintf(helper, cap, "%s/libexec/%s", g->root, name) < (int)cap) return true;
+    snprintf(g->menu.text_status, sizeof g->menu.text_status, "Game path too long.");
+    return false;
+}
+
+static void text_spawn(game *g, char **argv)
 {
     game_menu *m = &g->menu;
-    if (m->text_worker.pid > 0) return;
-    char helper[4096];
-    if (snprintf(helper, sizeof helper, "%s/libexec/puzzllm-free-text", g->root) >= (int)sizeof helper) {
-        snprintf(m->text_status, sizeof m->text_status, "Game path too long.");
-        return;
-    }
-    char *argv[] = {helper, (char *)suite, g->state, g->llama_model, NULL};
     m->text_len = 0;
     snprintf(m->text_status, sizeof m->text_status, "%s", pty_spawn(&m->text_worker, argv, NULL, 100, 24) ?
              "Starting benchmark..." : "Could not launch benchmark.");
+}
+
+static void text_run(game *g, const char *suite)
+{
+    char helper[4096];
+    if (g->menu.text_worker.pid > 0 || !text_helper(g, "puzzllm-free-text", helper, sizeof helper)) return;
+    char *argv[] = {helper, (char *)suite, g->state, g->llama_model, NULL};
+    text_spawn(g, argv);
+}
+
+/* Kilix Summarize on the selected hosted model, the local GGUF model (or the
+ * PUZZLLM_FREE_TEXT_ENDPOINT server), or kilix-harness's own summarizer. */
+static void summarize_run(game *g, bool harness)
+{
+    char helper[4096];
+    if (g->menu.text_worker.pid > 0 || !text_helper(g, "puzzllm-summarize", helper, sizeof helper)) return;
+    const char *provider = harness ? "kilix-harness" : g->use_codex ? "codex" : g->use_grok ? "grok" :
+                           g->use_claude ? "claude" : "local";
+    bool hosted = !harness && (g->use_codex || g->use_grok || g->use_claude);
+    char *argv[] = {helper, g->state, (char *)provider,
+                    harness ? "" : hosted ? g->hosted_model : g->llama_model,
+                    hosted ? g->hosted_effort : "", NULL};
+    text_spawn(g, argv);
 }
 
 static void poll_text(game *g)
@@ -2013,9 +2046,10 @@ static void poll_text(game *g)
 static bool bench_category_back(game *g)
 {
     int page = g->menu.page;
-    if (page != MENU_PAGE_YESNO && page != MENU_PAGE_FREETEXT && page != MENU_PAGE_CODING) return false;
+    if (page != MENU_PAGE_YESNO && page != MENU_PAGE_FREETEXT && page != MENU_PAGE_CODING &&
+        page != MENU_PAGE_SUMMARIZE) return false;
     game_open_bench_menu(g);
-    g->menu.selected = page == MENU_PAGE_CODING ? MENU_CODING :
+    g->menu.selected = page == MENU_PAGE_CODING ? MENU_CODING : page == MENU_PAGE_SUMMARIZE ? MENU_SUMMARIZE :
                        page == MENU_PAGE_YESNO ? MENU_YESNO : MENU_FREETEXT;
     return true;
 }
@@ -2138,6 +2172,20 @@ static void menu_key(game *g, const key_event *ev)
             return;
         }
         if (menu->selected == MENU_CAMPAIGN_BOARD) open_score_board(g, true);
+        if (menu->selected == MENU_HARNESS && g->use_codex && !g->campaign) {
+            bool harness = !g->use_kilix_harness;
+            if (g->state_lock >= 0 && save_state_line(g->state, "codex-harness", harness ? "kilix" : "codex")) {
+                kilix_embed_stop(&g->embed);
+                pty_stop(&g->omp);
+                poll_ranked_attempt(g);
+                g->ranked_session_model[0] = 0;
+                g->use_kilix_harness = harness;
+                activity_begin_room(&g->act, g->state, g->workspace, false);
+                if (g->spawn && g->started && !g->transition_pending) spawn_agent(g);
+            } else {
+                snprintf(menu->notice, sizeof menu->notice, "Could not save the harness setting.");
+            }
+        }
         if (menu->selected == MENU_HARNESS && !hosted_agent(g)) {
             bool pi = !g->use_pi;
             if (g->state_lock >= 0 && save_state_line(g->state, "harness", pi ? "pi" : "omp")) {
@@ -2236,9 +2284,13 @@ static void menu_key(game *g, const key_event *ev)
             menu_move(g, 0);
             break;
         }
-        if (menu->selected == MENU_CODING) {
-            menu->page = MENU_PAGE_CODING;
+        if (menu->selected == MENU_CODING || menu->selected == MENU_SUMMARIZE) {
+            menu->page = menu->selected == MENU_CODING ? MENU_PAGE_CODING : MENU_PAGE_SUMMARIZE;
             menu_move(g, 0);
+            break;
+        }
+        if (menu->selected == MENU_SUMMARIZE_MODEL || menu->selected == MENU_SUMMARIZE_HARNESS) {
+            summarize_run(g, menu->selected == MENU_SUMMARIZE_HARNESS);
             break;
         }
         if (menu->selected == MENU_CRUXEVAL || menu->selected == MENU_HUMANEVAL_PLUS ||
@@ -2436,6 +2488,7 @@ bool game_init(game *g, const char *root, const char *state, bool spawn,
         strspn(g->pi_tools, "01") != 7) g->pi_tools[0] = 0;
     char harness[8];
     g->use_pi = g->act.pi = load_preference(state, "harness", harness) && strcmp(harness, "pi") == 0;
+    g->use_kilix_harness = load_preference(state, "codex-harness", harness) && strcmp(harness, "kilix") == 0;
     char tips[8];
     g->tooltips = load_preference(state, "tooltips", tips) && strcmp(tips, "on") == 0;
     char setting[8];
@@ -2988,6 +3041,7 @@ void game_pointer(game *g, int x, int y, pointer_action action)
             if (item == MENU_PI_TOOLS || (g->menu.page == MENU_PAGE_PI_TOOLS && item >= 0) ||
                 item == MENU_MODEL || provider_name(item) || item == MENU_CAMPAIGN || item == MENU_PLAYGROUND || (item >= 0 && (g->menu.page == MENU_PAGE_BENCH ||
                 g->menu.page == MENU_PAGE_YESNO || g->menu.page == MENU_PAGE_FREETEXT ||
+                g->menu.page == MENU_PAGE_SUMMARIZE ||
                 g->menu.page == MENU_PAGE_CODING))) {
                 g->bench.redraw = true;
                 g->menu.selected = item;
@@ -3294,7 +3348,10 @@ static void auto_prompt_if_idle(game *g, double dt, bool busy)
 static void arrive_in_room(game *g, room_transition move)
 {
     bool running = !g->auto_agent_closed && agent_alive(g);
-    bool restart = running && g->session_mode == SESSION_RESTART;
+    /* kilix-harness has no command that clears its conversation, so a cleared
+     * session is a fresh pane, which starts a fresh conversation. */
+    bool restart = running && (g->session_mode == SESSION_RESTART ||
+                               (g->session_mode == SESSION_CLEAR && g->use_codex && g->use_kilix_harness));
     if (restart) stop_room_agent(g);
     enter_level(g, move.from + move.direction, running && !restart);
     if (restart && g->spawn && g->started) {
@@ -3451,7 +3508,7 @@ static view game_view(const game *g)
     if (g->sc.level + 1 < g->levels.count)
         v.next_room = g->levels.items[g->sc.level + 1].number;
     v.omp = &g->omp_vt;
-    v.hosted_agent = hosted_agent(g);
+    v.hosted_agent = agent_label(g);
     const char *leaf = strrchr(g->llama_model, '/');
     leaf = g->llama_model[0] ? (leaf && leaf[1] ? leaf + 1 : g->llama_model) : "";
     char hosted_label[SCORE_MODEL_CAP];
@@ -3559,7 +3616,8 @@ void game_render(game *g, sr_canvas *c)
     } else if (g->menu.open)
         render_menu(c, g->menu.selected, v.agent_model,
                     g->started, g->sc.level + 1, g->menu.confirm_reset,
-                    (g->menu.page == MENU_PAGE_FREETEXT || g->menu.page == MENU_PAGE_CODING) ?
+                    (g->menu.page == MENU_PAGE_FREETEXT || g->menu.page == MENU_PAGE_CODING ||
+                     g->menu.page == MENU_PAGE_SUMMARIZE) ?
                     g->menu.text_status : g->menu.notice,
                     g->thinking_support, g->thinking_enabled, v.hosted_agent, g->use_pi, g->pi_tools,
                     g->compute, g->tooltips, g->room_buttons, g->campaign, g->campaign_model,

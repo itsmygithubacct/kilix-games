@@ -88,7 +88,22 @@ def agent_window(kitten):
     return tree, int(agents[0]["id"])
 
 
+HARNESS_IDLE = "kilix \u276f"
+
+
+def harness_ready(screen):
+    """kilix-harness waits for input on a bare `kilix ❯` prompt line. Kilix's
+    pane inspector does not know this REPL, so read its screen directly."""
+    lines = [line.rstrip() for line in screen.splitlines() if line.strip()]
+    return bool(lines) and lines[-1].strip() == HARNESS_IDLE
+
+
 def ready_for_goal(kitten, tree, pane_id):
+    if os.environ.get("PUZZLLM_AGENT") == "kilix-harness":
+        screen = subprocess.run([kitten, "@", "--to", listen, "get-text", "--match", f"id:{pane_id}",
+                                 "--extent", "screen"], capture_output=True, text=True,
+                                timeout=2, check=True)
+        return harness_ready(screen.stdout)
     from kilix_tui import kitty_rc, pane_center
     from idleness import assess_idle
 

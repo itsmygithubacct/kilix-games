@@ -1,0 +1,45 @@
+#!/bin/bash
+# Runs only inside the kilix-harness container: kilix-harness's REPL plays the
+# room, sending each turn to the selected Codex model.
+#   puzzllm-kilix-harness-init CODEX [PROMPT]
+set -eu
+umask 077
+
+codex=$1
+shift
+harness=/opt/puzzllm/kilix-harness
+home=/opt/puzzllm/kilix-harness-state
+mkdir -p "$home/bin" "$home/sessions"
+
+# kilix-harness calls `codex` from PATH. The wrapper keeps Codex sign-in in a
+# file under CODEX_HOME, as Codex mode does, so one sign-in serves both.
+cat > "$home/bin/codex" <<WRAP
+#!/bin/sh
+exec "$codex" -c 'cli_auth_credentials_store="file"' "\$@"
+WRAP
+chmod 700 "$home/bin/codex"
+export PATH="$home/bin:$PATH"
+
+if ! codex login status >/dev/null 2>&1; then
+    printf 'Sign in to Codex for PuzzLLM.\n'
+    codex login --device-auth
+fi
+
+# A game copy of the user's settings, so model and effort overrides and the
+# REPL history stay in the game state.
+[ -s "$home/config.file" ] || cp "$harness/config.file" "$home/config.file"
+export LUNA_CONFIG_FILE="$home/config.file"
+# Each pane is a fresh conversation; earlier ones stay for review.
+export LUNA_CONTEXT_FILE="$home/sessions/$(date -u +%Y%m%dT%H%M%SZ)-$$.context"
+export LUNA_RECORDS_FILE="$home/records.jsonl"
+export LUNA_TOOL_LOG_FILE="$home/tool_calls.log"
+export LUNA_PROVIDER=codex
+export PYTHONDONTWRITEBYTECODE=1
+[ -z "${PUZZLLM_HOSTED_MODEL:-}" ] || export LUNA_MODEL="$PUZZLLM_HOSTED_MODEL"
+[ -z "${PUZZLLM_HOSTED_EFFORT:-}" ] || export LUNA_REASONING_EFFORT="$PUZZLLM_HOSTED_EFFORT"
+
+cd /kilix
+if [ $# -gt 0 ] && [ -n "$1" ]; then
+    exec "$harness/launch.sh" --repl -- "$1"
+fi
+exec "$harness/launch.sh" --repl
