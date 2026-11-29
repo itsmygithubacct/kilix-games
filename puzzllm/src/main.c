@@ -147,6 +147,7 @@ static int play(const char *root, const char *state, bench_mode mode, bench_suit
         pty_init(&the_game.omp);
         pty_init(&the_game.shell);
         yesno_init(&the_game.bench);
+        game_init_bench_menu(&the_game);
         if (mode == BENCH_MENU_ONLY) game_open_bench_menu(&the_game);
         else yesno_open(&the_game, suite);
     } else if (!game_init(&the_game, root, state, true, err, sizeof err)) {

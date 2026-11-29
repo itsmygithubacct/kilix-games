@@ -1075,6 +1075,21 @@ static void start_play(game *g)
     g->menu.page = MENU_PAGE_MAIN;
 }
 
+/* A model picked from the Bench selector returns there; the game's own Model
+ * page starts play, as before. */
+static void finish_model_choice(game *g)
+{
+    if (!g->menu.model_from_bench) {
+        start_play(g);
+        return;
+    }
+    g->menu.model_from_bench = false;
+    g->menu.open = true;
+    g->menu.page = MENU_PAGE_BENCH;
+    g->menu.selected = MENU_MODEL;
+    g->bench.redraw = true;
+}
+
 static bool reset_from_menu(game *g)
 {
     if (g->menu.selected == MENU_CLEAR_CAMPAIGN) {
@@ -1468,7 +1483,7 @@ static void select_local_model(game *g, const model_option *model)
     }
     g->menu.harness_pick = false;
     g->menu.model_submenu = 0;
-    start_play(g);
+    finish_model_choice(g);
 }
 
 static void select_hosted(game *g, const char *effort)
@@ -1496,7 +1511,7 @@ static void select_hosted(game *g, const char *effort)
         restart_agent(g);
     }
     menu->model_submenu = 0;
-    start_play(g);
+    finish_model_choice(g);
 }
 
 static const struct {
@@ -1972,6 +1987,17 @@ static void clean_disk(game *g)
     activity_add(&g->act, ok ? ACT_INFO : ACT_ERROR, "%s", message);
 }
 
+void game_init_bench_menu(game *g)
+{
+    pty_init(&g->menu.discovery);
+    pty_init(&g->menu.fetch);
+    pty_init(&g->menu.prompt_counter);
+    pty_init(&g->menu.text_worker);
+    pty_init(&g->metrics.worker);
+    g->state_lock = -1;
+    g->thinking_support = bundled_thinking();
+}
+
 void game_open_bench_menu(game *g)
 {
     g->menu.open = true;
@@ -2131,6 +2157,12 @@ static void menu_key(game *g, const key_event *ev)
             open_chat(g);
             break;
         }
+        if (menu->selected == MENU_BENCH && menu->page == MENU_PAGE_MAIN) {
+            menu->page = MENU_PAGE_BENCH;
+            menu_move(g, 0);
+            break;
+        }
+        if (menu->selected == MENU_MODEL) menu->model_from_bench = menu->page == MENU_PAGE_BENCH;
         if (menu->selected == MENU_MODEL || menu->selected == MENU_SCORES ||
             menu->selected == MENU_DISPLAY ||
             menu->selected == MENU_BETWEEN || menu->selected == MENU_RESETS) {
@@ -2783,6 +2815,67 @@ static void press_room_button(game *g, room_button button)
     }
 }
 
+static void menu_escape(game *g)
+{
+    if (g->menu.prompt_edit) g->menu.prompt_edit = false;
+    else if (g->menu.leaderboard_open) {
+        g->menu.leaderboard_open = false;
+        g->menu.campaign_board = false;
+    }
+    else if (g->menu.details_open) {
+        g->menu.details_open = false;
+        pty_stop(&g->menu.prompt_counter);
+    }
+    else if (g->menu.confirm_reset) g->menu.confirm_reset = false;
+    else if (g->menu.name_edit) {
+        g->menu.name_edit = false;
+        g->menu.pull_name[0] = 0;
+        g->menu.notice[0] = 0;
+    }
+    else if (provider_name(g->menu.model_submenu) && g->menu.picking_effort)
+        hosted_picker(g, g->menu.model_submenu, false);
+    else if (g->menu.harness_pick) {
+        g->menu.harness_pick = false;
+        g->menu.listing_ollama = false;
+        g->menu.filling_harness = false;
+        g->menu.loading = false;
+        g->menu.model_selected = 0;
+        discover_ollama(g);
+        sync_harness_selection(g);
+    }
+    else if (g->menu.model_submenu) {
+        g->menu.model_submenu = 0;
+        if (g->menu.catalog_provider) discover_ollama(g);
+    }
+    else if (g->menu.open && g->menu.page == MENU_PAGE_PI_TOOLS) {
+        g->menu.page = MENU_PAGE_MODEL;
+        g->menu.selected = MENU_PI_TOOLS;
+    }
+    else if (g->menu.open && g->menu.page == MENU_PAGE_DOWNLOAD) {
+        g->menu.page = MENU_PAGE_MODEL;
+        g->menu.selected = MENU_DOWNLOADS;
+    }
+    else if (g->menu.open && g->menu.page == MENU_PAGE_MODE) g->quit = true;
+    else if (g->menu.open && bench_category_back(g)) return;
+    else if (g->menu.open && g->menu.page == MENU_PAGE_MODEL && g->menu.model_from_bench)
+        finish_model_choice(g);
+    else if (g->menu.open && g->menu.page != MENU_PAGE_MAIN) {
+        int page = g->menu.page;
+        g->menu.page = MENU_PAGE_MAIN;
+        g->menu.selected = page == MENU_PAGE_MODEL ? MENU_MODEL :
+                           page == MENU_PAGE_SCORES ? MENU_SCORES :
+                           page == MENU_PAGE_DISPLAY ? MENU_DISPLAY :
+                           page == MENU_PAGE_BENCH ? MENU_BENCH :
+                           page == MENU_PAGE_BETWEEN ? MENU_BETWEEN : MENU_RESETS;
+    }
+    else if (!g->menu.open) open_menu(g);
+    else if (g->started) g->menu.open = false;
+    else {
+        g->menu.page = MENU_PAGE_MODE;
+        g->menu.selected = g->campaign ? MENU_CAMPAIGN : MENU_PLAYGROUND;
+    }
+}
+
 void game_key(game *g, const key_event *ev)
 {
     if (g->bench.open) { yesno_key(g, ev); return; }
@@ -2791,7 +2884,11 @@ void game_key(game *g, const key_event *ev)
         if (press) {
             g->bench.redraw = true;
             if (ev->key == KEY_ESCAPE) {
-                if (!bench_category_back(g)) g->quit = true;
+                /* Model pages back out as in the game; the selector quits from its top page. */
+                if (g->menu.page == MENU_PAGE_BENCH && !g->menu.model_submenu && !g->menu.details_open)
+                    g->quit = true;
+                else
+                    menu_escape(g);
             }
             else menu_key(g, ev);
         }
@@ -2825,61 +2922,7 @@ void game_key(game *g, const key_event *ev)
     if ((ev->key == KEY_ESCAPE && ev->mods == 0 && (in_room || g->menu.open)) ||
         (ev->key == KEY_F12 && ev->mods == game_mod)) {
         if (press && ev->action != 2) {
-            if (g->menu.prompt_edit) g->menu.prompt_edit = false;
-            else if (g->menu.leaderboard_open) {
-                g->menu.leaderboard_open = false;
-                g->menu.campaign_board = false;
-            }
-            else if (g->menu.details_open) {
-                g->menu.details_open = false;
-                pty_stop(&g->menu.prompt_counter);
-            }
-            else if (g->menu.confirm_reset) g->menu.confirm_reset = false;
-            else if (g->menu.name_edit) {
-                g->menu.name_edit = false;
-                g->menu.pull_name[0] = 0;
-                g->menu.notice[0] = 0;
-            }
-            else if (provider_name(g->menu.model_submenu) && g->menu.picking_effort)
-                hosted_picker(g, g->menu.model_submenu, false);
-            else if (g->menu.harness_pick) {
-                g->menu.harness_pick = false;
-                g->menu.listing_ollama = false;
-                g->menu.filling_harness = false;
-                g->menu.loading = false;
-                g->menu.model_selected = 0;
-                discover_ollama(g);
-                sync_harness_selection(g);
-            }
-            else if (g->menu.model_submenu) {
-                g->menu.model_submenu = 0;
-                if (g->menu.catalog_provider) discover_ollama(g);
-            }
-            else if (g->menu.open && g->menu.page == MENU_PAGE_PI_TOOLS) {
-                g->menu.page = MENU_PAGE_MODEL;
-                g->menu.selected = MENU_PI_TOOLS;
-            }
-            else if (g->menu.open && g->menu.page == MENU_PAGE_DOWNLOAD) {
-                g->menu.page = MENU_PAGE_MODEL;
-                g->menu.selected = MENU_DOWNLOADS;
-            }
-            else if (g->menu.open && g->menu.page == MENU_PAGE_MODE) g->quit = true;
-            else if (g->menu.open && bench_category_back(g)) return;
-            else if (g->menu.open && g->menu.page != MENU_PAGE_MAIN) {
-                int page = g->menu.page;
-                g->menu.page = MENU_PAGE_MAIN;
-                g->menu.selected = page == MENU_PAGE_MODEL ? MENU_MODEL :
-                                   page == MENU_PAGE_SCORES ? MENU_SCORES :
-                                   page == MENU_PAGE_DISPLAY ? MENU_DISPLAY :
-                                   page == MENU_PAGE_BENCH ? MENU_RESUME :
-                                   page == MENU_PAGE_BETWEEN ? MENU_BETWEEN : MENU_RESETS;
-            }
-            else if (!g->menu.open) open_menu(g);
-            else if (g->started) g->menu.open = false;
-            else {
-                g->menu.page = MENU_PAGE_MODE;
-                g->menu.selected = g->campaign ? MENU_CAMPAIGN : MENU_PLAYGROUND;
-            }
+            menu_escape(g);
         }
         return;
     }
@@ -3372,7 +3415,13 @@ void game_update(game *g, double dt)
 {
     poll_text(g);
     yesno_poll(g);
-    if (g->bench.mode) return;
+    if (g->bench.mode) {
+        /* The Bench selector's Model pages list models as the game does. */
+        poll_models(g);
+        poll_fetch(&g->menu);
+        if (g->menu.model_submenu || g->menu.page == MENU_PAGE_MODEL) g->bench.redraw = true;
+        return;
+    }
     poll_prompt_count(&g->menu);
     poll_models(g);
     poll_fetch(&g->menu);
@@ -3576,7 +3625,13 @@ void game_render(game *g, sr_canvas *c)
 {
     if (g->bench.open) { yesno_draw(c, &g->bench); return; }
     view v = {.agent_model = ""};
-    if (g->bench.mode) draw_fill(c, 0, 0, c->w, c->h, 0x0c1018, 1);
+    char bench_model[SCORE_MODEL_CAP];
+    if (g->bench.mode) {
+        draw_fill(c, 0, 0, c->w, c->h, 0x0c1018, 1);
+        current_model_label(g, bench_model);
+        v.agent_model = bench_model;
+        v.hosted_agent = agent_label(g);
+    }
     else {
         v = game_view(g);
         render_frame(c, &v);

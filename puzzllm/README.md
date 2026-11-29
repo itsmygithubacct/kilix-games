@@ -120,9 +120,14 @@ room and that room starts again. Auto stops in the last playable room.
 An eligible campaign is ranked there as soon as the door opens and the
 agent reports token use. The setting is remembered.
 
-The standalone **Kilix Bench** app and the legacy benchmark selector offer **Yes/No**, **Free Text**, **Coding** and **Summarization**. Select a category and then a suite with the mouse or the arrow keys and Enter.
-Open the same selector in a separate terminal with `bin/puzzllm --bench-menu`
-while a campaign is running. Escape returns from a benchmark to the selector.
+**Bench** in the game menu, the standalone **Kilix Bench** app and
+`bin/puzzllm --bench-menu` offer **Yes/No**, **Free Text**, **Coding** and
+**Summarization**. Select a category and then a suite with the mouse or the
+arrow keys and Enter. The selector shows the model its runs use; **Model >**
+opens the Model page there, and choosing a model (or Escape) returns to the
+selector without starting play. `--bench-menu` opens the same selector in a
+separate terminal while a campaign is running; its model choice applies to
+that selector only. Escape returns from a benchmark to the selector.
 
 | Benchmark | Questions | Results under the game state directory |
 |---|---|---|

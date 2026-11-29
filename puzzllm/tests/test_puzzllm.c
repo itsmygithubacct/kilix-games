@@ -1665,6 +1665,30 @@ static void test_bench_menu(void)
     menu_press(KEY_ENTER);
     CHECK(!strcmp(G.menu.notice, "Could not open kilix-chat."), "a silent helper failure is reported");
     unsetenv("PUZZLLM_CHAT");
+    menu_to(MENU_BENCH);
+    CHECK(G.menu.page == MENU_PAGE_MAIN && G.menu.selected == MENU_BENCH, "the main menu offers Bench");
+    menu_press(KEY_ENTER);
+    CHECK(G.menu.page == MENU_PAGE_BENCH && G.menu.selected == MENU_YESNO, "Bench opens the category picker");
+    for (int i = 0; i < 4; i++) menu_press(KEY_DOWN);
+    CHECK(G.menu.selected == MENU_MODEL, "Bench offers the model choice");
+    menu_press(KEY_ENTER);
+    CHECK(G.menu.page == MENU_PAGE_MODEL && G.menu.model_from_bench, "Bench opens the Model page");
+    menu_press(KEY_ESCAPE);
+    CHECK(G.menu.open && G.menu.page == MENU_PAGE_BENCH && G.menu.selected == MENU_MODEL && !G.menu.model_from_bench,
+          "Escape from that Model page returns to Bench");
+    menu_press(KEY_ENTER);
+    bool started = G.started;
+    G.menu.selected = MENU_CODEX;
+    menu_press(KEY_ENTER);
+    menu_press(KEY_ENTER);
+    menu_press(KEY_ENTER);
+    CHECK(G.use_codex && G.menu.open && G.menu.page == MENU_PAGE_BENCH && G.menu.selected == MENU_MODEL &&
+          G.started == started,
+          "a model chosen from Bench returns to Bench without starting play");
+    menu_press(KEY_ESCAPE);
+    CHECK(G.menu.page == MENU_PAGE_MAIN && G.menu.selected == MENU_BENCH, "Escape from Bench selects its row");
+    G.use_codex = G.act.codex = false;
+    G.hosted_model[0] = G.hosted_effort[0] = 0;
     menu_close();
     game_open_bench_menu(&G);
     CHECK(G.menu.page == MENU_PAGE_BENCH && !G.bench.open && G.menu.selected == MENU_YESNO,

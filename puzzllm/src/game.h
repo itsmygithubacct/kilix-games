@@ -77,6 +77,7 @@ typedef struct game_menu {
     bool listing_ollama;        /* list-details is in flight; the harness list follows it */
     bool name_edit;
     pty_proc text_worker;
+    bool model_from_bench;      /* the model pages return to the Bench selector */
     char text_status[320], text_line[320];
     size_t text_len;
     bool fetching;
@@ -197,6 +198,8 @@ void game_update(game *g, double dt);
 bool game_resize(game *g, int w, int h);
 void game_render(game *g, sr_canvas *c);
 void game_open_bench_menu(game *g);
+/* The menu workers the Bench selector's Model pages use, without a game session. */
+void game_init_bench_menu(game *g);
 /* Progress file: STATE/progress, one line "level N". */
 int game_load_progress(const char *state, int level_count);
 bool game_neuronte_preference(const char *state);

@@ -320,7 +320,7 @@ int menu_page_rows(int page, bool neuronte, int *out, int cap)
 {
     static const int mode_rows[] = { MENU_CAMPAIGN, MENU_PLAYGROUND };
     static const int main_rows[] = {
-        MENU_HARNESS, MENU_MODEL, MENU_RESUME, MENU_CAMPAIGN, MENU_SCORES, MENU_DISPLAY, MENU_CHAT, MENU_AUTO, MENU_BETWEEN, MENU_RESETS, MENU_QUIT
+        MENU_HARNESS, MENU_MODEL, MENU_RESUME, MENU_CAMPAIGN, MENU_SCORES, MENU_DISPLAY, MENU_BENCH, MENU_CHAT, MENU_AUTO, MENU_BETWEEN, MENU_RESETS, MENU_QUIT
     };
     static const int model_rows[] = {
         MENU_CODEX, MENU_GROK, MENU_CLAUDE, MENU_LOCAL, MENU_OLLAMA,
@@ -340,7 +340,7 @@ int menu_page_rows(int page, bool neuronte, int *out, int cap)
         MENU_DL_DREAM_CODER, MENU_DL_D3LLM, MENU_DL_OLLAMA_06, MENU_DL_OLLAMA_4B, MENU_DL_NAME
     };
     static const int between_rows[] = { MENU_LEVEL_SESSION, MENU_LEVEL_CLEANUP, MENU_CLEAN_DISK };
-    static const int bench_rows[] = { MENU_YESNO, MENU_FREETEXT, MENU_CODING, MENU_SUMMARIZE };
+    static const int bench_rows[] = { MENU_YESNO, MENU_FREETEXT, MENU_CODING, MENU_SUMMARIZE, MENU_MODEL };
     static const int summarize_rows[] = { MENU_SUMMARIZE_MODEL, MENU_SUMMARIZE_HARNESS, MENU_STOP_TEXT };
     static const int yesno_rows[] = { MENU_BENCH_K12, MENU_BENCH_BOOLQ };
     static const int coding_rows[] = { MENU_CRUXEVAL, MENU_HUMANEVAL_PLUS, MENU_TERMINAL_BENCH, MENU_STOP_TEXT };
@@ -515,7 +515,8 @@ void render_menu(sr_canvas *c, int selected, const char *active_model,
         snprintf(label, sizeof label, "%s", selected == MENU_PLAYGROUND ? "Play rooms with any model." :
                  campaign ? "Continue your campaign with its locked model." :
                             "Start at level 1 with the current model locked.");
-    else if (page == MENU_PAGE_BENCH) snprintf(label, sizeof label, "Choose a benchmark category.");
+    else if (page == MENU_PAGE_BENCH)
+        snprintf(label, sizeof label, "Model: %s", *active_model ? active_model : "Qwen 3.5 (llama.cpp)");
     else if (page == MENU_PAGE_YESNO) snprintf(label, sizeof label, "Each benchmark has its own rankings.");
     else if (page == MENU_PAGE_CODING) snprintf(label, sizeof label, "Code reasoning, function completion and terminal tasks.");
     else if (page == MENU_PAGE_SUMMARIZE) snprintf(label, sizeof label, "Summaries scored on key facts, stale claims and length.");
