@@ -124,6 +124,16 @@ class PrivateDisplayTest(unittest.TestCase):
                         capture.return_value.stdout = screen
                         self.assertEqual(bridge.ready_for_goal("kitten", [], 12), expected)
 
+    def test_kilix_harness_is_ready_only_at_an_empty_prompt(self):
+        with patch.object(bridge.subprocess, "run") as capture, \
+             patch.dict(bridge.os.environ, PUZZLLM_AGENT="kilix-harness"):
+            for screen, expected in [("reply\nkilix \u276f \n\n", True), ("kilix \u276f draft\n", False),
+                                     ("goal \u276f \n", False), ("working...\n", False), ("", False)]:
+                with self.subTest(screen=screen):
+                    capture.return_value.stdout = screen
+                    self.assertEqual(bridge.ready_for_goal("kitten", [], 12), expected)
+            self.assertNotIn("--ansi", capture.call_args.args[0])
+
     def test_uncertain_enter_is_never_replayed(self):
         with TemporaryDirectory() as folder, patch.object(bridge, "root", folder), \
              patch.object(bridge, "agent_window", return_value=([], 9)), \

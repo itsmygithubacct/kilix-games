@@ -575,7 +575,10 @@ void render_menu(sr_canvas *c, int selected, const char *active_model,
         bool model_choice = i == MENU_CODEX || i == MENU_GROK || i == MENU_CLAUDE ||
                             i == MENU_LOCAL || i == MENU_OLLAMA;
         bool disabled = (i == MENU_THINKING && support == THINK_UNAVAILABLE) ||
-                        ((i == MENU_COMPUTE || i == MENU_HARNESS) && hosted_agent) ||
+                        (i == MENU_COMPUTE && hosted_agent) ||
+                        (i == MENU_HARNESS && hosted_agent && strcmp(hosted_agent, "Codex") &&
+                         strcmp(hosted_agent, "kilix-harness")) ||
+                        (i == MENU_HARNESS && campaign && hosted_agent) ||
                         (campaign && model_choice);
         uint32_t color = disabled ? 0xa6b5c6 : 0xf2efeb;
         text_line(c, x + 20, row_y + 5, label, color, (width - 40) / CELL_W);

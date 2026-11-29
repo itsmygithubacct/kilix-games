@@ -3271,6 +3271,21 @@ static void test_harness_menu(void)
     game_shutdown(&G);
     CHECK(game_init(&G, ".", state, false, err, sizeof err), "reopen harness preference: %s", err);
     CHECK(G.use_pi && G.act.pi, "Pi selection survives reopening the save");
+    G.use_codex = G.act.codex = true;
+    CHECK(!G.use_kilix_harness, "Codex plays through its own CLI by default");
+    menu_to(MENU_HARNESS);
+    menu_press(KEY_ENTER);
+    CHECK(G.use_kilix_harness && G.use_codex, "Harness switches Codex play to kilix-harness");
+    menu_to(MENU_CAMPAIGN);
+    menu_press(KEY_ENTER);
+    CHECK(G.campaign && !strcmp(G.campaign_model, "kilix-harness"),
+          "a campaign ranks kilix-harness under its own name: %s", G.campaign_model);
+    menu_to(MENU_HARNESS);
+    menu_press(KEY_ENTER);
+    CHECK(G.use_kilix_harness, "a campaign locks the Codex harness");
+    game_shutdown(&G);
+    CHECK(game_init(&G, ".", state, false, err, sizeof err), "reopen Codex harness preference: %s", err);
+    CHECK(G.campaign && G.use_codex && G.use_kilix_harness, "a kilix-harness campaign reopens on its harness");
     game_shutdown(&G);
 }
 

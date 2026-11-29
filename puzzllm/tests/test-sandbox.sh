@@ -221,6 +221,17 @@ else
     fail "Codex agent chain: $(tail -n 10 "$scratch/codex.log" | tr '\n' ' ')"
 fi
 rm -f "$PUZZLLM_STATE/workspace/hello_world.txt"
+if PUZZLLM_CODEX="$here/tests/fake-codex" PUZZLLM_KILIX_HARNESS="$here/tests/fake-kilix-harness" \
+        PUZZLLM_HOSTED_MODEL=gpt-test timeout 15 "$sandbox" kilix-harness "first prompt" \
+        < /dev/null > "$scratch/kilix-harness.log" 2>&1 &&
+    grep -q 'fake-kilix-harness: wrote the workspace file (--first prompt)' "$scratch/kilix-harness.log" &&
+    [ -s "$PUZZLLM_STATE/kilix-harness/config.file" ] &&
+    PUZZLLM_ROOT=$here "$here/build/puzzllm" --check-level 1 >/dev/null; then
+    pass "kilix-harness plays Codex turns from a read-only checkout with game-private state"
+else
+    fail "kilix-harness agent chain: $(tail -n 10 "$scratch/kilix-harness.log" | tr '\n' ' ')"
+fi
+rm -f "$PUZZLLM_STATE/workspace/hello_world.txt"
 if PUZZLLM_YOLO=1 PUZZLLM_CODEX="$here/tests/fake-codex" timeout 15 "$sandbox" codex \
         < /dev/null > "$scratch/codex-yolo.log" 2>&1 &&
     grep -q 'fake-codex: wrote the workspace file' "$scratch/codex-yolo.log"; then

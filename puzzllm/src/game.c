@@ -381,6 +381,13 @@ static const char *hosted_agent(const game *g)
     return g->use_codex ? "Codex" : g->use_grok ? "Grok" : g->use_claude ? "Claude" : NULL;
 }
 
+/* The playing harness as rankings and the HUD name it: kilix-harness runs the
+ * selected Codex model through its own REPL, so it ranks separately. */
+static const char *agent_label(const game *g)
+{
+    return g->use_codex && g->use_kilix_harness ? "kilix-harness" : hosted_agent(g);
+}
+
 static void models_directory(char *out, size_t cap)
 {
     const char *dir = getenv("KILIX_LLM_MODELS_DIR");
@@ -458,7 +465,7 @@ static void model_label_for(bool codex, bool grok, const char *ollama, const cha
 
 static void current_model_label(const game *g, char out[SCORE_MODEL_CAP])
 {
-    const char *provider = hosted_agent(g);
+    const char *provider = agent_label(g);
     if (provider) {
         snprintf(out, SCORE_MODEL_CAP, "%s%s%s%s%s", provider,
                  g->hosted_model[0] || g->hosted_effort[0] ? "/" : "", g->hosted_model,
@@ -490,7 +497,9 @@ static unsigned long long fresh_score_id(void)
 
 static void apply_locked_model(game *g, const char *label)
 {
-    bool codex = strncmp(label, "Codex", 5) == 0 && (label[5] == 0 || label[5] == '/');
+    bool harness = strncmp(label, "kilix-harness", 13) == 0 && (label[13] == 0 || label[13] == '/');
+    bool codex = harness || (strncmp(label, "Codex", 5) == 0 && (label[5] == 0 || label[5] == '/'));
+    g->use_kilix_harness = harness;
     bool grok = !codex && strncmp(label, "Grok", 4) == 0 && (label[4] == 0 || label[4] == '/');
     bool claude = !codex && !grok && strncmp(label, "Claude", 6) == 0 &&
                   (label[6] == 0 || label[6] == '/');
@@ -727,7 +736,8 @@ static void spawn_agent_prompt(game *g, const char *prompt)
     activity_begin_session(&g->act, g->state);
     begin_ranked_agent(g);
     char helper[4096], st_env[2100], model_env[OLLAMA_NAME_CAP + 32], yolo_env[18], agent_env[32];
-    char *mode = g->use_codex ? "codex" : g->use_grok ? "grok" : g->use_claude ? "claude" : "agent";
+    char *mode = g->use_codex ? (g->use_kilix_harness ? "kilix-harness" : "codex") :
+                 g->use_grok ? "grok" : g->use_claude ? "claude" : "agent";
     char *argv[] = {helper, "session", (char *)prompt, NULL};
     char *think_env = g->thinking_enabled ? "PUZZLLM_THINK=1" : "PUZZLLM_THINK=0";
     char compute_env[32];
@@ -2151,6 +2161,20 @@ static void menu_key(game *g, const key_event *ev)
             return;
         }
         if (menu->selected == MENU_CAMPAIGN_BOARD) open_score_board(g, true);
+        if (menu->selected == MENU_HARNESS && g->use_codex && !g->campaign) {
+            bool harness = !g->use_kilix_harness;
+            if (g->state_lock >= 0 && save_state_line(g->state, "codex-harness", harness ? "kilix" : "codex")) {
+                kilix_embed_stop(&g->embed);
+                pty_stop(&g->omp);
+                poll_ranked_attempt(g);
+                g->ranked_session_model[0] = 0;
+                g->use_kilix_harness = harness;
+                activity_begin_room(&g->act, g->state, g->workspace, false);
+                if (g->spawn && g->started && !g->transition_pending) spawn_agent(g);
+            } else {
+                snprintf(menu->notice, sizeof menu->notice, "Could not save the harness setting.");
+            }
+        }
         if (menu->selected == MENU_HARNESS && !hosted_agent(g)) {
             bool pi = !g->use_pi;
             if (g->state_lock >= 0 && save_state_line(g->state, "harness", pi ? "pi" : "omp")) {
@@ -2453,6 +2477,7 @@ bool game_init(game *g, const char *root, const char *state, bool spawn,
         strspn(g->pi_tools, "01") != 7) g->pi_tools[0] = 0;
     char harness[8];
     g->use_pi = g->act.pi = load_preference(state, "harness", harness) && strcmp(harness, "pi") == 0;
+    g->use_kilix_harness = load_preference(state, "codex-harness", harness) && strcmp(harness, "kilix") == 0;
     char tips[8];
     g->tooltips = load_preference(state, "tooltips", tips) && strcmp(tips, "on") == 0;
     char setting[8];
@@ -3312,7 +3337,10 @@ static void auto_prompt_if_idle(game *g, double dt, bool busy)
 static void arrive_in_room(game *g, room_transition move)
 {
     bool running = !g->auto_agent_closed && agent_alive(g);
-    bool restart = running && g->session_mode == SESSION_RESTART;
+    /* kilix-harness has no command that clears its conversation, so a cleared
+     * session is a fresh pane, which starts a fresh conversation. */
+    bool restart = running && (g->session_mode == SESSION_RESTART ||
+                               (g->session_mode == SESSION_CLEAR && g->use_codex && g->use_kilix_harness));
     if (restart) stop_room_agent(g);
     enter_level(g, move.from + move.direction, running && !restart);
     if (restart && g->spawn && g->started) {
@@ -3469,7 +3497,7 @@ static view game_view(const game *g)
     if (g->sc.level + 1 < g->levels.count)
         v.next_room = g->levels.items[g->sc.level + 1].number;
     v.omp = &g->omp_vt;
-    v.hosted_agent = hosted_agent(g);
+    v.hosted_agent = agent_label(g);
     const char *leaf = strrchr(g->llama_model, '/');
     leaf = g->llama_model[0] ? (leaf && leaf[1] ? leaf + 1 : g->llama_model) : "";
     char hosted_label[SCORE_MODEL_CAP];

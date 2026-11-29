@@ -397,6 +397,20 @@ Otherwise it installs a private copy of `fd` before starting the offline sandbox
 Switching restarts the agent in the same workspace. The choice is saved,
 and Pi stores its game configuration and session history under `pi/`.
 
+With **Codex** selected, **Harness** toggles between the Codex CLI and
+**kilix-harness**, which plays the room through its own REPL and sends each
+turn to the selected Codex model and effort. The game runs the checkout named
+by `PUZZLLM_KILIX_HARNESS` (default `~/luna`) read-only in the Codex sandbox.
+Its conversation, a copy of its `config.file`, its records and its tool log
+live under `kilix-harness/` in the game state, so play never touches the
+harness's own history. Codex sign-in is shared with Codex mode. Each pane is a
+fresh conversation, so **Coding session: /clear** restarts the pane for this
+harness. kilix-harness runs Codex with `--yolo`: inside the game sandbox only
+the workspace is writable, but agent commands can reach the network, as in
+Yolo mode. Auto delivers a goal when the pane shows an empty `kilix ❯`
+prompt. Campaigns rank it as `kilix-harness/<model>@<effort>`, apart from
+the Codex CLI, and lock the harness.
+
 **Model → Pi tools** configures the built-in tools for the next Pi session.
 Toggle read, bash, edit, write, grep, find, or ls individually. Disabling
 all seven starts Pi with `--no-tools`. **Use Pi defaults** restores Pi's
