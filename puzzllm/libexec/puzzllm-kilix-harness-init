@@ -13,10 +13,10 @@ mkdir -p "$home/bin" "$home/sessions"
 
 # kilix-harness calls `codex` from PATH. The wrapper keeps Codex sign-in in a
 # file under CODEX_HOME, as Codex mode does, so one sign-in serves both.
-cat > "$home/bin/codex" <<WRAP
-#!/bin/sh
-exec "$codex" -c 'cli_auth_credentials_store="file"' "\$@"
-WRAP
+{
+    printf '#!/bin/bash\nexec %q' "$codex"
+    printf ' %s "$@"\n' "-c 'cli_auth_credentials_store=\"file\"'"
+} > "$home/bin/codex"
 chmod 700 "$home/bin/codex"
 export PATH="$home/bin:$PATH"
 

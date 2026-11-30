@@ -657,9 +657,10 @@ static void checkpoint_ranked_attempt(game *g)
         g->ranked_session_tokens = g->act.tokens_used;
         if (delta && g->act.codex && !g->hosted_effort[0] && g->act.codex_model[0]) {
             char model[SCORE_MODEL_CAP], label[SCORE_MODEL_CAP];
-            snprintf(model, sizeof model, "Codex/%s", g->act.codex_model);
+            const char *agent = agent_label(g);
+            snprintf(model, sizeof model, "%s/%s", agent, g->act.codex_model);
             leaderboard_label(label, sizeof label, model);
-            if (!strcmp(score->model, "Codex"))
+            if (!strcmp(score->model, agent))
                 snprintf(score->model, sizeof score->model, "%s", label);
             else if (strcmp(score->model, label))
                 snprintf(score->model, sizeof score->model, "*");
@@ -678,8 +679,10 @@ static void begin_ranked_agent(game *g)
     score_entry *score = &g->ranked_attempt;
     char clean[SCORE_MODEL_CAP];
     current_model_label(g, clean);
+    size_t agent = g->use_codex ? strlen(agent_label(g)) : 0;
     bool same = !strcmp(score->model, clean) ||
-                (!strcmp(clean, "Codex") && !strncmp(score->model, "Codex/", 6));
+                (agent && !strcmp(clean, agent_label(g)) &&
+                 !strncmp(score->model, clean, agent) && score->model[agent] == '/');
     if ((!score->id || (!score->measure[SCORE_TOKENS] && !same)) &&
         !g->sc.goal_met) {
         *score = (score_entry){.level = cur_level(g)->number};
@@ -927,6 +930,7 @@ static void open_menu(game *g)
     game_menu *menu = &g->menu;
     cancel_auto_request(g);
     menu->open = true;
+    menu->model_from_bench = false;
     menu->page = MENU_PAGE_MAIN;
     menu->selected = MENU_HARNESS;
     menu->model_submenu = 0;
@@ -1996,6 +2000,10 @@ void game_init_bench_menu(game *g)
     pty_init(&g->metrics.worker);
     g->state_lock = -1;
     g->thinking_support = bundled_thinking();
+    char value[8];
+    g->use_kilix_harness = load_preference(g->state, "codex-harness", value) && !strcmp(value, "kilix");
+    g->use_pi = g->act.pi = load_preference(g->state, "harness", value) && !strcmp(value, "pi");
+    discover_ollama(g);
 }
 
 void game_open_bench_menu(game *g)
@@ -2196,6 +2204,12 @@ static void menu_key(game *g, const key_event *ev)
             else {
                 g->campaign = enabled;
                 menu->selected = MENU_RESUME;
+                if (!enabled) {
+                    /* The lock chose the Codex harness; the saved choice applies again. */
+                    char harness[8];
+                    g->use_kilix_harness = load_preference(g->state, "codex-harness", harness) &&
+                                           !strcmp(harness, "kilix");
+                }
                 if (enabled)
                     snprintf(menu->notice, sizeof menu->notice, "Game reset. Campaign locked to %s.", g->campaign_model);
                 else

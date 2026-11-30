@@ -72,6 +72,10 @@ int termio_start(void)
     options.pixel_mouse = true;
     options.focus_events = false;
     options.bracketed_paste = true;
+    /* A terminal without graphics answers the device-attributes query at once,
+     * so the wait only matters for a capable one that is slow to reply: a busy
+     * machine made Kilix answer just after the default 1 s and PuzzLLM quit. */
+    options.framebuffer.probe_timeout_ms = 5000;
     if (getenv("PUZZLLM_SKIP_PROBE")) options.framebuffer.probe_graphics = false;
     if (kittyts_start(&session, STDIN_FILENO, STDOUT_FILENO, &options) != 0)
         return -1;

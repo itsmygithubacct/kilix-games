@@ -3335,6 +3335,16 @@ static void test_harness_menu(void)
     CHECK(game_init(&G, ".", state, false, err, sizeof err), "reopen Codex harness preference: %s", err);
     CHECK(G.campaign && G.use_codex && G.use_kilix_harness, "a kilix-harness campaign reopens on its harness");
     game_shutdown(&G);
+    /* The saved choice says Codex; the lock overrides it only while the campaign lasts. */
+    char pref[2400];
+    snprintf(pref, sizeof pref, "%s/codex-harness", state);
+    write_file(pref, "codex\n", 6);
+    CHECK(game_init(&G, ".", state, false, err, sizeof err), "reopen locked campaign: %s", err);
+    CHECK(G.use_kilix_harness, "the campaign lock picks kilix-harness over the saved Codex harness");
+    menu_to(MENU_CAMPAIGN);
+    menu_press(KEY_ENTER);
+    CHECK(!G.campaign && !G.use_kilix_harness, "ending the campaign restores the saved Codex harness");
+    game_shutdown(&G);
 }
 
 static void test_pane_sprite_layer(void)
