@@ -291,6 +291,8 @@ static void reset_paddles(void)
         G.paddles[s].controller = G.setup[s];
         memset(&G.paddles[s].cpu, 0, sizeof G.paddles[s].cpu);
         G.paddles[s].cpu.target = LOGICAL_H * 0.5f;
+        memset(&G.paddles[s].d3, 0, sizeof G.paddles[s].d3);
+        if (G.setup[s] == CTRL_D3) d3_reset(s);   /* drop answers from a past match */
     }
 }
 

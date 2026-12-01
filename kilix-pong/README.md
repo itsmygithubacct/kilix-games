@@ -6,8 +6,8 @@ terminals that implement the Kitty graphics protocol. It renders a software
 RGBA framebuffer, compresses it with zlib, and streams real pixel frames to the
 terminal—no SDL, X11, ncurses, or desktop window.
 
-Either paddle can be a human, a CPU opponent at EASY, NORMAL or HARD, or a
-trained neural player. Two humans get true local two-player controls through
+Either paddle can be a human, a CPU opponent at EASY, NORMAL or HARD, a
+trained neural player, or a d3 decision model running in Ollama. Two humans get true local two-player controls through
 the Kitty keyboard protocol's press/repeat/release events. Every paddle hit
 speeds the ball up to a hard-capped top speed (an on-screen readout shows how
 fast it is going), paddle contact adds directional english, and the first
@@ -18,7 +18,9 @@ side to the chosen score wins.
 - Luminous 320×180 logical arena scaled cleanly to the terminal's pixel grid
 - Fixed 60 Hz deterministic simulation with a 30 fps asynchronous presenter
 - Bounded-substep ball collision, contact separation, and anti-tunneling tests
-- Human, CPU (three beatable levels) and neural controllers on either side
+- Human, CPU (three beatable levels), neural and D3 controllers on either side
+- A D3 player: a local d3 decision model reads each shot off the game thread
+  (see [`docs/d3-player.md`](docs/d3-player.md))
 - A 5,123-parameter neural player trained from the game's own simulation
   (see [`tools/neural/`](tools/neural/README.md)), compiled in and verified
 - A main menu for controllers, CPU level, speed-up per hit, serve speed,
@@ -63,8 +65,8 @@ means normal builds and gameplay do not invoke Python.
 | M | toggle sound |
 | Ctrl+C | emergency exit |
 
-The main menu has PLAY, both paddles (HUMAN / CPU / NEURAL), CPU LEVEL,
-SPEED-UP (OFF / CLASSIC +8 / FAST +18 / WILD +32 per hit, capped at 420),
+The main menu has PLAY, both paddles (HUMAN / CPU / NEURAL / D3), CPU LEVEL,
+D3 MODEL (2B / 4B / 9B / 27B), SPEED-UP (OFF / CLASSIC +8 / FAST +18 / WILD +32 per hit, capped at 420),
 SERVE SPEED, POINTS TO WIN (5 / 7 / 11 / 15 / 21), PADDLE SIZE, SOUND and
 QUIT GAME. The pause menu offers RESUME, RESTART MATCH, MAIN MENU and QUIT
 GAME; the game-over menu REMATCH, MAIN MENU and QUIT GAME. Interactive play
@@ -79,7 +81,12 @@ the remembered one for that session:
 kilix-pong --left human --right cpu --level hard
 kilix-pong --left human --right neural --speedup wild --points 7
 kilix-pong --left neural --right cpu --level hard   # watch the neural player
+kilix-pong --left human --right d3 --d3-model d3:2b # play a d3 model
+kilix-pong --right d3 --d3-url http://192.168.1.20:11434   # a server elsewhere
 ```
+
+`--d3-url` defaults to `http://127.0.0.1:11434`; only an address you pass
+there may be off this machine.
 
 ## Opponents
 
@@ -102,6 +109,32 @@ minute against it, against 0.66 for a flawless centre-strike defender. Two
 neural players never miss, so NEURAL vs NEURAL is an endless rally. Its
 weights, digest and training record are in
 [`docs/neural-policy-provenance.json`](docs/neural-policy-provenance.json).
+
+The D3 player is a d3 decision model (d3:2b, d3:4b, d3:9b or d3:27b) served
+by a local Ollama. It does not steer: at the serve, at your return
+and at each wall bounce it is asked where on its edge the ball will arrive
+and which way to send the ball back, and a local executor moves the paddle
+every frame from its newest answer, tracking the ball itself only in the last
+0.2 s. Answers take tenths of a second to several seconds, so they run on a
+worker thread and the game never waits; an answer that comes after the ball
+has gone is dropped. If the model cannot be reached or answers nonsense, the
+paddle plays as CPU NORMAL and the scoreboard says `D3 OFFLINE`; it comes back
+on its own when the model does. Against CPU NORMAL, in matches to 5 at real
+time on a 6 GB GPU shared with other work:
+
+| Model | Mean answer time in play | Points vs CPU NORMAL (4 matches) |
+|---|---:|---:|
+| d3:2b | 0.6 s | 8-20 |
+| d3:4b | 12 s (answers come too late) | 6-20 |
+| d3:9b | 16 s (answers come too late) | 6-20 |
+| d3:27b | 27-46 s | not playable on that GPU |
+
+The bigger models read the ball better when asked at leisure, but on a 6 GB
+GPU only d3:2b answers while the ball is still on its way. A paddle with no
+answer yet follows the ball and then tracks it itself in the last 0.2 s.
+
+Design, questions, timings and measurements:
+[`docs/d3-player.md`](docs/d3-player.md).
 
 Local 2P is best in Kilix or Kitty, where the extended keyboard protocol
 reports independent key releases. A terminal that only sends legacy keypresses
@@ -141,6 +174,9 @@ make sanitize
 ./kilix-pong --rules-test
 ./kilix-pong --ai-test
 ./kilix-pong --match neural cpu hard 1 10   # headless tournament, JSON
+./kilix-pong --match cpu d3 normal 1 4 --points 5 --d3-model d3:2b   # real time
+./kilix-pong --d3-test
+make test-d3                                # D3 against fake servers only
 ./kilix-pong --selftest 1337 12000
 ./kilix-pong --render-test 7 /tmp/kilix-pong-renders
 ./kilix-pong --sound-test
@@ -148,7 +184,10 @@ make sanitize
 
 `make test` compares two identical seeded runs byte-for-byte, exercises a
 second seed, checks collision, scoring, menu, CPU and neural-feature rules,
-runs the CPU-level and neural tournaments, verifies the neural policy blob
+runs the CPU-level and neural tournaments, checks the D3 answer parser, URL
+rules and that no tick waits on a silent model, plays headless D3 matches
+against a fake `/v1/systemone` server (good, flat, garbage, error, slow,
+hanging and absent; `tools/d3/`) without needing Ollama, verifies the neural policy blob
 against its header and manifest, validates all 21 regenerated WAVs, inspects
 seven deterministic PPM scenes in a temporary directory, and tests the
 installed asset layout. It leaves no test output in the repository.
@@ -157,13 +196,15 @@ installed asset layout. It leaves no test output in the repository.
 
 | File | Responsibility |
 |---|---|
-| `src/game.c` | deterministic rules, CPU levels, neural controller, held input, collisions, particles |
+| `src/game.c` | deterministic rules, CPU levels, neural controller, D3 executor, held input, collisions, particles |
+| `src/d3.c` | D3 client: worker threads, HTTP over POSIX sockets, answer parsing |
 | `src/render.c` | software rasterizer, arena, HUD, menus, render fixtures |
 | `src/term.c` | Kitty keyboard parsing and resize around vendored `kitty-framebuffer` |
 | `src/sound.c` | WAV banks routed through vendored `pcm-mixer` |
 | `src/main.c` | interactive loop, asset discovery, CLI and headless checks |
 | `tools/gen_sfx.py` | canonical deterministic Python audio source |
 | `tools/neural/` | training lab, planner, trainer and policy gate for the neural player |
+| `tools/d3/` | fake `/v1/systemone` server, D3 match tests, model latency/accuracy probe |
 | `src/neural_policy_blob.h` | generated from `assets/policy/pong-neural.kxpol`; do not edit |
 
 The shared runtime sources are kept under `third_party/`, so builds do not

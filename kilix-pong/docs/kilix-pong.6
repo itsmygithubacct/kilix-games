@@ -12,6 +12,10 @@ kilix-pong \- luminous paddle-ball arcade game for Kitty terminals
 .IR controller ]
 .RB [ --level
 .IR level ]
+.RB [ --d3-model
+.IR model ]
+.RB [ --d3-url
+.IR url ]
 .RB [ --speedup
 .IR s ]
 .RB [ --serve
@@ -24,8 +28,9 @@ kilix-pong \- luminous paddle-ball arcade game for Kitty terminals
 .B kilix-pong
 is an original two-paddle arcade game rendered as a software framebuffer and
 displayed directly through the Kitty graphics protocol. Each paddle can be a
-human, a CPU opponent at one of three beatable levels, or a small trained
-neural player; two humans play locally. Every paddle hit speeds the ball up
+human, a CPU opponent at one of three beatable levels, a small trained
+neural player, or a d3 decision model served by Ollama; two humans play
+locally. Every paddle hit speeds the ball up
 (by an amount set in the main menu) to a hard cap, paddle position applies
 english to the return angle, and the first side to the chosen score (11 by
 default) wins. The game is left through its main, pause, or game-over menu.
@@ -38,9 +43,28 @@ and Kitty also provide key-release events for true simultaneous local controls.
 Play with this controller on that side:
 .BR human ,
 .BR cpu ,
+.BR neural ,
 or
-.BR neural .
+.BR d3 .
 Overrides the remembered main-menu setup for this session.
+.TP
+.BI --d3-model " model"
+The d3 model a
+.B d3
+side asks:
+.BR d3:2b " (default), " d3:4b ", " d3:9b ", or " d3:27b ,
+or another Ollama tag. Smaller models answer sooner and read the ball less
+well.
+.TP
+.BI --d3-url " url"
+The server, as
+\fBhttp://\fIhost\fR[:\fIport\fR];
+default
+.BR http://127.0.0.1:11434 .
+Only an address given here may be off the local machine. If the model cannot
+be reached or answers unusably, its paddle plays as CPU NORMAL and the
+scoreboard shows
+.BR "D3 OFFLINE" .
 .TP
 .BI --level " level"
 CPU level:
@@ -81,10 +105,21 @@ neural-feature checks.
 Run headless tournaments: CPU levels must be ordered and beatable, and the
 neural player must beat HARD from either side.
 .TP
-.BI --match " left right level seed games"
+.BI --match " left right level seed games \fR[\fPflags\fR]\fP"
 Play a headless tournament and print a JSON summary. A
 .B human
-side is driven by the built-in autopilot.
+side is driven by the built-in autopilot. Flags:
+.BR --d3-model ,
+.BR --d3-url ,
+.BI --d3-pace " f"
+(simulated seconds per real second for a match with a
+.B d3
+side, which always runs against the clock; default 1) and
+.BI --points " n"\fR.
+.TP
+.B --d3-test
+Check the D3 answer parser, URL rules, and that no game tick waits on a
+model that never answers.
 .TP
 .BI --selftest " [seed] [ticks]"
 Run a deterministic headless match simulation and print its state digest.
@@ -136,7 +171,7 @@ Emergency exit; the menus are the normal way out.
 .SH FILES
 .TP
 .I $XDG_DATA_HOME/kilix-pong/settings.state
-The remembered main-menu setup (controllers, level, sound and match options), written on
+The remembered main-menu setup (controllers, level, D3 model, sound and match options), written on
 exit by the interactive game through kilix-state.
 .SH ENVIRONMENT
 .TP
