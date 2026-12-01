@@ -247,7 +247,13 @@ off this machine (the default and the remembered setup are loopback-only).
 | d3:9b | 0/4 | 6-20 | 3-5, 1-5, 1-5, 1-5 | 48/52 answered, ~none in time | 15.8 s |
 | d3:27b | — | — | not run: 27-46 s per answer | — | — |
 
-PROXY
+For reference, on the same seeds and settings:
+
+| Right paddle | Left paddle | Points (right-left) | Per match |
+|---|---|---:|---|
+| CPU NORMAL | CPU NORMAL | 16-13 | 4-5, 5-3, 5-0, 2-5 |
+| d3:2b | autopilot (human proxy) | 5-10 | 3-5, 2-5 (2 matches) |
+| D3 OFFLINE (no server: CPU NORMAL fallback) | autopilot | 8-7 | 2 matches |
 
 The D3 player is clearly beatable: it loses to CPU NORMAL, about as an
 opponent between EASY and NORMAL. d3:2b's in-time reads are worth about a
