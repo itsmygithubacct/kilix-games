@@ -5,6 +5,9 @@ running in the local Ollama. This note covers what the model decides, what it
 is shown, how its answers reach the paddle without the game ever waiting, how
 the model sizes differ, and what happens when the model is not there.
 
+The Needle 2, Needle 3 and LFM2 players share this executor and worker;
+see [`model-players.md`](model-players.md).
+
 ```sh
 kilix-pong --left human --right d3 --d3-model d3:2b
 kilix-pong --match cpu d3 normal 1 4 --points 5 --d3-model d3:4b   # headless, real time

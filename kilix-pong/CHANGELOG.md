@@ -6,6 +6,19 @@ All notable user-facing changes are recorded here.
 
 ### Added
 
+- Needle 2, Needle 3 and LFM2 players (`--left`/`--right needle2|needle3|lfm2`,
+  and on the main menu after D3): the small command models kilix-needle
+  installs, run in a helper process per side
+  (`share/kilix-pong/models/kilix_pong_models.py`, `--model-helper` to
+  override). They answer one tool call `move_paddle(percent, aim)` for a
+  stated arrival point, and the D3 executor plays it. The game never waits
+  on them, and the helper is stopped on exit. A missing model, a failed
+  helper or unusable answers show `NEEDLE2 OFFLINE` (and so on) and play as
+  CPU NORMAL. The menu notes a model that is not installed. See
+  `docs/model-players.md`.
+- `--match` accepts the model players (stats under `model_left` /
+  `model_right`); `--model-test`, `make test-models`, a fake helper and
+  `tools/models/probe_models.py`
 - `--result-file PATH` writes an interactive match's result (scores, winner,
   controllers and d3 model) as JSON when the match ends, or on quit.
 - D3 player: a d3 decision model (d3:2b, d3:4b, d3:9b, d3:27b) served by a

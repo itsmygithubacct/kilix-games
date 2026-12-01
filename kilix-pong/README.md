@@ -7,7 +7,8 @@ RGBA framebuffer, compresses it with zlib, and streams real pixel frames to the
 terminal—no SDL, X11, ncurses, or desktop window.
 
 Either paddle can be a human, a CPU opponent at EASY, NORMAL or HARD, a
-trained neural player, or a d3 decision model running in Ollama. Two humans get true local two-player controls through
+trained neural player, a d3 decision model running in Ollama, or one of the
+small local models Needle 2, Needle 3 and LFM2. Two humans get true local two-player controls through
 the Kitty keyboard protocol's press/repeat/release events. Every paddle hit
 speeds the ball up to a hard-capped top speed (an on-screen readout shows how
 fast it is going), paddle contact adds directional english, and the first
@@ -21,6 +22,8 @@ side to the chosen score wins.
 - Human, CPU (three beatable levels), neural and D3 controllers on either side
 - A D3 player: a local d3 decision model reads each shot off the game thread
   (see [`docs/d3-player.md`](docs/d3-player.md))
+- Needle 2, Needle 3 and LFM2 players: kilix-needle's small command models
+  in a helper process (see [`docs/model-players.md`](docs/model-players.md))
 - A 5,123-parameter neural player trained from the game's own simulation
   (see [`tools/neural/`](tools/neural/README.md)), compiled in and verified
 - A main menu for controllers, CPU level, speed-up per hit, serve speed,
@@ -65,7 +68,7 @@ means normal builds and gameplay do not invoke Python.
 | M | toggle sound |
 | Ctrl+C | emergency exit |
 
-The main menu has PLAY, both paddles (HUMAN / CPU / NEURAL / D3), CPU LEVEL,
+The main menu has PLAY, both paddles (HUMAN / CPU / NEURAL / D3 / NEEDLE2 / NEEDLE3 / LFM2), CPU LEVEL,
 D3 MODEL (2B / 4B / 9B / 27B), SPEED-UP (OFF / CLASSIC +8 / FAST +18 / WILD +32 per hit, capped at 420),
 SERVE SPEED, POINTS TO WIN (5 / 7 / 11 / 15 / 21), PADDLE SIZE, SOUND and
 QUIT GAME. The pause menu offers RESUME, RESTART MATCH, MAIN MENU and QUIT
@@ -83,6 +86,7 @@ kilix-pong --left human --right neural --speedup wild --points 7
 kilix-pong --left neural --right cpu --level hard   # watch the neural player
 kilix-pong --left human --right d3 --d3-model d3:2b # play a d3 model
 kilix-pong --right d3 --d3-url http://192.168.1.20:11434   # a server elsewhere
+kilix-pong --left human --right needle3             # play Needle 3 (or needle2, lfm2)
 ```
 
 `--d3-url` defaults to `http://127.0.0.1:11434`; only an address you pass
@@ -142,6 +146,23 @@ answer yet follows the ball and then tracks it itself in the last 0.2 s.
 Design, questions, timings and measurements:
 [`docs/d3-player.md`](docs/d3-player.md).
 
+The NEEDLE2, NEEDLE3 and LFM2 players are the small command models that
+kilix-needle installs, used where it installed them and never copied. Each
+runs in a helper process started on the side's first question and stopped
+on exit. The model is given one tool, `move_paddle(percent, aim)`, and a
+short text that states where the ball will arrive (none of the three can
+work out the wall bounces themselves), and its answer is parsed strictly.
+The same executor as D3 drives the paddle. A missing model, a helper that
+dies or hangs, or nonsense answers make the side `NEEDLE2 OFFLINE` (and so
+on), which plays as CPU NORMAL. The main menu says when a model is not
+installed. On a busy 12-core CPU they answered usably 100% of the time, with
+the right fifth of the edge 93% of the time, in about 0.3 s (Needle 2),
+1.6 s (Needle 3) and 2.9 s (LFM2). In matches to 5 against CPU NORMAL,
+Needle 2 won 4 of 4 (20-11): it is quick enough to be in place for nearly
+every shot. Needle 3 (8-20) and LFM2 (6-20) answer too late for fast
+returns. Details, measurements and a tournament:
+[`docs/model-players.md`](docs/model-players.md).
+
 Local 2P is best in Kilix or Kitty, where the extended keyboard protocol
 reports independent key releases. A terminal that only sends legacy keypresses
 still works, but held movement uses a short repeat-based timeout.
@@ -154,7 +175,8 @@ kilix-pong
 ```
 
 `PREFIX` defaults to `/usr/local`, and `DESTDIR` is honored for packaging.
-The install contains the binary, manual page, and production sound bank.
+The install contains the binary, manual page, production sound bank, and
+the model-player helper script (no model files).
 
 ## Original Python sound bank
 
@@ -183,6 +205,9 @@ make sanitize
 ./kilix-pong --match cpu d3 normal 1 4 --points 5 --d3-model d3:2b   # real time
 ./kilix-pong --d3-test
 make test-d3                                # D3 against fake servers only
+./kilix-pong --model-test
+make test-models                            # model players against a fake helper
+python3 tools/models/probe_models.py needle2 needle3 lfm2   # real models
 ./kilix-pong --selftest 1337 12000
 ./kilix-pong --render-test 7 /tmp/kilix-pong-renders
 ./kilix-pong --sound-test
@@ -193,7 +218,10 @@ second seed, checks collision, scoring, menu, CPU and neural-feature rules,
 runs the CPU-level and neural tournaments, checks the D3 answer parser, URL
 rules and that no tick waits on a silent model, plays headless D3 matches
 against a fake `/v1/systemone` server (good, flat, garbage, error, slow,
-hanging and absent; `tools/d3/`) without needing Ollama, verifies the neural policy blob
+hanging and absent; `tools/d3/`) without needing Ollama, plays the
+Needle 2/3 and LFM2 controllers against a fake helper (good, garbage, bad,
+slow, hanging, failing to load, crashing and missing; `tools/models/`) and
+checks no helper process is left, verifies the neural policy blob
 against its header and manifest, validates all 21 regenerated WAVs, inspects
 seven deterministic PPM scenes in a temporary directory, and tests the
 installed asset layout. It leaves no test output in the repository.
@@ -203,7 +231,7 @@ installed asset layout. It leaves no test output in the repository.
 | File | Responsibility |
 |---|---|
 | `src/game.c` | deterministic rules, CPU levels, neural controller, D3 executor, held input, collisions, particles |
-| `src/d3.c` | D3 client: worker threads, HTTP over POSIX sockets, answer parsing |
+| `src/d3.c` | model client: worker threads, HTTP over POSIX sockets for D3, helper processes for Needle 2/3 and LFM2, answer parsing |
 | `src/render.c` | software rasterizer, arena, HUD, menus, render fixtures |
 | `src/term.c` | Kitty keyboard parsing and resize around vendored `kitty-framebuffer` |
 | `src/sound.c` | WAV banks routed through vendored `pcm-mixer` |
@@ -211,6 +239,7 @@ installed asset layout. It leaves no test output in the repository.
 | `tools/gen_sfx.py` | canonical deterministic Python audio source |
 | `tools/neural/` | training lab, planner, trainer and policy gate for the neural player |
 | `tools/d3/` | fake `/v1/systemone` server, D3 match tests, model latency/accuracy probe |
+| `tools/models/` | the Needle 2/3 and LFM2 helper, its fake, match tests and probe |
 | `src/neural_policy_blob.h` | generated from `assets/policy/pong-neural.kxpol`; do not edit |
 
 The shared runtime sources are kept under `third_party/`, so builds do not
