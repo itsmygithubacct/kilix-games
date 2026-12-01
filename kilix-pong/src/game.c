@@ -16,6 +16,7 @@
 #include "kilix_game_policy.h"
 #include "neural_policy_blob.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -108,7 +109,7 @@ const char *game_neural_status(void)
 
 const char *game_controller_name(int controller)
 {
-    static const char *names[CTRL_COUNT] = { "HUMAN", "CPU", "NEURAL" };
+    static const char *names[CTRL_COUNT] = { "HUMAN", "CPU", "NEURAL", "D3" };
     return (controller >= 0 && controller < CTRL_COUNT) ? names[controller] : "?";
 }
 
@@ -441,6 +442,12 @@ static void change_row(int row, int step)
     case MENU_LEVEL:
         G.level = (G.level + LEVEL_COUNT + step) % LEVEL_COUNT;
         break;
+    case MENU_D3MODEL: {
+        /* A custom --d3-model tag joins the cycle only while it is selected. */
+        int count = G.d3_model == D3_MODEL_CUSTOM ? D3_MODEL_COUNT + 1 : D3_MODEL_COUNT;
+        G.d3_model = (G.d3_model + count + step) % count;
+        break;
+    }
     case MENU_SPEEDUP: case MENU_SERVE: case MENU_POINTS: case MENU_PADDLE: {
         int option = OPT_SPEEDUP + (row - MENU_SPEEDUP);
         int count = game_option_count(option);
@@ -690,11 +697,11 @@ static void steer_toward(Paddle *p, float target, float speed)
     p->y = clampf(p->y + p->vy * TICK_DT, 0.0f, LOGICAL_H - p->h);
 }
 
-static void update_cpu(int side)
+static void update_cpu_at(int side, int level)
 {
     Paddle *p = &G.paddles[side];
     CpuBrain *c = &p->cpu;
-    const CpuLevel *L = &cpu_levels[G.level];
+    const CpuLevel *L = &cpu_levels[level];
     float speed = PADDLE_SPEED * L->speed_scale;
     float t = (G.state == GS_PLAYING || G.state == GS_SERVE) ? time_to_face(side) : -1.0f;
 
@@ -737,6 +744,168 @@ static void update_cpu(int side)
     }
     c->timer--;
     steer_toward(p, c->target, speed);
+}
+
+static void update_cpu(int side) { update_cpu_at(side, G.level); }
+
+/* ---------- D3 player ----------
+ *
+ * The model is asked, at each ball event of an inbound shot (the serve or
+ * the opponent's hit, then every wall bounce), where on this side's edge the
+ * ball will arrive and which way to send the return. This executor drives the
+ * paddle every tick from the latest answer: it moves to the expected arrival
+ * height, offset to strike with the chosen part of the paddle. Only in the
+ * last D3_LATE_LOOK seconds does it see where the ball really is, the way a
+ * player's eyes take over at the end. Unreachable model: CPU NORMAL plays.
+ */
+#define D3_SPEED_SCALE 0.85f   /* x PADDLE_SPEED, a little above CPU NORMAL */
+#define D3_LATE_LOOK   0.20f   /* seconds before contact it tracks the ball itself */
+#define D3_AIM_AMOUNT  0.55f   /* strike offset for a full "up"/"down" answer */
+#define D3_IDLE_SPEED  0.60f
+#define D3_WAIT_SPEED  0.50f   /* following the ball before the first answer */
+
+/* Free-flight inbound geometry of the ball for `side`, from the ball's state
+   even while it waits to be served. False when it is not coming this way. */
+static bool d3_inbound(int side, float *t_out, float *unfolded_out)
+{
+    const Ball *b = &G.ball;
+    float dir = side == SIDE_LEFT ? -1.0f : 1.0f;
+    bool live = G.state == GS_PLAYING || G.state == GS_SERVE;
+    if (!live || b->vx * dir <= 0.0f) return false;
+    float t = (face_x(side) - b->x) / b->vx;
+    if (t < 0.0f) t = 0.0f;
+    if (t_out) *t_out = t;
+    if (unfolded_out) *unfolded_out = b->y + b->vy * t;
+    return true;
+}
+
+void game_d3_state_text(int side, char *out, size_t cap)
+{
+    const Ball *b = &G.ball;
+    float t = 0.0f, unfolded = b->y;
+    if (!d3_inbound(side, &t, &unfolded)) {
+        (void)snprintf(out, cap, "Table tennis video game seen from above. The ball is "
+                       "moving away from you.");
+        return;
+    }
+    int bounces = 0;
+    (void)fold_height(unfolded, &bounces);
+    const Paddle *own = &G.paddles[side];
+    const Paddle *opp = &G.paddles[side == SIDE_LEFT ? SIDE_RIGHT : SIDE_LEFT];
+    float from_opp = side == SIDE_LEFT ? (LOGICAL_W - b->x) : b->x;
+    float slope = fabsf(b->vy / b->vx) * 10.0f * LOGICAL_W / LOGICAL_H;
+    (void)snprintf(out, cap,
+        "Table tennis video game seen from above. You control the %s paddle; the "
+        "opponent is the %s paddle. The ball is coming toward you. "
+        "Ball: %.0f%% of the way across the table toward you, %.0f%% down from the "
+        "top wall, travelling %s; for every 10%% it travels across it moves %.0f%% "
+        "vertically. Walls reflect it. If there were no walls it would reach your "
+        "edge at %.0f%% down; it will bounce off a wall %d time%s first. "
+        "Your paddle centre is %.0f%% down. Opponent paddle centre is %.0f%% down.",
+        side == SIDE_LEFT ? "LEFT" : "RIGHT", side == SIDE_LEFT ? "RIGHT" : "LEFT",
+        (double)(100.0f * from_opp / LOGICAL_W), (double)(100.0f * b->y / LOGICAL_H),
+        b->vy > 0.0f ? "downward" : (b->vy < 0.0f ? "upward" : "straight across"),
+        (double)slope, (double)(100.0f * unfolded / LOGICAL_H), bounces,
+        bounces == 1 ? "" : "s",
+        (double)(100.0f * paddle_center(own) / LOGICAL_H),
+        (double)(100.0f * paddle_center(opp) / LOGICAL_H));
+}
+
+const char *game_d3_label(int side)
+{
+    static char labels[SIDE_COUNT][24];
+    if (side < 0 || side >= SIDE_COUNT) return "D3";
+    if (d3_status(side) == D3_OFFLINE) return "D3 OFFLINE";
+    /* "d3:9b" -> "D3 9B"; a custom tag shows as "D3". */
+    const char *model = d3_model_name(G.d3_model);
+    const char *colon = strchr(model, ':');
+    char tag[8] = "";
+    if (colon && strlen(colon + 1) < sizeof tag)
+        for (size_t i = 0; colon[1 + i]; i++)
+            tag[i] = (char)toupper((unsigned char)colon[1 + i]), tag[i + 1] = '\0';
+    (void)snprintf(labels[side], sizeof labels[side], tag[0] ? "D3 %s" : "D3", tag);
+    return labels[side];
+}
+
+static void d3_send(int side)
+{
+    char text[D3_STATE_TEXT_MAX];
+    game_d3_state_text(side, text, sizeof text);
+    D3Brain *d = &G.paddles[side].d3;
+    d->asked = (d->shot << 8) | ((d->asked + 1u) & 0xffu);
+    d3_ask(side, d->asked, d3_model_name(G.d3_model), text);
+}
+
+static void update_d3(int side)
+{
+    Paddle *p = &G.paddles[side];
+    D3Brain *d = &p->d3;
+    if (d3_status(side) == D3_OFFLINE) {
+        /* Still listen: the worker retries, and a good answer brings the
+           model back. Meanwhile the paddle is CPU NORMAL's. */
+        float t, unfolded;
+        bool inbound = d3_inbound(side, &t, &unfolded);
+        if (inbound && !d->inbound) { d->shot++; d->asked = d->shot << 8; d3_send(side); }
+        d->inbound = inbound;
+        D3Answer stale;
+        (void)d3_take(side, &stale);
+        d->decided = false;
+        update_cpu_at(side, LEVEL_NORMAL);
+        return;
+    }
+
+    float speed = PADDLE_SPEED * D3_SPEED_SCALE;
+    float t = 0.0f, unfolded = 0.0f;
+    bool inbound = d3_inbound(side, &t, &unfolded);
+    int vy_sign = G.ball.vy > 0.0f ? 1 : (G.ball.vy < 0.0f ? -1 : 0);
+    if (inbound && !d->inbound) {                 /* a new shot: serve or return */
+        d->shot++;
+        d->asked = d->shot << 8;
+        d->decided = false;
+        d->aim = 0.0f;
+        d3_send(side);
+    } else if (inbound && vy_sign != d->vy_sign && G.state == GS_PLAYING) {
+        d3_send(side);                            /* wall bounce: ask again */
+    }
+    d->inbound = inbound;
+    d->vy_sign = vy_sign;
+
+    D3Answer answer;
+    if (d3_take(side, &answer) && (answer.seq >> 8) == d->shot && inbound) {
+        /* Sharpened expectation: p^4 keeps the model's favourite bin in
+           charge while still splitting the difference between two close
+           ones. A flat answer still lands mid-table. */
+        float expected = 0.0f, aim = 0.0f, weight = 0.0f;
+        for (int bin = 0; bin < D3_ARRIVE_BINS; bin++) {
+            float p2 = answer.arrive[bin] * answer.arrive[bin];
+            float w = p2 * p2;
+            expected += w * ((float)bin + 0.5f) / (float)D3_ARRIVE_BINS;
+            weight += w;
+        }
+        expected = weight > 0.0f ? expected / weight : 0.5f;
+        aim = (answer.aim[2] - answer.aim[0]) * D3_AIM_AMOUNT;
+        d->target = expected * LOGICAL_H;
+        /* Strike offset as the CPU uses it: positive sends the ball down. */
+        d->aim = aim;
+        d->decided = true;
+    }
+
+    if (!inbound) {
+        steer_toward(p, LOGICAL_H * 0.5f, speed * D3_IDLE_SPEED);
+        return;
+    }
+    float target;
+    if (t <= D3_LATE_LOOK && G.state == GS_PLAYING)
+        target = fold_height(unfolded, NULL);
+    else if (d->decided)
+        target = d->target;
+    else {
+        /* No answer yet: follow the ball's current height at half speed,
+           as anyone would before reading the angle. */
+        steer_toward(p, G.ball.y, speed * D3_WAIT_SPEED);
+        return;
+    }
+    steer_toward(p, target - d->aim * p->h * 0.5f, speed);
 }
 
 /* ---------- neural player ---------- */
@@ -793,6 +962,9 @@ static void drive_paddles(void)
         case CTRL_NEURAL:
             if (neural_loaded == 1) update_neural(side);
             else update_cpu(side);
+            break;
+        case CTRL_D3:
+            update_d3(side);
             break;
         default:
             move_paddle(&G.paddles[side], TICK_DT);

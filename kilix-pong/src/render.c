@@ -3,6 +3,7 @@
 #include "font8x16.h"
 #include "soft_raster.h"
 
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -261,6 +262,7 @@ static const char *side_name(int side)
         return two_humans ? (side == SIDE_LEFT ? "PLAYER 1" : "PLAYER 2")
                           : "PLAYER";
     if (controller == CTRL_NEURAL && game_neural_ready()) return "NEURAL";
+    if (controller == CTRL_D3) return game_d3_label(side);   /* "D3 2B" / "D3 OFFLINE" */
     /* NEURAL without a loaded policy plays as the CPU; say so. */
     (void)snprintf(labels[side], sizeof labels[side], "CPU %s",
                    game_level_name(G.level));
@@ -387,7 +389,7 @@ static void draw_title(float time)
     /* Action rows (PLAY, QUIT) are centered; value rows show label and value,
        with arrows on the selected one. */
     static const char *labels[MENU_ROWS] = {
-        "PLAY", "LEFT PADDLE", "RIGHT PADDLE", "CPU LEVEL", "SPEED-UP",
+        "PLAY", "LEFT PADDLE", "RIGHT PADDLE", "CPU LEVEL", "D3 MODEL", "SPEED-UP",
         "SERVE SPEED", "POINTS TO WIN", "PADDLE SIZE", "SOUND", "QUIT GAME"
     };
     bool cpu_in_match = G.setup[SIDE_LEFT] == CTRL_CPU ||
@@ -397,7 +399,7 @@ static void draw_title(float time)
                           G.setup[SIDE_RIGHT] == CTRL_NEURAL));
     float pulse = .70f + .30f * sinf(time * 5.0f);
     for (int row = 0; row < MENU_ROWS; row++) {
-        float y = 36.0f + (float)row * 12.0f + (row > MENU_PLAY ? 3.0f : 0.0f) +
+        float y = 35.0f + (float)row * 11.0f + (row > MENU_PLAY ? 3.0f : 0.0f) +
                   (row == MENU_QUIT ? 3.0f : 0.0f);
         bool selected = row == G.menu_row;
         if (selected) {
@@ -411,11 +413,24 @@ static void draw_title(float time)
             continue;
         }
         char value[24];
+        char tag[16];
         const char *text;
         switch (row) {
         case MENU_LEFT:  text = game_controller_name(G.setup[SIDE_LEFT]); break;
         case MENU_RIGHT: text = game_controller_name(G.setup[SIDE_RIGHT]); break;
         case MENU_LEVEL: text = game_level_name(G.level); break;
+        case MENU_D3MODEL: {
+            /* "d3:9b" reads as "9B"; a custom tag is shown as typed. */
+            const char *model = d3_model_name(G.d3_model);
+            const char *colon = strchr(model, ':');
+            size_t i = 0;
+            for (const char *c = colon && G.d3_model != D3_MODEL_CUSTOM ? colon + 1 : model;
+                 *c && i + 1 < sizeof tag; c++)
+                tag[i++] = (char)toupper((unsigned char)*c);
+            tag[i] = '\0';
+            text = tag;
+            break;
+        }
         case MENU_SOUND: text = G.sound_on ? "ON" : "OFF"; break;
         default:
             text = game_option_name(OPT_SPEEDUP + (row - MENU_SPEEDUP),
@@ -425,7 +440,9 @@ static void draw_title(float time)
         (void)snprintf(value, sizeof value, selected ? "< %s >" : "%s", text);
         uint32_t color = row == MENU_LEFT ? 0x67e8f9
                          : (row == MENU_RIGHT ? 0xf9a8d4 : 0xe2e8f0);
-        float alpha = (row == MENU_LEVEL && !cpu_in_match) ? .45f : 1.0f;
+        bool d3_in_match = G.setup[SIDE_LEFT] == CTRL_D3 || G.setup[SIDE_RIGHT] == CTRL_D3;
+        float alpha = ((row == MENU_LEVEL && !cpu_in_match) ||
+                       (row == MENU_D3MODEL && !d3_in_match)) ? .45f : 1.0f;
         alpha *= selected ? 1.0f : .72f;
         text_logical(84, y, labels[row], .50f, 0x94a3b8, alpha);
         text_right(selected ? 236 : 229.6f, y, value, .50f,

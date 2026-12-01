@@ -12,6 +12,9 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 
 #define VERSION "0.2.0"
 
@@ -101,13 +104,16 @@ static bool ctrl_c_event(const KeyEvent *event)
  *
  * The main-menu choice (both controllers, level, sound and the match options)
  * is kept in a kilix-state record under $XDG_DATA_HOME/kilix-pong/, written
- * only by the interactive game -- never by tests. Payload v2: version, left,
- * right, level, sound, speed-up, serve, points, paddle, one byte each. A v1
- * record (the first five) still loads its fields; anything else is ignored.
+ * only by the interactive game -- never by tests. Payload v3: version, left,
+ * right, level, sound, speed-up, serve, points, paddle, D3 model, one byte
+ * each. v1 (the first five) and v2 (without the D3 model) records still load
+ * their fields; anything else is ignored. A custom --d3-model tag is not
+ * remembered; d3:2b is saved in its place.
  */
-#define SETTINGS_VERSION 2u
+#define SETTINGS_VERSION 3u
 #define SETTINGS_V1_SIZE 5u
-#define SETTINGS_SIZE    (SETTINGS_V1_SIZE + OPT_COUNT)
+#define SETTINGS_V2_SIZE (SETTINGS_V1_SIZE + OPT_COUNT)
+#define SETTINGS_SIZE    (SETTINGS_V2_SIZE + 1u)
 
 /* An interactive session without saved options starts with a speed-up you
    can feel; headless modes keep game_init's CLASSIC physics. */
@@ -131,14 +137,17 @@ static void settings_load(void)
     size_t size = 0;
     if (kilixstate_load(&store, payload, sizeof payload, &size) == KILIXSTATE_OK &&
         ((payload[0] == 1u && size == SETTINGS_V1_SIZE) ||
+         (payload[0] == 2u && size == SETTINGS_V2_SIZE) ||
          (payload[0] == SETTINGS_VERSION && size == SETTINGS_SIZE)) &&
         payload[1] < CTRL_COUNT && payload[2] < CTRL_COUNT &&
         payload[3] < LEVEL_COUNT && payload[4] <= 1u) {
         game_configure(payload[1], payload[2], payload[3]);
         G.sound_on = payload[4] != 0u;
-        if (payload[0] == SETTINGS_VERSION)
+        if (payload[0] >= 2u)
             for (int option = 0; option < OPT_COUNT; option++)
                 game_set_option(option, payload[SETTINGS_V1_SIZE + option]);
+        if (payload[0] >= 3u && payload[SETTINGS_V2_SIZE] < D3_MODEL_COUNT)
+            G.d3_model = payload[SETTINGS_V2_SIZE];
     }
     kilixstate_store_close(&store);
 }
@@ -153,6 +162,7 @@ static void settings_save(void)
     };
     for (int option = 0; option < OPT_COUNT; option++)
         payload[SETTINGS_V1_SIZE + option] = (uint8_t)G.option[option];
+    payload[SETTINGS_V2_SIZE] = G.d3_model < D3_MODEL_COUNT ? (uint8_t)G.d3_model : 0u;
     kilixstate_result result = kilixstate_save(&store, payload, sizeof payload);
     if (result != KILIXSTATE_OK)
         fprintf(stderr, "kilix-pong: settings not saved: %s\n",
@@ -166,6 +176,7 @@ static int parse_controller(const char *text)
     if (!strcmp(text, "human")) return CTRL_HUMAN;
     if (!strcmp(text, "cpu")) return CTRL_CPU;
     if (!strcmp(text, "neural")) return CTRL_NEURAL;
+    if (!strcmp(text, "d3")) return CTRL_D3;
     return -1;
 }
 
@@ -191,6 +202,32 @@ static int parse_option(int option, const char *text)
    default value. Slots: left, right, level, then OPT_* from slot 3. */
 #define CLI_SLOTS (3 + OPT_COUNT)
 static int cli_setup[CLI_SLOTS] = { -1, -1, -1, -1, -1, -1, -1 };
+static int cli_d3_model = -1;   /* --d3-model, as a d3_model_parse index */
+
+/* --d3-model and --d3-url, shared by interactive setup and --match. Returns
+   1 when consumed, 0 when not a D3 flag, -1 on a bad value. An explicit URL
+   may name any host; only the default is pinned to loopback. */
+static int d3_flag(const char *flag, const char *value)
+{
+    if (!strcmp(flag, "--d3-model")) {
+        int model = d3_model_parse(value);
+        if (model < 0) {
+            fprintf(stderr, "kilix-pong: bad D3 model '%s'\n", value ? value : "");
+            return -1;
+        }
+        cli_d3_model = model;
+        return 1;
+    }
+    if (!strcmp(flag, "--d3-url")) {
+        char error[96];
+        if (!value || !d3_set_url(value, true, error, sizeof error)) {
+            fprintf(stderr, "kilix-pong: %s\n", value ? error : "--d3-url needs a URL");
+            return -1;
+        }
+        return 1;
+    }
+    return 0;
+}
 
 static int run_interactive(void)
 {
@@ -213,6 +250,7 @@ static int run_interactive(void)
                    cli_setup[2] >= 0 ? cli_setup[2] : G.level);
     for (int option = 0; option < OPT_COUNT; option++)
         if (cli_setup[3 + option] >= 0) game_set_option(option, cli_setup[3 + option]);
+    if (cli_d3_model >= 0) G.d3_model = cli_d3_model;
     render_init(width, height);
     if (!render_fb()) {
         fprintf(stderr, "kilix-pong: unable to allocate the framebuffer\n");
@@ -257,6 +295,7 @@ static int run_interactive(void)
     }
 
     settings_save();
+    d3_shutdown();
     sound_shutdown();
     render_shutdown();
     term_shutdown();
@@ -311,20 +350,40 @@ typedef struct {
     long long ticks;
 } MatchTally;
 
+/* A D3 side answers in wall-clock time, so a match with one runs paced:
+   d3_pace simulated seconds per real second (1 = real time). Without a D3
+   side matches run flat out, as they always have. match_points overrides the
+   CLASSIC eleven when >= 0 (an OPT_POINTS index). */
+static double d3_pace = 1.0;
+static int    match_points = -1;
+static double max_tick_ms;
+
 static bool play_matches(int left, int right, int level, unsigned seed, int games,
                          long max_ticks, MatchTally *tally)
 {
     memset(tally, 0, sizeof *tally);
+    bool paced = left == CTRL_D3 || right == CTRL_D3;
     for (int game = 0; game < games; game++) {
         game_init(960, 540, seed + (unsigned)game);
         G.headless = true;
         game_configure(left, right, level);
+        if (cli_d3_model >= 0) G.d3_model = cli_d3_model;
+        if (match_points >= 0) game_set_option(OPT_POINTS, match_points);
         game_start();
         long tick = 0;
+        double start = monotonic_milliseconds();
         while (G.state != GS_GAMEOVER && tick < max_ticks) {
             game_autopilot();
+            double before = monotonic_milliseconds();
             game_tick();
+            double spent = monotonic_milliseconds() - before;
+            if (spent > max_tick_ms) max_tick_ms = spent;
             tick++;
+            if (paced) {
+                double due = start + (double)tick * 1000.0 * TICK_DT / d3_pace;
+                double wait = due - monotonic_milliseconds();
+                if (wait > 0.0) sleep_milliseconds(wait);
+            }
             char error[192];
             if (!game_validate(error, sizeof error)) {
                 fprintf(stderr, "FAIL seed=%u tick=%ld: %s\n",
@@ -344,10 +403,28 @@ static bool play_matches(int left, int right, int level, unsigned seed, int game
 static int match_command(int argc, char **argv)
 {
     if (argc < 7) {
-        fprintf(stderr, "usage: kilix-pong --match LEFT RIGHT LEVEL SEED GAMES\n"
-                        "  LEFT/RIGHT: human|cpu|neural (human = autopilot)\n"
-                        "  LEVEL: easy|normal|hard\n");
+        fprintf(stderr, "usage: kilix-pong --match LEFT RIGHT LEVEL SEED GAMES [flags]\n"
+                        "  LEFT/RIGHT: human|cpu|neural|d3 (human = autopilot)\n"
+                        "  LEVEL: easy|normal|hard\n"
+                        "  flags: --d3-model M --d3-url U --d3-pace F --points N\n");
         return 2;
+    }
+    for (int index = 7; index < argc; index += 2) {
+        const char *value = index + 1 < argc ? argv[index + 1] : NULL;
+        int consumed = d3_flag(argv[index], value);
+        if (consumed < 0) return 2;
+        if (consumed) continue;
+        if (!strcmp(argv[index], "--d3-pace") && value && atof(value) > 0.0 &&
+            atof(value) <= 64.0) {
+            d3_pace = atof(value);
+        } else if (!strcmp(argv[index], "--points") && value &&
+                   parse_option(OPT_POINTS, value) >= 0) {
+            match_points = parse_option(OPT_POINTS, value);
+        } else {
+            fprintf(stderr, "kilix-pong: bad --match flag '%s %s'\n", argv[index],
+                    value ? value : "");
+            return 2;
+        }
     }
     int left = parse_controller(argv[2]), right = parse_controller(argv[3]);
     int level = parse_level(argv[4]);
@@ -358,14 +435,36 @@ static int match_command(int argc, char **argv)
     }
     unsigned seed = (unsigned)strtoul(argv[5], NULL, 10);
     MatchTally tally;
-    if (!play_matches(left, right, level, seed, games, 60L * 60 * 20, &tally)) return 1;
+    if (!play_matches(left, right, level, seed, games, 60L * 60 * 20, &tally)) {
+        d3_shutdown();
+        return 1;
+    }
     printf("{\"left\":\"%s\",\"right\":\"%s\",\"level\":\"%s\",\"seed\":%u,"
            "\"games\":%d,\"left_wins\":%d,\"right_wins\":%d,\"unfinished\":%d,"
            "\"left_points\":%ld,\"right_points\":%ld,\"ticks\":%lld,"
-           "\"neural\":\"%s\"}\n",
+           "\"neural\":\"%s\"",
            argv[2], argv[3], argv[4], seed, games, tally.wins[SIDE_LEFT],
            tally.wins[SIDE_RIGHT], tally.unfinished, tally.points[SIDE_LEFT],
            tally.points[SIDE_RIGHT], tally.ticks, game_neural_status());
+    if (left == CTRL_D3 || right == CTRL_D3) {
+        static const char *const status_names[] = { "connecting", "online", "offline" };
+        printf(",\"d3_model\":\"%s\",\"d3_pace\":%g,\"max_tick_ms\":%.3f",
+               d3_model_name(G.d3_model), d3_pace, max_tick_ms);
+        for (int side = 0; side < SIDE_COUNT; side++) {
+            if ((side == SIDE_LEFT ? left : right) != CTRL_D3) continue;
+            D3Stats st;
+            d3_stats(side, &st);
+            /* last_error is built from fixed strings and strerror(); no quotes. */
+            printf(",\"d3_%s\":{\"status\":\"%s\",\"requests\":%u,\"answers\":%u,"
+                   "\"failures\":%u,\"mean_latency_ms\":%.1f,\"max_latency_ms\":%.1f,"
+                   "\"last_error\":\"%s\"}",
+                   side == SIDE_LEFT ? "left" : "right", status_names[st.status],
+                   st.requests, st.answers, st.failures, st.mean_latency_ms,
+                   st.max_latency_ms, st.last_error);
+        }
+    }
+    printf("}\n");
+    d3_shutdown();
     return 0;
 }
 
@@ -543,6 +642,11 @@ static int rules_test(void)
     EXPECT(G.menu_row == MENU_LEVEL && G.setup[SIDE_RIGHT] == CTRL_NEURAL &&
            G.level == LEVEL_HARD && G.setup[SIDE_LEFT] == CTRL_HUMAN,
            "main menu rows and values respond to arrows and W/S");
+    key.key = KEY_DOWN;
+    game_handle_event(&key);                              /* row -> D3 MODEL */
+    key.key = KEY_RIGHT;
+    game_handle_event(&key);                              /* d3:2b -> d3:4b */
+    EXPECT(G.d3_model == 1, "the D3 MODEL row cycles the models");
     key.key = KEY_DOWN;
     game_handle_event(&key);                              /* row -> SPEED-UP */
     key.key = KEY_RIGHT;
@@ -774,8 +878,9 @@ static int render_test(unsigned seed, const char *output_directory)
     if (!render_fb()) return 1;
 
     bool okay = snapshot(directory, "render_title.ppm");
-    game_configure(CTRL_NEURAL, CTRL_CPU, LEVEL_HARD);
-    G.menu_row = MENU_LEVEL;
+    game_configure(CTRL_NEURAL, CTRL_D3, LEVEL_HARD);
+    G.d3_model = 1;
+    G.menu_row = MENU_D3MODEL;
     okay = okay && snapshot(directory, "render_title_menu.ppm");
     game_configure(CTRL_HUMAN, CTRL_CPU, LEVEL_NORMAL);
     G.menu_row = MENU_LEFT;
@@ -783,7 +888,8 @@ static int render_test(unsigned seed, const char *output_directory)
     okay = okay && snapshot(directory, "render_serve.ppm");
 
     G.state = GS_PLAYING;
-    G.paddles[SIDE_LEFT].controller = CTRL_NEURAL;   /* scoreboard label */
+    G.paddles[SIDE_LEFT].controller = CTRL_NEURAL;   /* scoreboard labels */
+    G.paddles[SIDE_RIGHT].controller = CTRL_D3;      /* never asked: no network */
     G.ball.active = true;
     G.ball.x = 188;
     G.ball.y = 73;
@@ -867,13 +973,163 @@ static int sound_test(void)
     return 0;
 }
 
+/* ---------- D3 checks (no model needed) ---------- */
+
+/* A loopback listener that accepts nothing and answers nothing: the model
+   that never replies. Returns its port, or -1. */
+static int silent_listener(int *fd_out)
+{
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof addr);
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t len = sizeof addr;
+    if (bind(fd, (struct sockaddr *)&addr, sizeof addr) < 0 || listen(fd, 4) < 0 ||
+        getsockname(fd, (struct sockaddr *)&addr, &len) < 0) {
+        close(fd);
+        return -1;
+    }
+    *fd_out = fd;
+    return ntohs(addr.sin_port);
+}
+
+/* Plays `ticks` ticks with D3 on the right; returns the slowest tick (ms). */
+static double d3_drive(int ticks)
+{
+    double worst = 0.0;
+    for (int tick = 0; tick < ticks; tick++) {
+        game_autopilot();
+        double before = monotonic_milliseconds();
+        game_tick();
+        double spent = monotonic_milliseconds() - before;
+        if (spent > worst) worst = spent;
+        sleep_milliseconds(1000.0 * TICK_DT);
+    }
+    return worst;
+}
+
+#define EXPECT(condition, label) do { \
+    if (condition) printf("PASS: %s\n", label); \
+    else { fprintf(stderr, "FAIL: %s\n", label); failures++; } \
+} while (0)
+
+static int d3_test(void)
+{
+    int failures = 0;
+    D3Answer a;
+    memset(&a, 0, sizeof a);
+    a.seq = 77;
+
+    /* ---- parsing ---- */
+    const char *good =
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n"
+        "{\"model\":\"d3:2b\",\"answers\":{\"arrive\":{\"type\":\"choice\",\"choice\":\"lower\","
+        "\"probabilities\":{\"top\":0.1,\"upper\":0.1,\"middle\":0.2,\"lower\":0.5,\"bottom\":0.1},"
+        "\"confidence\":0.3},\"aim\":{\"type\":\"choice\",\"choice\":\"up\",\"probabilities\":"
+        "{\"up\":0.6,\"straight\":0.3,\"down\":0.1}}},\"usage\":{\"input_tokens\":1}}";
+    EXPECT(d3_parse_response(good, &a) && fabsf(a.arrive[3] - 0.5f) < 1e-4f &&
+           fabsf(a.aim[0] - 0.6f) < 1e-4f && a.seq == 77,
+           "d3: a well-formed answer parses, keys in order, seq kept");
+    const char *loose = "{\"answers\":{\"aim\":{\"probabilities\":{\"down\":2e-1,\"up\":0.4,"
+        "\"straight\":0.4}},\"arrive\":{\"probabilities\":{ \"bottom\" : 0.45 , \"top\":0.45,"
+        "\"upper\":0.0,\"middle\":0.0,\"lower\":0.0, \"extra\":0.0}}}}";
+    EXPECT(d3_parse_response(loose, &a) && fabsf(a.arrive[0] - 0.5f) < 1e-4f &&
+           fabsf(a.aim[2] - 0.2f) < 1e-4f,
+           "d3: question order, spacing and unknown keys are tolerated; sums renormalize");
+    static const char *const garbage[] = {
+        "",
+        "HTTP/1.1 500 Internal Server Error\r\n\r\n{\"error\":\"model not found\"}",
+        "HTTP/1.1 200 OK\r\n\r\nnot json at all",
+        "{\"answers\":{\"arrive\":{\"probabilities\":{\"top\":0.2,\"upper\":0.2,\"middle\":0.2,"
+        "\"lower\":0.4}},\"aim\":{\"probabilities\":{\"up\":0.3,\"straight\":0.4,\"down\":0.3}}}}",
+        "{\"answers\":{\"arrive\":{\"probabilities\":{\"top\":0.2,\"upper\":0.2,\"middle\":0.2,"
+        "\"lower\":0.2,\"bottom\":0.2}}}}",
+        "{\"answers\":{\"arrive\":{\"probabilities\":{\"top\":nan,\"upper\":0.2,\"middle\":0.2,"
+        "\"lower\":0.2,\"bottom\":0.2}},\"aim\":{\"probabilities\":{\"up\":0.3,\"straight\":0.4,\"down\":0.3}}}}",
+        "{\"answers\":{\"arrive\":{\"probabilities\":{\"top\":-0.2,\"upper\":0.6,\"middle\":0.2,"
+        "\"lower\":0.2,\"bottom\":0.2}},\"aim\":{\"probabilities\":{\"up\":0.3,\"straight\":0.4,\"down\":0.3}}}}",
+        "{\"answers\":{\"arrive\":{\"probabilities\":{\"top\":0.9,\"upper\":0.9,\"middle\":0.9,"
+        "\"lower\":0.9,\"bottom\":0.9}},\"aim\":{\"probabilities\":{\"up\":0.3,\"straight\":0.4,\"down\":0.3}}}}",
+        "{\"answers\":{\"arrive\":{\"probabilities\":{\"top\":0.2,\"top\":0.2,\"middle\":0.2,"
+        "\"lower\":0.2,\"bottom\":0.2}},\"aim\":{\"probabilities\":{\"up\":0.3,\"straight\":0.4,\"down\":0.3}}}}",
+        "{\"answers\":{\"arrive\":{\"probabilities\":{\"top\":0.2,\"upper\":0.2,\"middle\":0.2,"
+        "\"lower\":0.2,\"bottom\":0.2}},\"aim\":{\"probabilities\":{\"up\":\"high\",\"straight\":0.4,\"down\":0.3}}}}",
+        "{\"answers\":{\"arrive\":{\"probabilities\":{\"top\":0.2,\"upper\":0.2,\"middle\":0.2,"
+        "\"lower\":0.2,\"bottom\":0.2}},\"aim\":{\"probabilities\":{\"up\":0.3,\"straight\":0.4,\"down\":0.3",
+    };
+    int rejected = 0;
+    for (size_t i = 0; i < sizeof garbage / sizeof garbage[0]; i++)
+        if (!d3_parse_response(garbage[i], &a)) rejected++;
+        else fprintf(stderr, "d3: accepted garbage #%zu\n", i);
+    EXPECT(rejected == (int)(sizeof garbage / sizeof garbage[0]),
+           "d3: error status, non-JSON, missing/duplicate/NaN/negative/non-numeric "
+           "keys, absurd sums and truncation are all rejected");
+
+    /* ---- request body and URLs ---- */
+    char body[2048];
+    size_t len = d3_build_body("d3:2b", "say \"hi\"\\\n", body, sizeof body);
+    EXPECT(len > 0 && strstr(body, "say \\\"hi\\\"\\\\\\n") && strstr(body, "\"arrive\"") &&
+           strstr(body, "\"aim\"") && strstr(body, "\"model\":\"d3:2b\""),
+           "d3: the request body escapes the state text and asks both questions");
+    EXPECT(d3_build_body("d3:2b", "x", body, 64) == 0, "d3: an oversized body is refused");
+    char error[96];
+    EXPECT(d3_set_url("http://127.0.0.1:11434", false, error, sizeof error) &&
+           d3_set_url("http://localhost:11434/", false, error, sizeof error) &&
+           d3_set_url("http://[::1]:11434", false, error, sizeof error),
+           "d3: loopback URLs are accepted by default");
+    EXPECT(!d3_set_url("http://192.168.1.10:11434", false, error, sizeof error) &&
+           d3_set_url("http://192.168.1.10:11434", true, error, sizeof error),
+           "d3: a remote host needs an explicit --d3-url");
+    EXPECT(!d3_set_url("https://127.0.0.1", true, error, sizeof error) &&
+           !d3_set_url("http://127.0.0.1:99999", true, error, sizeof error) &&
+           !d3_set_url("http://127.0.0.1:11434/v1/x", true, error, sizeof error) &&
+           !d3_set_url("http://", true, error, sizeof error),
+           "d3: https, bad ports, paths and empty hosts are refused");
+    EXPECT(d3_model_parse("d3:27b") == 3 && d3_model_parse("d3:custom") == D3_MODEL_CUSTOM &&
+           d3_model_parse("bad\"tag") < 0 && d3_model_parse("") < 0,
+           "d3: model tags parse; quotes and empty tags are refused");
+
+    /* ---- the game never waits: a server that never answers ---- */
+    int listener = -1;
+    int port = silent_listener(&listener);
+    char url[64];
+    snprintf(url, sizeof url, "http://127.0.0.1:%d", port);
+    EXPECT(port > 0 && d3_set_url(url, false, error, sizeof error), "d3: silent listener ready");
+    game_init(960, 540, 5);
+    G.headless = true;
+    game_configure(CTRL_HUMAN, CTRL_D3, LEVEL_NORMAL);
+    game_start();
+    G.serve_to = SIDE_RIGHT;                         /* first shot comes to D3 */
+    G.ball.vx = fabsf(G.ball.vx);
+    double worst = d3_drive(120);                    /* two seconds, real time */
+    D3Stats st;
+    d3_stats(SIDE_RIGHT, &st);
+    EXPECT(worst < 20.0 && st.requests >= 1 && st.answers == 0 && st.status == D3_CONNECTING,
+           "d3: ticks stay fast while the model is silent (no frame waits on it)");
+    printf("      slowest tick %.3f ms over 120 ticks\n", worst);
+    double before = monotonic_milliseconds();
+    d3_shutdown();
+    double stop_ms = monotonic_milliseconds() - before;
+    EXPECT(stop_ms < 500.0, "d3: shutdown with a request in flight returns promptly");
+    printf("      shutdown took %.1f ms\n", stop_ms);
+    close(listener);
+    if (failures) { fprintf(stderr, "d3-test: %d failure(s)\n", failures); return 1; }
+    printf("d3-test: all checks passed\n");
+    return 0;
+}
+#undef EXPECT
+
 static void usage(void)
 {
     puts("kilix-pong - luminous paddle-ball arcade for Kitty terminals\n"
          "\nusage: kilix-pong [option]\n"
          "  (no option)                         play interactively\n"
          "  --left C --right C --level L        play with this setup\n"
-         "                                      C: human|cpu|neural  L: easy|normal|hard\n"
+         "                                      C: human|cpu|neural|d3  L: easy|normal|hard\n"
+         "  --d3-model M --d3-url U             D3 model (d3:2b|d3:4b|d3:9b|d3:27b)\n"
+         "                                      and server (default " D3_DEFAULT_URL ")\n"
          "  --speedup S --serve V --points N --paddle P   match options\n"
          "                                      S: off|classic|fast|wild\n"
          "                                      V: slow|classic|fast  N: 5|7|11|15|21\n"
@@ -883,7 +1139,9 @@ static void usage(void)
          "  --selftest [seed] [ticks]           deterministic simulation\n"
          "  --render-test [seed] [directory]    write seven PPM fixtures\n"
          "  --asset-check                       validate runtime WAV discovery\n"
-         "  --match L R LEVEL SEED GAMES        headless tournament, JSON summary\n"
+         "  --match L R LEVEL SEED GAMES [F]    headless tournament, JSON summary;\n"
+         "                                      F: --d3-model --d3-url --d3-pace --points\n"
+         "  --d3-test                           D3 parser, URL and no-wait checks\n"
          "  --sound-test                        play every production cue variant\n"
          "  --version                           print version\n"
          "  --help                              show this help\n"
@@ -905,13 +1163,17 @@ int main(int argc, char **argv)
         "--speedup", "--serve", "--points", "--paddle"
     };
     bool setup_flag = !strcmp(argv[1], "--left") || !strcmp(argv[1], "--right") ||
-                      !strcmp(argv[1], "--level");
+                      !strcmp(argv[1], "--level") || !strcmp(argv[1], "--d3-model") ||
+                      !strcmp(argv[1], "--d3-url");
     for (int option = 0; option < OPT_COUNT; option++)
         if (!strcmp(argv[1], option_flags[option])) setup_flag = true;
     if (setup_flag) {
         for (int index = 1; index < argc; index += 2) {
             const char *value = index + 1 < argc ? argv[index + 1] : NULL;
             int parsed = -1, slot = -1;
+            int consumed = d3_flag(argv[index], value);
+            if (consumed < 0) return 2;
+            if (consumed) continue;
             if (!strcmp(argv[index], "--left")) slot = 0, parsed = parse_controller(value);
             else if (!strcmp(argv[index], "--right")) slot = 1, parsed = parse_controller(value);
             else if (!strcmp(argv[index], "--level")) slot = 2, parsed = parse_level(value);
@@ -953,6 +1215,7 @@ int main(int argc, char **argv)
     if (!strcmp(argv[1], "--match")) return match_command(argc, argv);
     if (!strcmp(argv[1], "--ai-test")) return ai_test();
     if (!strcmp(argv[1], "--sound-test")) return sound_test();
+    if (!strcmp(argv[1], "--d3-test")) return d3_test();
     fprintf(stderr, "kilix-pong: unknown option '%s'\n", argv[1]);
     usage();
     return 2;

@@ -63,7 +63,7 @@ enum { SIDE_LEFT, SIDE_RIGHT, SIDE_COUNT };
 
 /* Who drives a paddle. Any combination is legal: two humans is local 2P,
    CPU vs NEURAL (or NEURAL vs NEURAL) is a watchable exhibition. */
-enum { CTRL_HUMAN, CTRL_CPU, CTRL_NEURAL, CTRL_COUNT };
+enum { CTRL_HUMAN, CTRL_CPU, CTRL_NEURAL, CTRL_D3, CTRL_COUNT };
 
 /* CPU skill. Every level is beatable; see cpu_levels in game.c. */
 enum { LEVEL_EASY, LEVEL_NORMAL, LEVEL_HARD, LEVEL_COUNT };
@@ -80,7 +80,7 @@ enum { PADDLE_SMALL, PADDLE_CLASSIC, PADDLE_LARGE, PADDLE_COUNT };
 
 /* Main-menu rows, top to bottom. */
 enum {
-    MENU_PLAY, MENU_LEFT, MENU_RIGHT, MENU_LEVEL, MENU_SPEEDUP, MENU_SERVE,
+    MENU_PLAY, MENU_LEFT, MENU_RIGHT, MENU_LEVEL, MENU_D3MODEL, MENU_SPEEDUP, MENU_SERVE,
     MENU_POINTS, MENU_PADDLE, MENU_SOUND, MENU_QUIT, MENU_ROWS
 };
 /* Pause and game-over menus. */
@@ -118,6 +118,19 @@ typedef struct {
     float target;   /* paddle-centre target */
 } CpuBrain;
 
+/* D3 executor state: the model's latest decision for the shot in flight.
+   See docs/d3-player.md. Not part of the replay digest: a D3 side is
+   driven by wall-clock answers and is never in a deterministic test. */
+typedef struct {
+    unsigned shot;      /* inbound shots seen; answers for older shots are stale */
+    unsigned asked;     /* request sequence: shot << 8 | event within the shot */
+    bool     inbound;
+    int      vy_sign;   /* last vertical direction, to notice wall bounces */
+    bool     decided;   /* an answer for this shot has arrived */
+    float    target;    /* expected arrival height of the ball centre */
+    float    aim;       /* strike offset, -1 (top) .. +1 (bottom) */
+} D3Brain;
+
 typedef struct {
     float x, y, w, h;
     float vy;
@@ -125,6 +138,7 @@ typedef struct {
     int   score;
     int   controller;  /* CTRL_* */
     CpuBrain cpu;
+    D3Brain  d3;
 } Paddle;
 
 typedef struct {
@@ -149,6 +163,7 @@ typedef struct {
     /* Match setup, chosen on the title menu (or the command line). */
     int  setup[SIDE_COUNT];   /* CTRL_* per side */
     int  level;               /* LEVEL_*, used by every CPU side */
+    int  d3_model;            /* D3_MODEL_* index, used by every D3 side */
     int  option[OPT_COUNT];   /* index into each option's table */
     int  menu_row;            /* MENU_* */
     int  pause_row;           /* PAUSE_* */
@@ -208,6 +223,50 @@ bool  game_validate(char *error, size_t error_len);
    must yield an identical value on every run and platform; --selftest prints
    it and `make test` compares two runs of one seed. */
 uint64_t game_state_digest(void);
+
+/* Text the D3 model reads for `side`'s inbound shot (docs/d3-player.md). */
+void  game_d3_state_text(int side, char *out, size_t cap);
+/* Scoreboard/menu label for a side's controller, e.g. "D3 2B", "D3 OFFLINE". */
+const char *game_d3_label(int side);
+
+/* ---------- d3.c ---------- */
+/* A d3 decision model (Ollama POST /v1/systemone) as a controller. All
+   network I/O runs on per-side worker threads; these calls never block. */
+#define D3_DEFAULT_URL  "http://127.0.0.1:11434"
+#define D3_MODEL_COUNT  4         /* d3:2b, d3:4b, d3:9b, d3:27b */
+#define D3_MODEL_CUSTOM D3_MODEL_COUNT   /* a --d3-model tag outside the table */
+#define D3_ARRIVE_BINS  5         /* top, upper, middle, lower, bottom */
+#define D3_AIM_CHOICES  3         /* up, straight, down */
+#define D3_STATE_TEXT_MAX 1024
+enum { D3_CONNECTING, D3_ONLINE, D3_OFFLINE };
+typedef struct {
+    float    arrive[D3_ARRIVE_BINS];
+    float    aim[D3_AIM_CHOICES];
+    unsigned seq;
+    double   latency_ms;
+} D3Answer;
+typedef struct {
+    int      status;
+    unsigned requests, answers, failures;
+    double   mean_latency_ms, max_latency_ms;
+    char     last_error[96];
+} D3Stats;
+int         d3_model_count(void);
+const char *d3_model_name(int index);
+/* Index of a model tag, or D3_MODEL_CUSTOM for another valid tag, or -1. */
+int         d3_model_parse(const char *name);
+/* http://HOST[:PORT]. Non-loopback hosts need allow_remote. */
+bool        d3_set_url(const char *url, bool allow_remote, char *error, size_t error_len);
+const char *d3_url(void);
+size_t      d3_build_body(const char *model, const char *state, char *out, size_t cap);
+/* Parses a raw HTTP response (or bare JSON body); keeps seq/latency. */
+bool        d3_parse_response(const char *raw, D3Answer *answer);
+void        d3_ask(int side, unsigned seq, const char *model, const char *state_text);
+bool        d3_take(int side, D3Answer *out);
+void        d3_reset(int side);
+int         d3_status(int side);
+void        d3_stats(int side, D3Stats *out);
+void        d3_shutdown(void);
 
 /* ---------- render.c ---------- */
 void     render_init(int w, int h);

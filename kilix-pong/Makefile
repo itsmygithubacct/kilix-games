@@ -18,7 +18,7 @@ LDLIBS   ?= $(KILIX_GAME_KIT_LDLIBS)
 PREFIX   ?= /usr/local
 DESTDIR  ?=
 
-SRC = src/main.c src/game.c src/render.c src/term.c src/sound.c
+SRC = src/main.c src/game.c src/d3.c src/render.c src/term.c src/sound.c
 OBJ = $(SRC:.c=.o)
 BIN = kilix-pong
 SFX_ASSETS := $(sort $(wildcard assets/sfx/*.wav))
@@ -44,8 +44,8 @@ src/term.o: $(KITTY_KEYBOARD_DIR)/include/kitty_keyboard.h \
 # Not part of `all`; see tools/neural/README.md.
 LAB = tools/neural/pong-lab
 lab: $(LAB)
-$(LAB): tools/neural/pong_lab.c src/game.o src/kilix_pong.h $(KILIX_GAME_KIT_LIB)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc -o $@ tools/neural/pong_lab.c src/game.o \
+$(LAB): tools/neural/pong_lab.c src/game.o src/d3.o src/kilix_pong.h $(KILIX_GAME_KIT_LIB)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc -o $@ tools/neural/pong_lab.c src/game.o src/d3.o \
 		$(KILIX_GAME_KIT_LIB) $(LDLIBS)
 
 sfx:
@@ -58,6 +58,11 @@ check-sfx:
 check-policy:
 	@PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/neural/check-policy.py
 
+# Headless D3 matches against the fake /v1/systemone server only.
+test-d3: $(BIN)
+	./$(BIN) --d3-test
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/d3/test_d3.py ./$(BIN)
+
 check-release-tree:
 	@set -eu; \
 	bad=$$(find . -path './.git' -prune -o -type f \
@@ -69,6 +74,8 @@ check-release-tree:
 test: $(BIN) check-sfx check-policy check-release-tree
 	./$(BIN) --rules-test
 	./$(BIN) --ai-test
+	./$(BIN) --d3-test
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/d3/test_d3.py ./$(BIN)
 	@set -eu; \
 	first=$$(mktemp); second=$$(mktemp); \
 	trap 'rm -f "$$first" "$$second"' EXIT HUP INT TERM; \
@@ -112,6 +119,7 @@ sanitize:
 		LDFLAGS='-fsanitize=address,undefined' $(BIN)
 	./$(BIN) --rules-test
 	./$(BIN) --ai-test
+	./$(BIN) --d3-test
 	./$(BIN) --selftest 1337 12000
 	@render_dir=$$(mktemp -d); \
 	trap 'rm -rf "$$render_dir"' EXIT HUP INT TERM; \
@@ -133,4 +141,4 @@ uninstall:
 clean:
 	rm -f $(OBJ) $(BIN) $(LAB)
 
-.PHONY: all lab sfx check-sfx check-policy check-release-tree test sanitize install uninstall clean
+.PHONY: all lab sfx check-sfx check-policy check-release-tree test test-d3 sanitize install uninstall clean
