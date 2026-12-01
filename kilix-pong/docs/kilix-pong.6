@@ -16,6 +16,8 @@ kilix-pong \- luminous paddle-ball arcade game for Kitty terminals
 .IR model ]
 .RB [ --d3-url
 .IR url ]
+.RB [ --result-file
+.IR path ]
 .RB [ --speedup
 .IR s ]
 .RB [ --serve
@@ -55,6 +57,13 @@ side asks:
 .BR d3:2b " (default), " d3:4b ", " d3:9b ", or " d3:27b ,
 or another Ollama tag. Smaller models answer sooner and read the ball less
 well.
+.TP
+.BI --result-file " path"
+Write the match result as one JSON object (scores, winner
+.RB ( left ", " right ", or " null "), both controllers and the d3 model) to"
+.I path
+when a match ends, or on quit if no match finished. The file is replaced
+atomically.
 .TP
 .BI --d3-url " url"
 The server, as

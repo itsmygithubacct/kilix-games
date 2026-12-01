@@ -6,6 +6,8 @@ All notable user-facing changes are recorded here.
 
 ### Added
 
+- `--result-file PATH` writes an interactive match's result (scores, winner,
+  controllers and d3 model) as JSON when the match ends, or on quit.
 - D3 player: a d3 decision model (d3:2b, d3:4b, d3:9b, d3:27b) served by a
   local Ollama can play either paddle (`--left d3` / `--right d3`). At each
   ball event it is asked where the ball will arrive and which way to return

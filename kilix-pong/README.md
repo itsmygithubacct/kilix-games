@@ -88,6 +88,12 @@ kilix-pong --right d3 --d3-url http://192.168.1.20:11434   # a server elsewhere
 `--d3-url` defaults to `http://127.0.0.1:11434`; only an address you pass
 there may be off this machine.
 
+`--result-file PATH` writes the match result as one JSON object, atomically,
+when a match ends, or on quit with `"winner":null` if none finished:
+`{"left":3,"right":11,"winner":"right","left_controller":"human","right_controller":"d3","d3_model":"d3:2b"}`.
+`d3_model` is `null` when neither side is d3. A launcher such as Zell reads it
+after the game exits.
+
 ## Opponents
 
 The CPU reacts late, commits to a prediction whose error grows with ball speed

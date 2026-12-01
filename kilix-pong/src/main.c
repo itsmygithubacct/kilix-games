@@ -229,6 +229,54 @@ static int d3_flag(const char *flag, const char *value)
     return 0;
 }
 
+/* --result-file: one JSON object describing the match, written atomically
+   (a temporary file in the same directory, then rename) when a match ends
+   and again on quit if no match finished. Sides are "left"/"right". */
+static const char *cli_result_file = NULL;
+
+static void result_controller(char *out, size_t cap, int controller)
+{
+    const char *name = game_controller_name(controller);
+    size_t n = 0;
+    for (; name[n] && n + 1 < cap; n++)
+        out[n] = (char)(name[n] >= 'A' && name[n] <= 'Z' ? name[n] - 'A' + 'a' : name[n]);
+    out[n] = 0;
+}
+
+static bool result_write(const char *path, bool finished)
+{
+    char temporary[4096], left[16], right[16], model[96];
+    if (!path || !*path) return false;
+    int n = snprintf(temporary, sizeof temporary, "%s.tmp.%ld", path, (long)getpid());
+    if (n < 0 || (size_t)n >= sizeof temporary) return false;
+    result_controller(left, sizeof left, G.paddles[SIDE_LEFT].controller);
+    result_controller(right, sizeof right, G.paddles[SIDE_RIGHT].controller);
+    bool d3 = G.paddles[SIDE_LEFT].controller == CTRL_D3 ||
+              G.paddles[SIDE_RIGHT].controller == CTRL_D3;
+    /* Model tags are short identifiers; anything JSON-unsafe is dropped. */
+    const char *tag = d3_model_name(G.d3_model);
+    size_t k = 0;
+    for (size_t i = 0; tag && tag[i] && k + 1 < sizeof model; i++)
+        if (tag[i] > 32 && tag[i] < 127 && tag[i] != '"' && tag[i] != '\\') model[k++] = tag[i];
+    model[k] = 0;
+    const char *winner = finished && G.winner == SIDE_LEFT ? "\"left\"" :
+                         finished && G.winner == SIDE_RIGHT ? "\"right\"" : "null";
+    FILE *file = fopen(temporary, "w");
+    if (!file) return false;
+    fprintf(file, "{\"left\":%d,\"right\":%d,\"winner\":%s,\"left_controller\":\"%s\","
+            "\"right_controller\":\"%s\",\"d3_model\":",
+            G.paddles[SIDE_LEFT].score, G.paddles[SIDE_RIGHT].score, winner, left, right);
+    if (d3) fprintf(file, "\"%s\"}\n", model);
+    else fputs("null}\n", file);
+    bool ok = fflush(file) == 0 && fsync(fileno(file)) == 0;
+    ok = fclose(file) == 0 && ok;
+    if (!ok || rename(temporary, path) != 0) {
+        (void)unlink(temporary);
+        return false;
+    }
+    return true;
+}
+
 static int run_interactive(void)
 {
     int width;
@@ -266,6 +314,8 @@ static int run_interactive(void)
 
     const double frame_period = 1000.0 / 30.0;
     double next_frame = monotonic_milliseconds();
+    bool result_finished = false;
+    int result_state = G.state;
     while (!G.quit) {
         KeyEvent event;
         while (term_poll_event(&event)) {
@@ -285,6 +335,9 @@ static int run_interactive(void)
 
         game_tick();
         game_tick();
+        if (cli_result_file && G.state == GS_GAMEOVER && result_state != GS_GAMEOVER)
+            result_finished = result_write(cli_result_file, true) || result_finished;
+        result_state = G.state;
         render_frame();
         term_present(render_fb(), G.W, G.H);
 
@@ -294,6 +347,7 @@ static int run_interactive(void)
         else sleep_milliseconds(remaining);
     }
 
+    if (cli_result_file && !result_finished) (void)result_write(cli_result_file, false);
     settings_save();
     d3_shutdown();
     sound_shutdown();
@@ -809,7 +863,43 @@ static int rules_test(void)
            "a mirrored table gives the right side the left side's features");
     EXPECT(game_neural_ready(), "the compiled-in neural policy loads");
 
+    /* ---- --result-file ---- */
+    {
+        char dir[] = "/tmp/kilix-pong-result-XXXXXX", path[256], text[512] = "";
+        EXPECT(mkdtemp(dir) != NULL, "result test directory");
+        snprintf(path, sizeof path, "%s/result.json", dir);
+        game_init(960, 540, 1234);
+        G.headless = true;
+        game_configure(CTRL_HUMAN, CTRL_D3, G.level);
+        G.d3_model = d3_model_parse("d3:2b");
+        game_start();
+        G.paddles[SIDE_LEFT].score = 3;
+        G.paddles[SIDE_RIGHT].score = game_win_score() - 1;
+        prepare_ball(-BALL_RADIUS - 1, 90, -BALL_SPEED_MIN, 0);
+        game_tick();
+        EXPECT(G.state == GS_GAMEOVER && result_write(path, true), "result file written at game over");
+        FILE *file = fopen(path, "r");
+        if (file) { size_t got = fread(text, 1, sizeof text - 1, file); text[got] = 0; fclose(file); }
+        char want[256];
+        snprintf(want, sizeof want, "{\"left\":3,\"right\":%d,\"winner\":\"right\",\"left_controller\":\"human\","
+                 "\"right_controller\":\"d3\",\"d3_model\":\"d3:2b\"}\n", game_win_score());
+        EXPECT(!strcmp(text, want), "result file names the score, winner, controllers and model");
+        game_configure(CTRL_HUMAN, CTRL_CPU, G.level);
+        game_start();
+        G.paddles[SIDE_LEFT].score = 2;
+        EXPECT(result_write(path, false), "result file rewritten on quit");
+        file = fopen(path, "r");
+        text[0] = 0;
+        if (file) { size_t got = fread(text, 1, sizeof text - 1, file); text[got] = 0; fclose(file); }
+        EXPECT(!strcmp(text, "{\"left\":2,\"right\":0,\"winner\":null,\"left_controller\":\"human\","
+                       "\"right_controller\":\"cpu\",\"d3_model\":null}\n"),
+               "an unfinished match has no winner and no D3 model");
+        EXPECT(!result_write("/nonexistent-dir/result.json", true), "an unwritable result path fails");
+        (void)unlink(path);
+        (void)rmdir(dir);
+    }
 #undef EXPECT
+
     if (failures) {
         fprintf(stderr, "rules-test: %d failure%s\n", failures,
                 failures == 1 ? "" : "s");
@@ -1130,6 +1220,8 @@ static void usage(void)
          "                                      C: human|cpu|neural|d3  L: easy|normal|hard\n"
          "  --d3-model M --d3-url U             D3 model (d3:2b|d3:4b|d3:9b|d3:27b)\n"
          "                                      and server (default " D3_DEFAULT_URL ")\n"
+         "  --result-file PATH                  write the match result as JSON when a\n"
+         "                                      match ends (or on quit, winner null)\n"
          "  --speedup S --serve V --points N --paddle P   match options\n"
          "                                      S: off|classic|fast|wild\n"
          "                                      V: slow|classic|fast  N: 5|7|11|15|21\n"
@@ -1164,7 +1256,7 @@ int main(int argc, char **argv)
     };
     bool setup_flag = !strcmp(argv[1], "--left") || !strcmp(argv[1], "--right") ||
                       !strcmp(argv[1], "--level") || !strcmp(argv[1], "--d3-model") ||
-                      !strcmp(argv[1], "--d3-url");
+                      !strcmp(argv[1], "--d3-url") || !strcmp(argv[1], "--result-file");
     for (int option = 0; option < OPT_COUNT; option++)
         if (!strcmp(argv[1], option_flags[option])) setup_flag = true;
     if (setup_flag) {
@@ -1174,6 +1266,10 @@ int main(int argc, char **argv)
             int consumed = d3_flag(argv[index], value);
             if (consumed < 0) return 2;
             if (consumed) continue;
+            if (!strcmp(argv[index], "--result-file") && value && *value) {
+                cli_result_file = value;
+                continue;
+            }
             if (!strcmp(argv[index], "--left")) slot = 0, parsed = parse_controller(value);
             else if (!strcmp(argv[index], "--right")) slot = 1, parsed = parse_controller(value);
             else if (!strcmp(argv[index], "--level")) slot = 2, parsed = parse_level(value);
