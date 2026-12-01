@@ -33,6 +33,10 @@ export LUNA_CONFIG_FILE="$home/config.file"
 export LUNA_CONTEXT_FILE="$home/sessions/$(date -u +%Y%m%dT%H%M%SZ)-$$.context"
 export LUNA_RECORDS_FILE="$home/records.jsonl"
 export LUNA_TOOL_LOG_FILE="$home/tool_calls.log"
+# Compaction writes these beside the checkout by default; it is read-only here.
+mkdir -p "$home/archived_context" "$home/context_links" "$home/memories" "$home/generations" "$home/tmp"
+export LUNA_ARCHIVE_DIR="$home/archived_context" LUNA_CONTEXT_LINKS_DIR="$home/context_links"
+export LUNA_MEMORIES_DIR="$home/memories" LUNA_GENERATIONS_DIR="$home/generations" TMPDIR="$home/tmp"
 export LUNA_PROVIDER=codex
 export PYTHONDONTWRITEBYTECODE=1
 [ -z "${PUZZLLM_HOSTED_MODEL:-}" ] || export LUNA_MODEL="$PUZZLLM_HOSTED_MODEL"

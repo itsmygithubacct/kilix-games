@@ -416,15 +416,22 @@ codex|kilix-harness)
            --ro-bind "$here/puzzllm-codex-init" /opt/puzzllm/bin/puzzllm-codex-init)
     [ ! -r /etc/resolv.conf ] || args+=(--ro-bind /etc/resolv.conf /etc/resolv.conf)
     if [ "$mode" = kilix-harness ]; then
-        # The checkout is read-only. Its conversation, config copy, records and
-        # tool log live in the game state, so play never touches the user's
-        # own kilix-harness history. Codex sign-in is shared with Codex mode.
+        # Only the harness's code and settings are mounted, read-only: the
+        # checkout also holds the user's conversations, memories, research and
+        # logs, which the playing agent must not read. Its conversation, config
+        # copy, records, tool log and compaction output live in the game state.
+        # Codex sign-in is shared with Codex mode.
         harness_home=$(readlink -f "${PUZZLLM_KILIX_HARNESS:-$HOME/luna}")
         [ -x "$harness_home/launch.sh" ] ||
             die "kilix-harness not found (set PUZZLLM_KILIX_HARNESS to its checkout)"
         (umask 077 && mkdir -p "$state/kilix-harness") || die "cannot create kilix-harness state"
-        args+=(--ro-bind "$harness_home" /opt/puzzllm/kilix-harness
-               --bind "$state/kilix-harness" /opt/puzzllm/kilix-harness-state
+        args+=(--dir /opt/puzzllm/kilix-harness)
+        for entry in "$harness_home"/launch.sh "$harness_home"/compact_context.sh "$harness_home"/config.file \
+                     "$harness_home"/kilix_*.py "$harness_home"/kilix_runtime "$harness_home"/scripts; do
+            [ -e "$entry" ] || continue
+            args+=(--ro-bind "$entry" "/opt/puzzllm/kilix-harness/${entry##*/}")
+        done
+        args+=(--bind "$state/kilix-harness" /opt/puzzllm/kilix-harness-state
                --setenv PUZZLLM_CODEX_BIN "$codex_command"
                --ro-bind "$here/puzzllm-kilix-harness-init" /opt/puzzllm/bin/puzzllm-kilix-harness-init)
     fi
