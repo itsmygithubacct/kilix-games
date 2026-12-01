@@ -63,7 +63,13 @@ enum { SIDE_LEFT, SIDE_RIGHT, SIDE_COUNT };
 
 /* Who drives a paddle. Any combination is legal: two humans is local 2P,
    CPU vs NEURAL (or NEURAL vs NEURAL) is a watchable exhibition. */
-enum { CTRL_HUMAN, CTRL_CPU, CTRL_NEURAL, CTRL_D3, CTRL_COUNT };
+enum { CTRL_HUMAN, CTRL_CPU, CTRL_NEURAL, CTRL_D3,
+       CTRL_NEEDLE2, CTRL_NEEDLE3, CTRL_LFM2, CTRL_COUNT };
+/* A controller played by a language model through the shared decision
+   interface (docs/model-players.md): D3 over HTTP, the others through a
+   helper process. */
+#define CTRL_IS_MODEL(c) ((c) >= CTRL_D3 && (c) <= CTRL_LFM2)
+#define CTRL_IS_HELPER(c) ((c) >= CTRL_NEEDLE2 && (c) <= CTRL_LFM2)
 
 /* CPU skill. Every level is beatable; see cpu_levels in game.c. */
 enum { LEVEL_EASY, LEVEL_NORMAL, LEVEL_HARD, LEVEL_COUNT };
@@ -129,6 +135,7 @@ typedef struct {
     bool     decided;   /* an answer for this shot has arrived */
     float    target;    /* expected arrival height of the ball centre */
     float    aim;       /* strike offset, -1 (top) .. +1 (bottom) */
+    unsigned last_ask_tick;  /* helper models re-ask while the shot comes */
 } D3Brain;
 
 typedef struct {
@@ -228,6 +235,8 @@ uint64_t game_state_digest(void);
 void  game_d3_state_text(int side, char *out, size_t cap);
 /* Scoreboard/menu label for a side's controller, e.g. "D3 2B", "D3 OFFLINE". */
 const char *game_d3_label(int side);
+/* The shorter text a helper model reads: the arrival point is stated. */
+void  game_model_state_text(int side, char *out, size_t cap);
 
 /* ---------- d3.c ---------- */
 /* A d3 decision model (Ollama POST /v1/systemone) as a controller. All
@@ -242,6 +251,8 @@ enum { D3_CONNECTING, D3_ONLINE, D3_OFFLINE };
 typedef struct {
     float    arrive[D3_ARRIVE_BINS];
     float    aim[D3_AIM_CHOICES];
+    bool     has_target;   /* helper models answer a height, not bins */
+    float    target;       /* arrival height, 0 (top) .. 1 (bottom) */
     unsigned seq;
     double   latency_ms;
 } D3Answer;
@@ -262,6 +273,20 @@ size_t      d3_build_body(const char *model, const char *state, char *out, size_
 /* Parses a raw HTTP response (or bare JSON body); keeps seq/latency. */
 bool        d3_parse_response(const char *raw, D3Answer *answer);
 void        d3_ask(int side, unsigned seq, const char *model, const char *state_text);
+/* The same mailbox for a helper-process model (CTRL_NEEDLE2/3, CTRL_LFM2). */
+void        model_ask(int side, unsigned seq, int controller, const char *state_text);
+/* Helper protocol: parses one "ANS <seq> <percent> <up|straight|down>" line
+   for `seq`; anything else is unusable. */
+bool        model_parse_line(const char *line, unsigned seq, D3Answer *answer);
+/* The helper script (tools/models/kilix_pong_models.py, installed under
+   share/kilix-pong/models). --model-helper or KILIX_PONG_MODEL_HELPER. */
+void        model_set_helper(const char *path);
+const char *model_helper(void);
+/* Backend name passed to the helper ("needle2", "needle3", "lfm2"). */
+const char *model_backend_name(int controller);
+/* A quick file check, no process: the helper and the model's files exist.
+   Fills `why` with a short upper-case note when not. */
+bool        model_available(int controller, char *why, size_t why_len);
 bool        d3_take(int side, D3Answer *out);
 void        d3_reset(int side);
 int         d3_status(int side);

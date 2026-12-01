@@ -24,6 +24,8 @@ BIN = kilix-pong
 SFX_ASSETS := $(sort $(wildcard assets/sfx/*.wav))
 EXPECTED_SFX = 21
 ASSET_DEST = $(DESTDIR)$(PREFIX)/share/kilix-pong/assets
+MODEL_HELPER = tools/models/kilix_pong_models.py
+MODEL_HELPER_DEST = $(DESTDIR)$(PREFIX)/share/kilix-pong/models
 
 all: $(BIN)
 
@@ -63,6 +65,11 @@ test-d3: $(BIN)
 	./$(BIN) --d3-test
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/d3/test_d3.py ./$(BIN)
 
+# Headless helper-model matches against the fake helper only.
+test-models: $(BIN)
+	./$(BIN) --model-test
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/models/test_models.py ./$(BIN)
+
 check-release-tree:
 	@set -eu; \
 	bad=$$(find . -path './.git' -prune -o -type f \
@@ -75,7 +82,9 @@ test: $(BIN) check-sfx check-policy check-release-tree
 	./$(BIN) --rules-test
 	./$(BIN) --ai-test
 	./$(BIN) --d3-test
+	./$(BIN) --model-test
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/d3/test_d3.py ./$(BIN)
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/models/test_models.py ./$(BIN)
 	@set -eu; \
 	first=$$(mktemp); second=$$(mktemp); \
 	trap 'rm -f "$$first" "$$second"' EXIT HUP INT TERM; \
@@ -120,6 +129,7 @@ sanitize:
 	./$(BIN) --rules-test
 	./$(BIN) --ai-test
 	./$(BIN) --d3-test
+	./$(BIN) --model-test
 	./$(BIN) --selftest 1337 12000
 	@render_dir=$$(mktemp -d); \
 	trap 'rm -rf "$$render_dir"' EXIT HUP INT TERM; \
@@ -132,6 +142,7 @@ install: $(BIN) check-sfx docs/kilix-pong.6
 		"$(DESTDIR)$(PREFIX)/share/man/man6/kilix-pong.6"
 	install -d -m755 "$(ASSET_DEST)/sfx"
 	install -m644 $(SFX_ASSETS) "$(ASSET_DEST)/sfx/"
+	install -Dm644 $(MODEL_HELPER) "$(MODEL_HELPER_DEST)/kilix_pong_models.py"
 
 uninstall:
 	rm -f "$(DESTDIR)$(PREFIX)/bin/$(BIN)"
@@ -141,4 +152,4 @@ uninstall:
 clean:
 	rm -f $(OBJ) $(BIN) $(LAB)
 
-.PHONY: all lab sfx check-sfx check-policy check-release-tree test test-d3 sanitize install uninstall clean
+.PHONY: all lab sfx check-sfx check-policy check-release-tree test test-d3 test-models sanitize install uninstall clean

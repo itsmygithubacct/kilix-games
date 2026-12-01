@@ -177,6 +177,9 @@ static int parse_controller(const char *text)
     if (!strcmp(text, "cpu")) return CTRL_CPU;
     if (!strcmp(text, "neural")) return CTRL_NEURAL;
     if (!strcmp(text, "d3")) return CTRL_D3;
+    if (!strcmp(text, "needle2")) return CTRL_NEEDLE2;
+    if (!strcmp(text, "needle3")) return CTRL_NEEDLE3;
+    if (!strcmp(text, "lfm2")) return CTRL_LFM2;
     return -1;
 }
 
@@ -204,7 +207,8 @@ static int parse_option(int option, const char *text)
 static int cli_setup[CLI_SLOTS] = { -1, -1, -1, -1, -1, -1, -1 };
 static int cli_d3_model = -1;   /* --d3-model, as a d3_model_parse index */
 
-/* --d3-model and --d3-url, shared by interactive setup and --match. Returns
+/* --d3-model, --d3-url and --model-helper, shared by interactive setup and
+   --match. Returns
    1 when consumed, 0 when not a D3 flag, -1 on a bad value. An explicit URL
    may name any host; only the default is pinned to loopback. */
 static int d3_flag(const char *flag, const char *value)
@@ -216,6 +220,14 @@ static int d3_flag(const char *flag, const char *value)
             return -1;
         }
         cli_d3_model = model;
+        return 1;
+    }
+    if (!strcmp(flag, "--model-helper")) {
+        if (!value || !*value) {
+            fprintf(stderr, "kilix-pong: --model-helper needs a path\n");
+            return -1;
+        }
+        model_set_helper(value);
         return 1;
     }
     if (!strcmp(flag, "--d3-url")) {
@@ -416,7 +428,7 @@ static bool play_matches(int left, int right, int level, unsigned seed, int game
                          long max_ticks, MatchTally *tally)
 {
     memset(tally, 0, sizeof *tally);
-    bool paced = left == CTRL_D3 || right == CTRL_D3;
+    bool paced = CTRL_IS_MODEL(left) || CTRL_IS_MODEL(right);
     for (int game = 0; game < games; game++) {
         game_init(960, 540, seed + (unsigned)game);
         G.headless = true;
@@ -458,9 +470,11 @@ static int match_command(int argc, char **argv)
 {
     if (argc < 7) {
         fprintf(stderr, "usage: kilix-pong --match LEFT RIGHT LEVEL SEED GAMES [flags]\n"
-                        "  LEFT/RIGHT: human|cpu|neural|d3 (human = autopilot)\n"
+                        "  LEFT/RIGHT: human|cpu|neural|d3|needle2|needle3|lfm2\n"
+                        "             (human = autopilot)\n"
                         "  LEVEL: easy|normal|hard\n"
-                        "  flags: --d3-model M --d3-url U --d3-pace F --points N\n");
+                        "  flags: --d3-model M --d3-url U --model-helper P --d3-pace F\n"
+                        "         --points N\n");
         return 2;
     }
     for (int index = 7; index < argc; index += 2) {
@@ -500,18 +514,23 @@ static int match_command(int argc, char **argv)
            argv[2], argv[3], argv[4], seed, games, tally.wins[SIDE_LEFT],
            tally.wins[SIDE_RIGHT], tally.unfinished, tally.points[SIDE_LEFT],
            tally.points[SIDE_RIGHT], tally.ticks, game_neural_status());
-    if (left == CTRL_D3 || right == CTRL_D3) {
+    if (CTRL_IS_MODEL(left) || CTRL_IS_MODEL(right)) {
         static const char *const status_names[] = { "connecting", "online", "offline" };
-        printf(",\"d3_model\":\"%s\",\"d3_pace\":%g,\"max_tick_ms\":%.3f",
-               d3_model_name(G.d3_model), d3_pace, max_tick_ms);
+        if (left == CTRL_D3 || right == CTRL_D3)
+            printf(",\"d3_model\":\"%s\"", d3_model_name(G.d3_model));
+        printf(",\"d3_pace\":%g,\"max_tick_ms\":%.3f", d3_pace, max_tick_ms);
         for (int side = 0; side < SIDE_COUNT; side++) {
-            if ((side == SIDE_LEFT ? left : right) != CTRL_D3) continue;
+            int controller = side == SIDE_LEFT ? left : right;
+            if (!CTRL_IS_MODEL(controller)) continue;
             D3Stats st;
             d3_stats(side, &st);
-            /* last_error is built from fixed strings and strerror(); no quotes. */
-            printf(",\"d3_%s\":{\"status\":\"%s\",\"requests\":%u,\"answers\":%u,"
+            /* last_error is built from fixed strings, strerror() and helper
+               text filtered to printable ASCII without quotes. "d3_<side>"
+               for D3, "model_<side>" for the helper models. */
+            printf(",\"%s_%s\":{\"status\":\"%s\",\"requests\":%u,\"answers\":%u,"
                    "\"failures\":%u,\"mean_latency_ms\":%.1f,\"max_latency_ms\":%.1f,"
                    "\"last_error\":\"%s\"}",
+                   controller == CTRL_D3 ? "d3" : "model",
                    side == SIDE_LEFT ? "left" : "right", status_names[st.status],
                    st.requests, st.answers, st.failures, st.mean_latency_ms,
                    st.max_latency_ms, st.last_error);
@@ -701,6 +720,23 @@ static int rules_test(void)
     key.key = KEY_RIGHT;
     game_handle_event(&key);                              /* d3:2b -> d3:4b */
     EXPECT(G.d3_model == 1, "the D3 MODEL row cycles the models");
+    {
+        /* The model players follow D3 in the paddle cycle, then it wraps. */
+        int saved_row = G.menu_row, saved_right = G.setup[SIDE_RIGHT];
+        G.menu_row = MENU_RIGHT;
+        G.setup[SIDE_RIGHT] = CTRL_D3;
+        int seen[4];
+        key.key = KEY_RIGHT;
+        for (int i = 0; i < 4; i++) { game_handle_event(&key); seen[i] = G.setup[SIDE_RIGHT]; }
+        EXPECT(seen[0] == CTRL_NEEDLE2 && seen[1] == CTRL_NEEDLE3 && seen[2] == CTRL_LFM2 &&
+               seen[3] == CTRL_HUMAN, "the paddle rows cycle D3, NEEDLE2, NEEDLE3, LFM2, HUMAN");
+        EXPECT(parse_controller("needle2") == CTRL_NEEDLE2 &&
+               parse_controller("needle3") == CTRL_NEEDLE3 &&
+               parse_controller("lfm2") == CTRL_LFM2 && parse_controller("needle") < 0,
+               "--left/--right accept needle2, needle3 and lfm2");
+        G.menu_row = saved_row;
+        G.setup[SIDE_RIGHT] = saved_right;
+    }
     key.key = KEY_DOWN;
     game_handle_event(&key);                              /* row -> SPEED-UP */
     key.key = KEY_RIGHT;
@@ -1209,6 +1245,129 @@ static int d3_test(void)
     printf("d3-test: all checks passed\n");
     return 0;
 }
+/* Helper-model checks: the answer-line parser, the state text, and -- with
+   tools/models/fake_helper.py -- that no frame waits on a helper that never
+   answers, that a helper that cannot load sends its side offline, and that
+   shutdown stops the helper process. */
+static bool pid_alive(const char *pidfile)
+{
+    FILE *f = fopen(pidfile, "r");
+    long pid = 0;
+    if (!f) return false;
+    bool read = fscanf(f, "%ld", &pid) == 1;
+    fclose(f);
+    return read && pid > 0 && kill((pid_t)pid, 0) == 0;
+}
+
+static int model_test(int argc, char **argv)
+{
+    int failures = 0;
+    D3Answer a;
+    memset(&a, 0, sizeof a);
+    a.seq = 77;
+    EXPECT(model_parse_line("ANS 513 72 down", 513, &a) && a.has_target &&
+           fabsf(a.target - 0.72f) < 1e-6f && a.arrive[3] == 1.0f && a.aim[2] == 1.0f &&
+           a.seq == 77, "model: a good answer line parses to a height, bin and aim");
+    EXPECT(model_parse_line("ANS 1 100 up", 1, &a) && a.arrive[4] == 1.0f &&
+           model_parse_line("ANS 1 0 straight", 1, &a) && a.arrive[0] == 1.0f,
+           "model: 0 and 100 are the ends of the edge");
+    static const char *const bad[] = {
+        "ANS 512 72 down", "ANS 513 101 down", "ANS 513 -1 up", "ANS 513 +5 up",
+        "ANS 513 072 up", "ANS 513 72 sideways", "ANS 513 72", "ANS 513 72 up x",
+        "BAD 513 no tool call", "ANS 513 7.5 up", "", "ANS", "READY needle2",
+        "ANS 513 72 UP"
+    };
+    int rejected = 0;
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        if (!model_parse_line(bad[i], 513, &a)) rejected++;
+        else fprintf(stderr, "model: accepted '%s'\n", bad[i]);
+    }
+    EXPECT(rejected == (int)(sizeof bad / sizeof bad[0]),
+           "model: wrong sequence, out of range, signs, leading zeros, bad aim, "
+           "missing or extra fields and BAD lines are unusable");
+
+    game_init(960, 540, 5);
+    G.headless = true;
+    game_configure(CTRL_HUMAN, CTRL_NEEDLE2, LEVEL_NORMAL);
+    game_start();
+    G.serve_to = SIDE_RIGHT;
+    G.ball.vx = fabsf(G.ball.vx);
+    char text[D3_STATE_TEXT_MAX];
+    game_model_state_text(SIDE_RIGHT, text, sizeof text);
+    EXPECT(strstr(text, "will arrive at your edge") && strstr(text, "The opponent paddle is") &&
+           strlen(text) < 200, "model: the state text states the arrival point, briefly");
+    EXPECT(!strcmp(game_controller_name(CTRL_NEEDLE2), "NEEDLE2") &&
+           !strcmp(game_controller_name(CTRL_NEEDLE3), "NEEDLE3") &&
+           !strcmp(game_controller_name(CTRL_LFM2), "LFM2") &&
+           !strcmp(model_backend_name(CTRL_LFM2), "lfm2"),
+           "model: controller and backend names");
+
+    /* The remembered setup keeps model players, in a scratch data home. */
+    char home[] = "/tmp/kilix-pong-settings.XXXXXX";
+    if (mkdtemp(home)) {
+        const char *old = getenv("XDG_DATA_HOME");
+        char *saved = old ? strdup(old) : NULL;
+        setenv("XDG_DATA_HOME", home, 1);
+        game_configure(CTRL_NEEDLE3, CTRL_LFM2, LEVEL_HARD);
+        settings_save();
+        game_configure(CTRL_HUMAN, CTRL_CPU, LEVEL_NORMAL);
+        settings_load();
+        EXPECT(G.setup[SIDE_LEFT] == CTRL_NEEDLE3 && G.setup[SIDE_RIGHT] == CTRL_LFM2 &&
+               G.level == LEVEL_HARD, "model: the remembered setup keeps model players");
+        if (saved) { setenv("XDG_DATA_HOME", saved, 1); free(saved); }
+        else unsetenv("XDG_DATA_HOME");
+        char command[96];
+        snprintf(command, sizeof command, "rm -rf '%s'", home);
+        if (system(command) != 0) fprintf(stderr, "model: could not remove %s\n", home);
+    } else {
+        EXPECT(false, "model: scratch data home");
+    }
+
+    const char *fake = argc > 2 ? argv[2] : "tools/models/fake_helper.py";
+    if (access(fake, R_OK) != 0) {
+        fprintf(stderr, "FAIL: model: fake helper %s not found\n", fake);
+        return 1;
+    }
+    char prefix[64], pidfile[80];
+    snprintf(prefix, sizeof prefix, "/tmp/kilix-pong-model-test.%ld", (long)getpid());
+    snprintf(pidfile, sizeof pidfile, "%s.needle3", prefix);
+    model_set_helper(fake);
+    setenv("KILIX_PONG_FAKE_NEEDLE2", "fail", 1);   /* left: cannot load */
+    setenv("KILIX_PONG_FAKE_NEEDLE3", "hang", 1);   /* right: never answers */
+    setenv("KILIX_PONG_FAKE_PIDFILE", prefix, 1);
+    game_init(960, 540, 5);
+    G.headless = true;
+    game_configure(CTRL_NEEDLE2, CTRL_NEEDLE3, LEVEL_NORMAL);
+    game_start();
+    G.serve_to = SIDE_RIGHT;
+    G.ball.vx = fabsf(G.ball.vx);
+    double worst = d3_drive(150);                    /* 2.5 s, real time */
+    D3Stats left, right;
+    d3_stats(SIDE_LEFT, &left);
+    d3_stats(SIDE_RIGHT, &right);
+    EXPECT(worst < 20.0 && right.requests >= 1 && right.answers == 0 &&
+           right.status == D3_CONNECTING,
+           "model: ticks stay fast while the helper is silent (no frame waits on it)");
+    printf("      slowest tick %.3f ms over 150 ticks\n", worst);
+    EXPECT(left.status == D3_OFFLINE && strstr(left.last_error, "not installed") &&
+           !strcmp(game_d3_label(SIDE_LEFT), "NEEDLE2 OFFLINE"),
+           "model: a helper that cannot load is NEEDLE2 OFFLINE with its reason");
+    printf("      left: %s\n", left.last_error);
+    bool alive = pid_alive(pidfile);
+    double before = monotonic_milliseconds();
+    d3_shutdown();
+    double stop_ms = monotonic_milliseconds() - before;
+    EXPECT(alive && !pid_alive(pidfile),
+           "model: the helper process runs during play and is gone after shutdown");
+    EXPECT(stop_ms < 700.0, "model: shutdown with a question in flight returns promptly");
+    printf("      shutdown took %.1f ms\n", stop_ms);
+    unlink(pidfile);
+    snprintf(pidfile, sizeof pidfile, "%s.needle2", prefix);
+    unlink(pidfile);
+    if (failures) { fprintf(stderr, "model-test: %d failure(s)\n", failures); return 1; }
+    printf("model-test: all checks passed\n");
+    return 0;
+}
 #undef EXPECT
 
 static void usage(void)
@@ -1217,9 +1376,11 @@ static void usage(void)
          "\nusage: kilix-pong [option]\n"
          "  (no option)                         play interactively\n"
          "  --left C --right C --level L        play with this setup\n"
-         "                                      C: human|cpu|neural|d3  L: easy|normal|hard\n"
+         "                                      C: human|cpu|neural|d3|needle2|needle3|lfm2\n"
+         "                                      L: easy|normal|hard\n"
          "  --d3-model M --d3-url U             D3 model (d3:2b|d3:4b|d3:9b|d3:27b)\n"
          "                                      and server (default " D3_DEFAULT_URL ")\n"
+         "  --model-helper PATH                 helper for needle2/needle3/lfm2\n"
          "  --result-file PATH                  write the match result as JSON when a\n"
          "                                      match ends (or on quit, winner null)\n"
          "  --speedup S --serve V --points N --paddle P   match options\n"
@@ -1232,8 +1393,10 @@ static void usage(void)
          "  --render-test [seed] [directory]    write seven PPM fixtures\n"
          "  --asset-check                       validate runtime WAV discovery\n"
          "  --match L R LEVEL SEED GAMES [F]    headless tournament, JSON summary;\n"
-         "                                      F: --d3-model --d3-url --d3-pace --points\n"
+         "                                      F: --d3-model --d3-url --model-helper\n"
+         "                                         --d3-pace --points\n"
          "  --d3-test                           D3 parser, URL and no-wait checks\n"
+         "  --model-test                        helper-model parser and no-wait checks\n"
          "  --sound-test                        play every production cue variant\n"
          "  --version                           print version\n"
          "  --help                              show this help\n"
@@ -1241,6 +1404,10 @@ static void usage(void)
          "  KILIX_PONG_ASSETS=/path             override asset root\n"
          "  KILIX_PONG_RENDER_DIR=/path         render-test output directory\n"
          "  KILIX_PONG_SKIP_PROBE=1             skip Kitty graphics query\n"
+         "  KILIX_PONG_MODEL_HELPER=/path       helper script for the model players\n"
+         "  KILIX_PONG_MODEL_ASSETS=/path       installed model files (default\n"
+         "                                      ~/.local/gpu_terminal/kilix/data/desktop-apps/assets)\n"
+         "  KILIX_PONG_PYTHON=python3           interpreter for the helper\n"
          "\ncontrols:\n"
          "  W/S player 1   Up/Down player 2   P/Esc pause menu   M sound\n"
          "  menus: Up/Down select, Left/Right change, Enter confirm;\n"
@@ -1256,7 +1423,8 @@ int main(int argc, char **argv)
     };
     bool setup_flag = !strcmp(argv[1], "--left") || !strcmp(argv[1], "--right") ||
                       !strcmp(argv[1], "--level") || !strcmp(argv[1], "--d3-model") ||
-                      !strcmp(argv[1], "--d3-url") || !strcmp(argv[1], "--result-file");
+                      !strcmp(argv[1], "--d3-url") || !strcmp(argv[1], "--result-file") ||
+                      !strcmp(argv[1], "--model-helper");
     for (int option = 0; option < OPT_COUNT; option++)
         if (!strcmp(argv[1], option_flags[option])) setup_flag = true;
     if (setup_flag) {
@@ -1312,6 +1480,7 @@ int main(int argc, char **argv)
     if (!strcmp(argv[1], "--ai-test")) return ai_test();
     if (!strcmp(argv[1], "--sound-test")) return sound_test();
     if (!strcmp(argv[1], "--d3-test")) return d3_test();
+    if (!strcmp(argv[1], "--model-test")) return model_test(argc, argv);
     fprintf(stderr, "kilix-pong: unknown option '%s'\n", argv[1]);
     usage();
     return 2;

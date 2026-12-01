@@ -109,7 +109,9 @@ const char *game_neural_status(void)
 
 const char *game_controller_name(int controller)
 {
-    static const char *names[CTRL_COUNT] = { "HUMAN", "CPU", "NEURAL", "D3" };
+    static const char *names[CTRL_COUNT] = {
+        "HUMAN", "CPU", "NEURAL", "D3", "NEEDLE2", "NEEDLE3", "LFM2"
+    };
     return (controller >= 0 && controller < CTRL_COUNT) ? names[controller] : "?";
 }
 
@@ -292,7 +294,7 @@ static void reset_paddles(void)
         memset(&G.paddles[s].cpu, 0, sizeof G.paddles[s].cpu);
         G.paddles[s].cpu.target = LOGICAL_H * 0.5f;
         memset(&G.paddles[s].d3, 0, sizeof G.paddles[s].d3);
-        if (G.setup[s] == CTRL_D3) d3_reset(s);   /* drop answers from a past match */
+        if (CTRL_IS_MODEL(G.setup[s])) d3_reset(s);   /* drop answers from a past match */
     }
 }
 
@@ -765,6 +767,10 @@ static void update_cpu(int side) { update_cpu_at(side, G.level); }
 #define D3_AIM_AMOUNT  0.55f   /* strike offset for a full "up"/"down" answer */
 #define D3_IDLE_SPEED  0.60f
 #define D3_WAIT_SPEED  0.50f   /* following the ball before the first answer */
+/* Helper models (Needle 2/3, LFM2) are asked again this often while a shot
+   comes in, besides at each ball event; the mailbox keeps only the newest
+   question, so a slower model simply answers fewer of them. */
+#define MODEL_REASK_TICKS 24   /* 0.4 s */
 
 /* Free-flight inbound geometry of the ball for `side`, from the ball's state
    even while it waits to be served. False when it is not coming this way. */
@@ -813,10 +819,40 @@ void game_d3_state_text(int side, char *out, size_t cap)
         (double)(100.0f * paddle_center(opp) / LOGICAL_H));
 }
 
+/* What a helper model reads. None of Needle 2, Needle 3 or LFM2 could fold
+   the ball's path at the walls (measured: chance or no usable answer, see
+   docs/model-players.md), so the arrival point is stated, and the model
+   decides where to stand and which way to send the return. */
+void game_model_state_text(int side, char *out, size_t cap)
+{
+    float t = 0.0f, unfolded = G.ball.y;
+    if (!d3_inbound(side, &t, &unfolded)) {
+        (void)snprintf(out, cap, "Pong. The ball is moving away from you.");
+        return;
+    }
+    /* The opponent's place is said in words: given two percentages, both
+       Needles often answered with the wrong one. */
+    float opp = paddle_center(&G.paddles[side == SIDE_LEFT ? SIDE_RIGHT : SIDE_LEFT]);
+    (void)snprintf(out, cap,
+        "Pong. The ball will arrive at your edge %.0f%% down. The opponent paddle is %s. "
+        "Move the paddle.",
+        (double)(100.0f * fold_height(unfolded, NULL) / LOGICAL_H),
+        opp < LOGICAL_H / 3.0f ? "near the top"
+                               : (opp < LOGICAL_H * 2.0f / 3.0f ? "in the middle"
+                                                                : "near the bottom"));
+}
+
 const char *game_d3_label(int side)
 {
     static char labels[SIDE_COUNT][24];
     if (side < 0 || side >= SIDE_COUNT) return "D3";
+    int controller = G.paddles[side].controller;
+    if (CTRL_IS_HELPER(controller)) {
+        (void)snprintf(labels[side], sizeof labels[side], "%s%s",
+                       game_controller_name(controller),
+                       d3_status(side) == D3_OFFLINE ? " OFFLINE" : "");
+        return labels[side];
+    }
     if (d3_status(side) == D3_OFFLINE) return "D3 OFFLINE";
     /* "d3:9b" -> "D3 9B"; a custom tag shows as "D3". */
     const char *model = d3_model_name(G.d3_model);
@@ -832,10 +868,17 @@ const char *game_d3_label(int side)
 static void d3_send(int side)
 {
     char text[D3_STATE_TEXT_MAX];
-    game_d3_state_text(side, text, sizeof text);
+    int controller = G.paddles[side].controller;
     D3Brain *d = &G.paddles[side].d3;
     d->asked = (d->shot << 8) | ((d->asked + 1u) & 0xffu);
-    d3_ask(side, d->asked, d3_model_name(G.d3_model), text);
+    d->last_ask_tick = (unsigned)G.ticks;
+    if (CTRL_IS_HELPER(controller)) {
+        game_model_state_text(side, text, sizeof text);
+        model_ask(side, d->asked, controller, text);
+    } else {
+        game_d3_state_text(side, text, sizeof text);
+        d3_ask(side, d->asked, d3_model_name(G.d3_model), text);
+    }
 }
 
 static void update_d3(int side)
@@ -868,6 +911,9 @@ static void update_d3(int side)
         d3_send(side);
     } else if (inbound && vy_sign != d->vy_sign && G.state == GS_PLAYING) {
         d3_send(side);                            /* wall bounce: ask again */
+    } else if (inbound && CTRL_IS_HELPER(p->controller) && G.state == GS_PLAYING &&
+               (unsigned)G.ticks - d->last_ask_tick >= MODEL_REASK_TICKS) {
+        d3_send(side);                            /* a fast model decides again */
     }
     d->inbound = inbound;
     d->vy_sign = vy_sign;
@@ -885,6 +931,7 @@ static void update_d3(int side)
             weight += w;
         }
         expected = weight > 0.0f ? expected / weight : 0.5f;
+        if (answer.has_target) expected = answer.target;   /* a helper's height */
         aim = (answer.aim[2] - answer.aim[0]) * D3_AIM_AMOUNT;
         d->target = expected * LOGICAL_H;
         /* Strike offset as the CPU uses it: positive sends the ball down. */
@@ -966,6 +1013,9 @@ static void drive_paddles(void)
             else update_cpu(side);
             break;
         case CTRL_D3:
+        case CTRL_NEEDLE2:
+        case CTRL_NEEDLE3:
+        case CTRL_LFM2:
             update_d3(side);
             break;
         default:

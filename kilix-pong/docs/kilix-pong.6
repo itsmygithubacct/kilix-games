@@ -16,6 +16,8 @@ kilix-pong \- luminous paddle-ball arcade game for Kitty terminals
 .IR model ]
 .RB [ --d3-url
 .IR url ]
+.RB [ --model-helper
+.IR path ]
 .RB [ --result-file
 .IR path ]
 .RB [ --speedup
@@ -31,7 +33,8 @@ kilix-pong \- luminous paddle-ball arcade game for Kitty terminals
 is an original two-paddle arcade game rendered as a software framebuffer and
 displayed directly through the Kitty graphics protocol. Each paddle can be a
 human, a CPU opponent at one of three beatable levels, a small trained
-neural player, or a d3 decision model served by Ollama; two humans play
+neural player, a d3 decision model served by Ollama, or one of the small
+local models Needle 2, Needle 3 and LFM2; two humans play
 locally. Every paddle hit speeds the ball up
 (by an amount set in the main menu) to a hard cap, paddle position applies
 english to the return angle, and the first side to the chosen score (11 by
@@ -46,8 +49,15 @@ Play with this controller on that side:
 .BR human ,
 .BR cpu ,
 .BR neural ,
+.BR d3 ,
+.BR needle2 ,
+.BR needle3 ,
 or
-.BR d3 .
+.BR lfm2 .
+The last three run the model kilix-needle installed in a helper process;
+if it is missing the side plays as CPU NORMAL and shows
+.BR "NEEDLE2 OFFLINE"
+(and so on).
 Overrides the remembered main-menu setup for this session.
 .TP
 .BI --d3-model " model"
@@ -74,6 +84,13 @@ Only an address given here may be off the local machine. If the model cannot
 be reached or answers unusably, its paddle plays as CPU NORMAL and the
 scoreboard shows
 .BR "D3 OFFLINE" .
+.TP
+.BI --model-helper " path"
+The helper script that runs the
+.BR needle2 ,
+.BR needle3 " and " lfm2
+players (default: the installed
+.IR share/kilix-pong/models/kilix_pong_models.py ).
 .TP
 .BI --level " level"
 CPU level:
@@ -120,15 +137,20 @@ Play a headless tournament and print a JSON summary. A
 side is driven by the built-in autopilot. Flags:
 .BR --d3-model ,
 .BR --d3-url ,
+.BR --model-helper ,
 .BI --d3-pace " f"
-(simulated seconds per real second for a match with a
-.B d3
+(simulated seconds per real second for a match with a model
 side, which always runs against the clock; default 1) and
 .BI --points " n"\fR.
 .TP
 .B --d3-test
 Check the D3 answer parser, URL rules, and that no game tick waits on a
 model that never answers.
+.TP
+.B --model-test
+Check the helper-model answer parser, that no game tick waits on a helper
+that never answers, that a helper that cannot load goes offline, and that
+the helper process is stopped on exit.
 .TP
 .BI --selftest " [seed] [ticks]"
 Run a deterministic headless match simulation and print its state digest.
@@ -196,6 +218,18 @@ Default output directory for
 .TP
 .B KILIX_PONG_SKIP_PROBE
 When set, bypass the startup Kitty graphics capability query.
+.TP
+.B KILIX_PONG_MODEL_HELPER
+The helper script for the model players, as
+.BR --model-helper .
+.TP
+.B KILIX_PONG_MODEL_ASSETS
+Where the installed model files are; default
+.IR ~/.local/gpu_terminal/kilix/data/desktop-apps/assets .
+.TP
+.B KILIX_PONG_PYTHON
+The Python interpreter that runs the helper; default
+.BR python3 .
 .SH AUDIO
 The game loads its bundled mono 16-bit 44100 Hz WAV bank and tries
 .BR pacat ,

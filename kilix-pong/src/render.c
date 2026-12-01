@@ -262,7 +262,8 @@ static const char *side_name(int side)
         return two_humans ? (side == SIDE_LEFT ? "PLAYER 1" : "PLAYER 2")
                           : "PLAYER";
     if (controller == CTRL_NEURAL && game_neural_ready()) return "NEURAL";
-    if (controller == CTRL_D3) return game_d3_label(side);   /* "D3 2B" / "D3 OFFLINE" */
+    /* "D3 2B" / "D3 OFFLINE" / "NEEDLE3" / "LFM2 OFFLINE" */
+    if (CTRL_IS_MODEL(controller)) return game_d3_label(side);
     /* NEURAL without a loaded policy plays as the CPU; say so. */
     (void)snprintf(labels[side], sizeof labels[side], "CPU %s",
                    game_level_name(G.level));
@@ -448,8 +449,20 @@ static void draw_title(float time)
         text_right(selected ? 236 : 229.6f, y, value, .50f,
                    selected ? 0xfde68a : color, alpha);
     }
-    text_centered(160, 166, "UP DOWN SELECT   LEFT RIGHT CHANGE   ENTER OK", .36f,
-                  0x94a3b8, .85f);
+    /* A helper model whose files are missing says so instead of the hint;
+       it would play as CPU NORMAL. */
+    char note[64] = "";
+    for (int side = 0; side < SIDE_COUNT && !note[0]; side++) {
+        char why[32];
+        if (CTRL_IS_HELPER(G.setup[side]) && !model_available(G.setup[side], why, sizeof why))
+            (void)snprintf(note, sizeof note, "%s: %s - PLAYS AS CPU NORMAL",
+                           game_controller_name(G.setup[side]), why);
+    }
+    if (note[0])
+        text_centered(160, 166, note, .36f, 0xfda4af, .95f);
+    else
+        text_centered(160, 166, "UP DOWN SELECT   LEFT RIGHT CHANGE   ENTER OK", .36f,
+                      0x94a3b8, .85f);
 }
 
 static void draw_gameover(float time)
