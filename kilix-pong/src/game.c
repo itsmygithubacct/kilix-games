@@ -110,7 +110,7 @@ const char *game_neural_status(void)
 const char *game_controller_name(int controller)
 {
     static const char *names[CTRL_COUNT] = {
-        "HUMAN", "CPU", "NEURAL", "D3", "NEEDLE2", "NEEDLE3", "LFM2"
+        "HUMAN", "CPU", "NEURAL", "D3", "NEEDLE2", "NEEDLE3", "LFM2", "QWEN"
     };
     return (controller >= 0 && controller < CTRL_COUNT) ? names[controller] : "?";
 }
@@ -1016,6 +1016,7 @@ static void drive_paddles(void)
         case CTRL_NEEDLE2:
         case CTRL_NEEDLE3:
         case CTRL_LFM2:
+        case CTRL_QWEN:
             update_d3(side);
             break;
         default:

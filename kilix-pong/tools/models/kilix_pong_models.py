@@ -35,6 +35,7 @@ import json
 import os
 import secrets
 import signal
+import shutil
 import socket
 import subprocess
 import sys
@@ -237,6 +238,9 @@ class Lfm2:
         server = os.path.join(runtime, "llama-server")
         if not (os.path.isfile(model) and os.access(server, os.X_OK)):
             raise LoadError("lfm2 not installed")
+        self.start(model, server, runtime)
+
+    def start(self, model: str, server: str, runtime: str) -> None:
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
@@ -259,7 +263,7 @@ class Lfm2:
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
             if self.process.poll() is not None:
-                raise LoadError("lfm2 server exited during startup")
+                raise LoadError(f"{self.name} server exited during startup")
             try:
                 request = urllib.request.Request(self.url + "/health",
                                                  headers={"Authorization": "Bearer " + self.key})
@@ -269,11 +273,11 @@ class Lfm2:
             except (OSError, urllib.error.URLError):
                 time.sleep(0.1)
         self.close()
-        raise LoadError("lfm2 server did not start in time")
+        raise LoadError(f"{self.name} server did not start in time")
 
     def post(self, path: str, payload: dict) -> dict:
         if self.process.poll() is not None:
-            raise LoadError("lfm2 server exited")
+            raise LoadError(f"{self.name} server exited")
         request = urllib.request.Request(
             self.url + path, data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json", "Authorization": "Bearer " + self.key})
@@ -332,7 +336,68 @@ class Lfm2:
                 self.process.wait()
 
 
-BACKENDS = {"needle2": Needle2, "needle3": Needle3, "lfm2": Lfm2}
+# ---------- Qwen 3.5 0.8B: a stock GGUF on llama.cpp's llama-server ----------
+
+QWEN_OLLAMA_NAME = "qwen3.5:0.8b"
+
+
+def qwen_gguf() -> str:
+    """KILIX_PONG_QWEN_GGUF, else the GGUF behind Ollama's qwen3.5:0.8b."""
+    path = os.environ.get("KILIX_PONG_QWEN_GGUF", "")
+    if path:
+        return path
+    try:
+        modelfile = subprocess.run(["ollama", "show", QWEN_OLLAMA_NAME, "--modelfile"], capture_output=True,
+                                   text=True, timeout=10, check=False).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    for line in modelfile.splitlines():
+        if line.startswith("FROM ") and line[5:].strip().startswith("/"):
+            return line[5:].strip()
+    return ""
+
+
+def qwen_server() -> tuple[str, str]:
+    """A llama-server and its library folder: LFM2's bundled build (CPU), else
+    Ollama's, else one on PATH."""
+    bundled = os.path.join(assets_root(), "lfm2-kilix-commands", "runtime")
+    for folder in (bundled, "/usr/local/lib/ollama"):
+        server = os.path.join(folder, "llama-server")
+        if os.access(server, os.X_OK):
+            return server, folder
+    found = shutil.which("llama-server")
+    return (found, os.path.dirname(found)) if found else ("", "")
+
+
+class Qwen(Lfm2):
+    """Qwen 3.5 0.8B through llama.cpp, thinking off, with the tool given in
+    the chat template; llama-server parses its tool call."""
+    name = "qwen"
+
+    def __init__(self) -> None:
+        model = qwen_gguf()
+        server, runtime = qwen_server()
+        if not (model and os.access(model, os.R_OK) and server):
+            raise LoadError("qwen not installed")
+        self.start(model, server, runtime)
+
+    def decide(self, text: str) -> tuple[int, str]:
+        reply = self.post("/v1/chat/completions", {
+            "messages": [{"role": "system", "content": SYSTEM},
+                         {"role": "user", "content": text}],
+            "tools": [{"type": "function", "function": TOOL}], "tool_choice": "required",
+            "temperature": 0, "seed": 17, "max_tokens": 64,
+            "chat_template_kwargs": {"enable_thinking": False}})
+        try:
+            calls = reply["choices"][0]["message"].get("tool_calls") or []
+            parsed = [{"name": c["function"]["name"], "arguments": json.loads(c["function"]["arguments"])}
+                      for c in calls]
+        except (KeyError, IndexError, TypeError, ValueError, AttributeError) as error:
+            raise Unusable("no tool call") from error
+        return check_call(parsed)
+
+
+BACKENDS = {"needle2": Needle2, "needle3": Needle3, "lfm2": Lfm2, "qwen": Qwen}
 
 
 def clean(text: str) -> str:
@@ -341,7 +406,7 @@ def clean(text: str) -> str:
 
 def main(argv: list[str]) -> int:
     if len(argv) < 3 or argv[1] != "--backend" or argv[2] not in BACKENDS:
-        print("usage: kilix_pong_models.py --backend needle2|needle3|lfm2 [--probe]",
+        print("usage: kilix_pong_models.py --backend needle2|needle3|lfm2|qwen [--probe]",
               file=sys.stderr)
         return 2
     probe = "--probe" in argv[3:]

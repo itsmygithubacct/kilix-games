@@ -64,12 +64,12 @@ enum { SIDE_LEFT, SIDE_RIGHT, SIDE_COUNT };
 /* Who drives a paddle. Any combination is legal: two humans is local 2P,
    CPU vs NEURAL (or NEURAL vs NEURAL) is a watchable exhibition. */
 enum { CTRL_HUMAN, CTRL_CPU, CTRL_NEURAL, CTRL_D3,
-       CTRL_NEEDLE2, CTRL_NEEDLE3, CTRL_LFM2, CTRL_COUNT };
+       CTRL_NEEDLE2, CTRL_NEEDLE3, CTRL_LFM2, CTRL_QWEN, CTRL_COUNT };
 /* A controller played by a language model through the shared decision
    interface (docs/model-players.md): D3 over HTTP, the others through a
    helper process. */
-#define CTRL_IS_MODEL(c) ((c) >= CTRL_D3 && (c) <= CTRL_LFM2)
-#define CTRL_IS_HELPER(c) ((c) >= CTRL_NEEDLE2 && (c) <= CTRL_LFM2)
+#define CTRL_IS_MODEL(c) ((c) >= CTRL_D3 && (c) <= CTRL_QWEN)
+#define CTRL_IS_HELPER(c) ((c) >= CTRL_NEEDLE2 && (c) <= CTRL_QWEN)
 
 /* CPU skill. Every level is beatable; see cpu_levels in game.c. */
 enum { LEVEL_EASY, LEVEL_NORMAL, LEVEL_HARD, LEVEL_COUNT };

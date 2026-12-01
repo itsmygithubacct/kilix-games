@@ -332,7 +332,7 @@ bool d3_parse_response(const char *raw, D3Answer *answer)
  *
  * The worker owns the process; the game thread never touches it.
  */
-static const char *const helper_backends[] = { "needle2", "needle3", "lfm2" };
+static const char *const helper_backends[] = { "needle2", "needle3", "lfm2", "qwen" };
 static char helper_path[1024];
 static pthread_once_t helper_once = PTHREAD_ONCE_INIT;
 static pthread_mutex_t helper_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -429,6 +429,15 @@ bool model_available(int controller, char *why, size_t why_len)
         ok = file_readable(root, "needle3-kilix-commands/libneedle3-cached.so") &&
              file_readable(root, "needle3-kilix-commands/weights.cact");
         break;
+    case CTRL_QWEN: {
+        /* The helper finds the GGUF (KILIX_PONG_QWEN_GGUF, else Ollama's
+           qwen3.5:0.8b); here only a llama-server to run it is checked. */
+        const char *gguf = getenv("KILIX_PONG_QWEN_GGUF");
+        ok = (file_readable(root, "lfm2-kilix-commands/runtime/llama-server") ||
+              access("/usr/local/lib/ollama/llama-server", X_OK) == 0) &&
+             (!gguf || !*gguf || access(gguf, R_OK) == 0);
+        break;
+    }
     default:
         ok = file_readable(root, "lfm2-kilix-commands/model.gguf") &&
              file_readable(root, "lfm2-kilix-commands/runtime/llama-server");

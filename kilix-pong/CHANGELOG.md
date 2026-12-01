@@ -6,6 +6,8 @@ All notable user-facing changes are recorded here.
 
 ### Added
 
+- QWEN plays Qwen 3.5 0.8B through llama.cpp's llama-server (CPU), with the
+  same tool interface as LFM2; `KILIX_PONG_QWEN_GGUF` names the GGUF.
 - Needle 2, Needle 3 and LFM2 players (`--left`/`--right needle2|needle3|lfm2`,
   and on the main menu after D3): the small command models kilix-needle
   installs, run in a helper process per side

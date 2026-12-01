@@ -72,6 +72,8 @@ CASES = [
     ("good", "needle2", "good", FAKE),
     ("good3", "needle3", "good", FAKE),
     ("goodlfm", "lfm2", "good", FAKE),
+    ("goodqwen", "qwen", "good", FAKE),
+    ("garbageqwen", "qwen", "garbage", FAKE),
     ("garbage", "needle2", "garbage", FAKE),
     ("bad", "needle3", "bad", FAKE),
     ("slow", "lfm2", "slow", FAKE),
@@ -84,19 +86,19 @@ with ThreadPoolExecutor(len(CASES)) as pool:
     results = dict(zip([c[0] for c in CASES],
                        pool.map(lambda c: run(c[0], c[1], c[2], c[3]), CASES)))
 
-for name in ("good", "good3", "goodlfm"):
+for name in ("good", "good3", "goodlfm", "goodqwen"):
     r = results[name]
     check(f"{r['right']} with a perfect helper: online, answers used, no tick waits",
           finished(r) and fast(r) and status(r) == "online"
           and r["model_right"]["answers"] >= 10 and r["model_right"]["failures"] == 0
-          and r["right"] in ("needle2", "needle3", "lfm2"), r)
+          and r["right"] in ("needle2", "needle3", "lfm2", "qwen"), r)
 r = results["good"]
 check("a fast helper is asked more than once per ball event",
       r["model_right"]["requests"] > 40, r)
 check("a perfect helper beats the autopilot proxy",
       r["right_wins"] == 1, r)
-r = results["garbage"]
-check("garbage lines: OFFLINE, CPU NORMAL takes over (scores points)",
+for r in (results["garbage"], results["garbageqwen"]):
+  check("garbage lines: OFFLINE, CPU NORMAL takes over (scores points)",
       finished(r) and fast(r) and status(r) == "offline"
       and r["model_right"]["answers"] == 0 and r["right_points"] > 0
       and "unusable" in r["model_right"]["last_error"], r)

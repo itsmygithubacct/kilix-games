@@ -180,6 +180,7 @@ static int parse_controller(const char *text)
     if (!strcmp(text, "needle2")) return CTRL_NEEDLE2;
     if (!strcmp(text, "needle3")) return CTRL_NEEDLE3;
     if (!strcmp(text, "lfm2")) return CTRL_LFM2;
+    if (!strcmp(text, "qwen")) return CTRL_QWEN;
     return -1;
 }
 
@@ -470,7 +471,7 @@ static int match_command(int argc, char **argv)
 {
     if (argc < 7) {
         fprintf(stderr, "usage: kilix-pong --match LEFT RIGHT LEVEL SEED GAMES [flags]\n"
-                        "  LEFT/RIGHT: human|cpu|neural|d3|needle2|needle3|lfm2\n"
+                        "  LEFT/RIGHT: human|cpu|neural|d3|needle2|needle3|lfm2|qwen\n"
                         "             (human = autopilot)\n"
                         "  LEVEL: easy|normal|hard\n"
                         "  flags: --d3-model M --d3-url U --model-helper P --d3-pace F\n"
@@ -725,15 +726,17 @@ static int rules_test(void)
         int saved_row = G.menu_row, saved_right = G.setup[SIDE_RIGHT];
         G.menu_row = MENU_RIGHT;
         G.setup[SIDE_RIGHT] = CTRL_D3;
-        int seen[4];
+        int seen[5];
         key.key = KEY_RIGHT;
-        for (int i = 0; i < 4; i++) { game_handle_event(&key); seen[i] = G.setup[SIDE_RIGHT]; }
+        for (int i = 0; i < 5; i++) { game_handle_event(&key); seen[i] = G.setup[SIDE_RIGHT]; }
         EXPECT(seen[0] == CTRL_NEEDLE2 && seen[1] == CTRL_NEEDLE3 && seen[2] == CTRL_LFM2 &&
-               seen[3] == CTRL_HUMAN, "the paddle rows cycle D3, NEEDLE2, NEEDLE3, LFM2, HUMAN");
+               seen[3] == CTRL_QWEN && seen[4] == CTRL_HUMAN,
+               "the paddle rows cycle D3, NEEDLE2, NEEDLE3, LFM2, QWEN, HUMAN");
         EXPECT(parse_controller("needle2") == CTRL_NEEDLE2 &&
                parse_controller("needle3") == CTRL_NEEDLE3 &&
-               parse_controller("lfm2") == CTRL_LFM2 && parse_controller("needle") < 0,
-               "--left/--right accept needle2, needle3 and lfm2");
+               parse_controller("lfm2") == CTRL_LFM2 && parse_controller("qwen") == CTRL_QWEN &&
+               parse_controller("needle") < 0,
+               "--left/--right accept needle2, needle3, lfm2 and qwen");
         G.menu_row = saved_row;
         G.setup[SIDE_RIGHT] = saved_right;
     }
@@ -1299,7 +1302,9 @@ static int model_test(int argc, char **argv)
     EXPECT(!strcmp(game_controller_name(CTRL_NEEDLE2), "NEEDLE2") &&
            !strcmp(game_controller_name(CTRL_NEEDLE3), "NEEDLE3") &&
            !strcmp(game_controller_name(CTRL_LFM2), "LFM2") &&
-           !strcmp(model_backend_name(CTRL_LFM2), "lfm2"),
+           !strcmp(model_backend_name(CTRL_LFM2), "lfm2") &&
+           !strcmp(game_controller_name(CTRL_QWEN), "QWEN") &&
+           !strcmp(model_backend_name(CTRL_QWEN), "qwen"),
            "model: controller and backend names");
 
     /* The remembered setup keeps model players, in a scratch data home. */
@@ -1376,11 +1381,11 @@ static void usage(void)
          "\nusage: kilix-pong [option]\n"
          "  (no option)                         play interactively\n"
          "  --left C --right C --level L        play with this setup\n"
-         "                                      C: human|cpu|neural|d3|needle2|needle3|lfm2\n"
+         "                                      C: human|cpu|neural|d3|needle2|needle3|lfm2|qwen\n"
          "                                      L: easy|normal|hard\n"
          "  --d3-model M --d3-url U             D3 model (d3:2b|d3:4b|d3:9b|d3:27b)\n"
          "                                      and server (default " D3_DEFAULT_URL ")\n"
-         "  --model-helper PATH                 helper for needle2/needle3/lfm2\n"
+         "  --model-helper PATH                 helper for needle2/needle3/lfm2/qwen\n"
          "  --result-file PATH                  write the match result as JSON when a\n"
          "                                      match ends (or on quit, winner null)\n"
          "  --speedup S --serve V --points N --paddle P   match options\n"

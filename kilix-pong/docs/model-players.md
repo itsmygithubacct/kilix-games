@@ -261,3 +261,29 @@ which is why its paddle is strong.
   stays out of the digest and `--ai-test`, like D3.
 * The Needle 3 runtime needs an x86-64-v3 CPU. Elsewhere it is offline with
   that reason.
+
+## Qwen 3.5 0.8B through llama.cpp
+
+`--right qwen` (menu: QWEN) plays the stock Qwen 3.5 0.8B GGUF on llama.cpp's
+`llama-server`, CPU only, on loopback with an API key, thinking off. The
+helper takes the GGUF from `KILIX_PONG_QWEN_GGUF`, else the file behind
+Ollama's `qwen3.5:0.8b` (`ollama show --modelfile`), and runs it with LFM2's
+bundled llama-server, else Ollama's, else one on PATH. The tool is given in
+the chat template (`tool_choice: required`) and llama-server parses the call,
+so the same `move_paddle(percent, aim)` check applies.
+
+Measured with `probe_models.py qwen lfm2 --shots 30` (same machine, busy CPU):
+
+| Model | Wording | Usable | Right fifth | Aim away | Latency median / 90th pct / max |
+|---|---|---:|---:|---:|---|
+| Qwen 0.8B | stated | 100% | 93% | 53% | 2.6 / 3.3 / 5.0 s |
+| Qwen 0.8B | geometry | 87% | 67% | 47% | 2.7 / 3.6 / 4.0 s |
+| LFM2 | stated | 100% | 93% | 47% | 3.2 / 3.7 / 3.8 s |
+| LFM2 | geometry | 100% | 23% | 37% | 4.4 / 6.1 / 6.7 s |
+
+Qwen is the only model here that folds the wall bounces at all from the
+geometry wording (67% against LFM2's 23% and the Needles' 0%), but the game
+still states the arrival point, where it matches the others. Against CPU
+NORMAL (`--match cpu qwen normal SEED 1 --points 5`, seeds 1-4): 1/4 matches,
+12-17 in points; like LFM2 it is too slow for fast returns.
+

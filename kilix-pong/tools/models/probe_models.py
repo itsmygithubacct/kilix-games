@@ -116,7 +116,7 @@ def probe(backend: str, shots: list[dict], helper: str) -> list[dict]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("models", nargs="+", choices=["needle2", "needle3", "lfm2"])
+    parser.add_argument("models", nargs="+", choices=["needle2", "needle3", "lfm2", "qwen"])
     parser.add_argument("--shots", type=int, default=40)
     parser.add_argument("--seed", type=int, default=5)
     parser.add_argument("--helper", default=os.path.join(HERE, "kilix_pong_models.py"))
