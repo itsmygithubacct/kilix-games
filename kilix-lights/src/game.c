@@ -1,261 +1,309 @@
-/* game.c - solvable puzzle generation, rules, undo, and layout. */
+/* game.c - play session rules and presentation timing. Contract: game.h. */
 #include "game.h"
 
+#include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
-static uint32_t next_random(uint32_t *state)
-{
-    *state = *state * 1664525u + 1013904223u;
-    return *state;
-}
+enum { RIPPLE_MS_PER_STEP = 45 };
 
-static uint64_t board_mask(int size)
+void game_settle(Game *game)
 {
-    int cells = size * size;
-    return cells == 64 ? UINT64_MAX : ((UINT64_C(1) << cells) - 1u);
-}
-
-static int popcount64(uint64_t value)
-{
-    int count = 0;
-    while (value != 0u) {
-        value &= value - 1u;
-        count++;
+    int cells = game_cells(game);
+    for (int i = 0; i < MAX_CELLS; i++) {
+        uint8_t v = i < cells ? game->board.v[i] : 0u;
+        game->visual[i] = v;
+        game->delay[i] = 0.0f;
+        game->glow[i] = game->puzzle.rules.states > 1 ?
+            (float)v / (float)(game->puzzle.rules.states - 1) : 0.0f;
+        game->bounce[i] = 0.0f;
     }
-    return count;
 }
 
-int game_mode_index(int size)
+void game_start(Game *game, PlayMode mode, int level, const Puzzle *puzzle)
 {
-    return size == 3 ? 0 : (size == 5 ? 1 : 2);
-}
-
-const char *game_mode_name(int size)
-{
-    return size == 3 ? "STARTER" : (size == 5 ? "CLASSIC" : "EXPERT");
-}
-
-uint64_t game_toggle_mask(int size, int cell)
-{
-    uint64_t mask;
-    int row;
-    int col;
-    if ((size != 3 && size != 5 && size != 7) ||
-        cell < 0 || cell >= size * size)
-        return 0u;
-    row = cell / size;
-    col = cell % size;
-    mask = UINT64_C(1) << cell;
-    if (row > 0) mask |= UINT64_C(1) << (cell - size);
-    if (row + 1 < size) mask |= UINT64_C(1) << (cell + size);
-    if (col > 0) mask |= UINT64_C(1) << (cell - 1);
-    if (col + 1 < size) mask |= UINT64_C(1) << (cell + 1);
-    return mask;
-}
-
-static void generate(Game *game)
-{
-    uint32_t state = game->seed ^ ((uint32_t)game->size * 0x9e3779b9u);
-    uint64_t limit = board_mask(game->size);
-    int cells = game->size * game->size;
-
-    for (int attempt = 0; attempt < 256; attempt++) {
-        uint64_t press = 0u;
-        uint64_t board = 0u;
-        for (int cell = 0; cell < cells; cell++) {
-            uint32_t roll = next_random(&state);
-            if ((roll & 7u) < 3u) press |= UINT64_C(1) << cell;
-        }
-        for (int cell = 0; cell < cells; cell++)
-            if ((press & (UINT64_C(1) << cell)) != 0u)
-                board ^= game_toggle_mask(game->size, cell);
-        board &= limit;
-        if (board != 0u && popcount64(board) >= game->size &&
-            popcount64(board) <= cells - 2) {
-            game->generation_mask = press;
-            game->board = board;
-            game->initial = board;
-            return;
-        }
-    }
-
-    /* Deterministic fallback. It is constructed by legal presses too. */
-    game->generation_mask = UINT64_C(1) | (UINT64_C(1) << (cells / 2));
-    game->board = game_toggle_mask(game->size, 0) ^
-                  game_toggle_mask(game->size, cells / 2);
-    game->initial = game->board;
-}
-
-void game_init(Game *game)
-{
+    double pulse = game->pulse;
     memset(game, 0, sizeof *game);
-    game->size = 5;
-    game->seed = UINT32_C(0x4c494748);
-    game->puzzle_number = 1;
-    game->focus_cell = 12;
+    game->pulse = pulse;
+    game->mode = mode;
+    game->level = level;
+    game->puzzle = *puzzle;
+    game->board = puzzle->start;
     game->hover_cell = -1;
     game->pressed_cell = -1;
-    for (int i = 0; i < 3; i++) game->best[i] = -1;
-    generate(game);
+    game->hint_cell = -1;
+    game->focus_cell = -1;
+    /* Focus the present cell closest to the centre. */
+    {
+        int best = 1 << 30;
+        const PuzzleRules *r = &puzzle->rules;
+        for (int i = 0; i < r->w * r->h; i++) {
+            int dx = 2 * (i % r->w) - (r->w - 1);
+            int dy = 2 * (i / r->w) - (r->h - 1);
+            if (rules_has_cell(r, i) && dx * dx + dy * dy < best) {
+                best = dx * dx + dy * dy;
+                game->focus_cell = i;
+            }
+        }
+    }
+    game_settle(game);
 }
 
-void game_new(Game *game)
+void game_restart(Game *game)
 {
-    game->seed = game->seed * 1664525u + 1013904223u;
-    game->puzzle_number++;
-    game->moves = 0;
-    game->history_len = 0;
-    game->won = false;
-    game->win_time = 0.0;
-    memset(game->cell_anim, 0, sizeof game->cell_anim);
-    generate(game);
+    Puzzle puzzle = game->puzzle;
+    int focus = game->focus_cell;
+    bool keyboard = game->keyboard_focus;
+    game_start(game, game->mode, game->level, &puzzle);
+    game->focus_cell = focus;
+    game->keyboard_focus = keyboard;
 }
 
-void game_reset(Game *game)
+int game_cells(const Game *game)
 {
-    game->board = game->initial;
-    game->moves = 0;
-    game->history_len = 0;
-    game->won = false;
-    game->win_time = 0.0;
-    game->pressed_cell = -1;
-    memset(game->cell_anim, 0, sizeof game->cell_anim);
+    return game->puzzle.rules.w * game->puzzle.rules.h;
+}
+
+bool game_cell_present(const Game *game, int cell)
+{
+    return rules_has_cell(&game->puzzle.rules, cell);
+}
+
+int game_lit(const Game *game)
+{
+    return rules_board_lit(&game->puzzle.rules, &game->board);
+}
+
+static void schedule_ripple(Game *game, int origin, uint64_t reach)
+{
+    const PuzzleRules *r = &game->puzzle.rules;
+    int ox = origin % r->w;
+    int oy = origin / r->w;
+    for (int i = 0; i < r->w * r->h; i++) {
+        int dx;
+        int dy;
+        int steps;
+        if ((reach & (UINT64_C(1) << i)) == 0u) continue;
+        dx = abs(i % r->w - ox);
+        dy = abs(i / r->w - oy);
+        if (r->wrap) {
+            dx = imini(dx, r->w - dx);
+            dy = imini(dy, r->h - dy);
+        }
+        steps = imaxi(dx, dy);
+        game->delay[i] = (float)(steps * RIPPLE_MS_PER_STEP) / 1000.0f;
+    }
+}
+
+bool game_press(Game *game, int cell, bool *ended_on)
+{
+    uint64_t reach;
+    if (game->won || !game_cell_present(game, cell)) return false;
+    if (game->history_len == HISTORY_CAP) {
+        memmove(game->history, game->history + 1,
+                sizeof game->history - sizeof game->history[0]);
+        game->history_len--;
+    }
+    game->history[game->history_len++] = game->board;
+    reach = rules_reach(&game->puzzle.rules, cell);
+    (void)rules_press(&game->puzzle.rules, &game->board, cell);
+    game->moves++;
+    game->focus_cell = cell;
+    game->bounce[cell] = 1.0f;
+    if (game->hint_cell == cell) game->hint_cell = -1;
+    schedule_ripple(game, cell, reach);
+    if (ended_on != NULL) *ended_on = game->board.v[cell] != 0u;
+    if (rules_board_dark(&game->puzzle.rules, &game->board)) {
+        game->won = true;
+        game->win_time = 0.0;
+        game->hint_cell = -1;
+    }
+    return true;
 }
 
 bool game_undo(Game *game)
 {
-    if (game->history_len <= 0) return false;
+    const PuzzleRules *r = &game->puzzle.rules;
+    if (game->won || game->history_len <= 0) return false;
     game->board = game->history[--game->history_len];
     if (game->moves > 0) game->moves--;
-    game->won = false;
-    game->win_time = 0.0;
+    /* Undo resolves immediately: every cell shows its restored state. */
+    for (int i = 0; i < r->w * r->h; i++) game->delay[i] = 0.0f;
+    game->hint_cell = -1;
     return true;
 }
 
-void game_set_size(Game *game, int size)
+int game_hint(Game *game)
 {
-    if (size != 3 && size != 5 && size != 7) return;
-    if (game->size == size) {
-        game_new(game);
-        return;
+    uint8_t presses[MAX_CELLS];
+    const PuzzleRules *r = &game->puzzle.rules;
+    int best = -1;
+    int best_distance = 1 << 30;
+    int fx;
+    int fy;
+    if (game->won) return -1;
+    if (rules_solve(r, &game->board, presses, NULL) <= 0) return -1;
+    fx = game->focus_cell >= 0 ? game->focus_cell % r->w : r->w / 2;
+    fy = game->focus_cell >= 0 ? game->focus_cell / r->w : r->h / 2;
+    for (int i = 0; i < r->w * r->h; i++) {
+        int dx = i % r->w - fx;
+        int dy = i / r->w - fy;
+        if (presses[i] == 0u) continue;
+        if (dx * dx + dy * dy < best_distance) {
+            best_distance = dx * dx + dy * dy;
+            best = i;
+        }
     }
-    game->size = size;
-    game->focus_cell = size * size / 2;
-    game->hover_cell = -1;
-    game->pressed_cell = -1;
-    game->seed ^= (uint32_t)size * UINT32_C(0x45d9f3b);
-    game_new(game);
-}
-
-bool game_activate(Game *game, int cell, bool *ended_on)
-{
-    int cells = game->size * game->size;
-    if (game->won || cell < 0 || cell >= cells) return false;
-    if (game->history_len == (int)(sizeof game->history /
-                                   sizeof game->history[0])) {
-        memmove(game->history, game->history + 1,
-                (sizeof game->history) - sizeof game->history[0]);
-        game->history_len--;
+    if (best >= 0) {
+        game->hint_cell = best;
+        game->hint_time = 0.0;
+        game->hints++;
     }
-    game->history[game->history_len++] = game->board;
-    game->board ^= game_toggle_mask(game->size, cell);
-    game->moves++;
-    game->focus_cell = cell;
-    game->cell_anim[cell] = 1.0;
-    if (ended_on != NULL)
-        *ended_on = (game->board & (UINT64_C(1) << cell)) != 0u;
-    if (game->board == 0u) {
-        int mode = game_mode_index(game->size);
-        game->won = true;
-        game->win_time = 0.0;
-        if (game->best[mode] < 0 || game->moves < game->best[mode])
-            game->best[mode] = game->moves;
+    return best;
+}
+
+void game_move_focus(Game *game, int dx, int dy)
+{
+    const PuzzleRules *r = &game->puzzle.rules;
+    int col = game->focus_cell >= 0 ? game->focus_cell % r->w : 0;
+    int row = game->focus_cell >= 0 ? game->focus_cell / r->w : 0;
+    /* Step over holes; give up after a full lap. */
+    for (int step = 0; step < MAX_BOARD; step++) {
+        col = (col + dx + r->w) % r->w;
+        row = (row + dy + r->h) % r->h;
+        if (rules_has_cell(r, row * r->w + col)) break;
     }
-    return true;
+    if (rules_has_cell(r, row * r->w + col)) game->focus_cell = row * r->w + col;
+    game->keyboard_focus = true;
 }
 
-bool game_cell_on(const Game *game, int cell)
+uint64_t game_update(Game *game, double dt, bool reduced_motion,
+                     uint64_t *went_dark)
 {
-    return cell >= 0 && cell < game->size * game->size &&
-           (game->board & (UINT64_C(1) << cell)) != 0u;
+    const PuzzleRules *r = &game->puzzle.rules;
+    uint64_t changed = 0u;
+    float ease = reduced_motion ? 1.0f : (float)(1.0 - exp(-dt * 16.0));
+    if (went_dark != NULL) *went_dark = 0u;
+    game->pulse += dt;
+    if (game->pulse > 1000.0) game->pulse -= 1000.0;
+    if (game->won) game->win_time += dt;
+    else if (game->mode != MODE_DEMO) game->elapsed += dt;
+    game->hint_time += dt;
+    for (int i = 0; i < r->w * r->h; i++) {
+        float target;
+        if (game->visual[i] != game->board.v[i]) {
+            game->delay[i] -= (float)dt;
+            if (reduced_motion || game->delay[i] <= 0.0f) {
+                game->delay[i] = 0.0f;
+                game->visual[i] = game->board.v[i];
+                game->bounce[i] = fmaxf(game->bounce[i], 0.7f);
+                changed |= UINT64_C(1) << i;
+                if (game->visual[i] == 0u && went_dark != NULL)
+                    *went_dark |= UINT64_C(1) << i;
+            }
+        }
+        target = (float)game->visual[i] / (float)(r->states - 1);
+        game->glow[i] += (target - game->glow[i]) * ease;
+        game->bounce[i] -= (float)dt * 6.0f;
+        if (game->bounce[i] < 0.0f) game->bounce[i] = 0.0f;
+    }
+    return changed;
 }
 
-int game_lit_count(const Game *game)
+GameRect board_cell_rect(const PuzzleRules *rules, GameRect area, int cell)
 {
-    return popcount64(game->board);
-}
-
-GameRect game_cell_rect(const Game *game, int cell)
-{
-    int size = game->size == 3 ? 68 : (game->size == 5 ? 46 : 32);
-    int gap = game->size == 3 ? 10 : (game->size == 5 ? 7 : 6);
-    int span = game->size * size + (game->size - 1) * gap;
-    int left = 240 - span / 2;
-    int top = 212 - span / 2;
-    int row = cell / game->size;
-    int col = cell % game->size;
-    GameRect rect = {left + col * (size + gap),
-                     top + row * (size + gap), size, size};
+    int cols = rules->w;
+    int rows = rules->h;
+    int size = 68;
+    int gap;
+    int span_w;
+    int span_h;
+    GameRect rect = {0, 0, 0, 0};
+    /* Largest cell (<= 68) whose grid with a proportional gap fits. */
+    for (; size > 6; size--) {
+        gap = imaxi(3, size / 7);
+        if (cols * size + (cols - 1) * gap <= area.w &&
+            rows * size + (rows - 1) * gap <= area.h)
+            break;
+    }
+    gap = imaxi(3, size / 7);
+    span_w = cols * size + (cols - 1) * gap;
+    span_h = rows * size + (rows - 1) * gap;
+    if (cell < 0 || cell >= cols * rows) return rect;
+    rect.x = area.x + (area.w - span_w) / 2 + (cell % cols) * (size + gap);
+    rect.y = area.y + (area.h - span_h) / 2 + (cell / cols) * (size + gap);
+    rect.w = size;
+    rect.h = size;
     return rect;
 }
 
-int game_cell_from_rect(const Game *game, int x, int y)
+int board_cell_at(const PuzzleRules *rules, GameRect area, int x, int y)
 {
-    for (int cell = 0; cell < game->size * game->size; cell++) {
-        GameRect r = game_cell_rect(game, cell);
+    for (int cell = 0; cell < rules->w * rules->h; cell++) {
+        GameRect r;
+        if (!rules_has_cell(rules, cell)) continue;
+        r = board_cell_rect(rules, area, cell);
         if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)
             return cell;
     }
     return -1;
 }
 
-void game_update(Game *game, double dt)
+bool game_selftest(void)
 {
-    game->pulse += dt;
-    if (game->pulse > 1000.0) game->pulse -= 1000.0;
-    if (game->won) game->win_time += dt;
-    for (int i = 0; i < MAX_CELLS; i++) {
-        game->cell_anim[i] -= dt * 7.0;
-        if (game->cell_anim[i] < 0.0) game->cell_anim[i] = 0.0;
-    }
-}
-
-bool game_rules_selftest(void)
-{
-    Game a;
-    Game b;
-    uint64_t original;
-    uint64_t replay;
+    Game game;
+    Puzzle puzzle;
     bool ended_on = false;
+    int hint;
+    int guard = 0;
+    uint64_t dark = 0u;
+    GameRect area = {0, 0, 300, 300};
 
-    if (popcount64(game_toggle_mask(5, 0)) != 3 ||
-        popcount64(game_toggle_mask(5, 2)) != 4 ||
-        popcount64(game_toggle_mask(5, 12)) != 5)
+    if (!levels_campaign(5, &puzzle)) return false;   /* 5x5 classic */
+    memset(&game, 0, sizeof game);
+    game_start(&game, MODE_CAMPAIGN, 5, &puzzle);
+    if (game.focus_cell != 12 || game.moves != 0 || game.won) return false;
+
+    /* Press twice is identity; undo restores, moves count back. */
+    if (!game_press(&game, 12, &ended_on) || !game_press(&game, 12, &ended_on) ||
+        !rules_board_equal(&puzzle.rules, &game.board, &puzzle.start) ||
+        game.moves != 2)
         return false;
-    if ((game_toggle_mask(5, 4) & (UINT64_C(1) << 5)) != 0u)
+    if (!game_undo(&game) || game.moves != 1 || !game_undo(&game) ||
+        game.moves != 0 || game_undo(&game))
         return false;
 
-    game_init(&a);
-    b = a;
-    if (a.board == 0u || a.board != b.board ||
-        a.generation_mask != b.generation_mask)
+    /* The ripple shows neighbours after the pressed cell. */
+    game_press(&game, 12, &ended_on);
+    (void)game_update(&game, 0.001, false, &dark);
+    if (game.visual[12] != game.board.v[12] ||
+        game.visual[13] == game.board.v[13])
         return false;
-    replay = a.board;
-    for (int i = 0; i < a.size * a.size; i++)
-        if ((a.generation_mask & (UINT64_C(1) << i)) != 0u)
-            replay ^= game_toggle_mask(a.size, i);
-    if (replay != 0u) return false;
+    (void)game_update(&game, 0.1, false, &dark);
+    if (game.visual[13] != game.board.v[13]) return false;
+    game_restart(&game);
 
-    original = a.board;
-    if (!game_activate(&a, 12, &ended_on) ||
-        !game_activate(&a, 12, &ended_on) || a.board != original)
+    /* Following hints solves the puzzle in exactly par presses. */
+    while (!game.won && guard++ < 64) {
+        hint = game_hint(&game);
+        if (hint < 0 || !game_press(&game, hint, NULL)) return false;
+    }
+    if (!game.won || game.moves != puzzle.par || game.hints != puzzle.par)
         return false;
-    if (!game_undo(&a) || a.board == original || !game_undo(&a) ||
-        a.board != original || a.moves != 0)
-        return false;
-    game_activate(&a, 0, &ended_on);
-    game_reset(&a);
-    if (a.board != a.initial || a.moves != 0 || a.history_len != 0)
-        return false;
+    if (game_press(&game, 0, NULL) || game_hint(&game) != -1) return false;
+
+    /* Shaped boards: focus skips holes, holes are not hit. */
+    if (!levels_campaign(15, &puzzle)) return false;   /* hedge maze */
+    game_start(&game, MODE_CAMPAIGN, 15, &puzzle);
+    if (!game_cell_present(&game, game.focus_cell)) return false;
+    game.focus_cell = 5;   /* left column, row 1 */
+    game_move_focus(&game, 1, 0);
+    if (game.focus_cell != 9) return false;  /* skips three holes */
+    if (board_cell_at(&puzzle.rules, area, 150, 150) != 12) return false;
+    {
+        GameRect hole = board_cell_rect(&puzzle.rules, area, 6);
+        if (board_cell_at(&puzzle.rules, area, hole.x + 2, hole.y + 2) != -1)
+            return false;
+    }
     return true;
 }
