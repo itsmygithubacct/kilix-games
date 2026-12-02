@@ -208,6 +208,7 @@ static const int test_sizes[][2] = {
 static bool fly_level(int pilot, unsigned seed, int k)
 {
     game_init(test_sizes[k % 10][0], test_sizes[k % 10][1], seed);
+    G.expedition = false;
     G.difficulty = k % DIFF_COUNT;
     G.pilot = pilot;
     game_start_run();
@@ -521,7 +522,7 @@ int main(int argc, char **argv)
         return sound_test();
     }
     if (argc == 2 && !strcmp(argv[1], "--version")) {
-        printf("terminal-lander 0.2.0\n");
+        printf("terminal-lander 0.3.0\n");
         return 0;
     }
     if (argc > 1) {

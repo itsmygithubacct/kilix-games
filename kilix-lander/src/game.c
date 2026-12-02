@@ -9,6 +9,21 @@
 #endif
 
 GameState G;
+const Site sites[SITE_COUNT] = {
+    {"Ochre Reach", "Survey the salt shelf", SURVEY, 80, .78f, .37f, .66f, 0xa66c49, {73,68,74,82,79,84,82,81,74,63,67}},
+    {"Rill Basin", "Deliver the core drill", FREIGHT, 73, .92f, .63f, .34f, 0x397775, {61,66,79,85,84,76,74,65,58,68,74}},
+    {"Veil Sound", "Lift the survey crew", RESCUE, 65, .70f, .28f, .59f, 0x686789, {79,72,65,72,81,87,86,78,68,64,74}},
+    {"Flint Steps", "Map the high terrace", SURVEY, 78, 1.12f, .68f, .31f, 0x94624f, {81,74,60,62,65,78,82,77,67,79,88}},
+    {"Glass Fold", "Set down the ice lens", FREIGHT, 74, 1.04f, .26f, .71f, 0x477d96, {62,72,81,87,78,64,70,84,86,75,61}},
+    {"Last Lantern", "Recover the night watch", RESCUE, 60, 1.15f, .73f, .36f, 0x8c667d, {72,60,73,83,84,74,66,73,81,70,57}}
+};
+
+const Site *current_site(void)
+{
+    int i = G.level - 1;
+    return &sites[i >= 0 && i < SITE_COUNT ? i : 0];
+}
+
 static float lowFuelCooldown = 0;
 static float altitudeCooldown = 0;
 
@@ -150,6 +165,9 @@ void game_init(int w, int h, uint32_t seed)
     G.W = w;
     G.H = h;
     G.difficulty = DIFF_MEDIUM;
+    G.expedition = true;
+    G.volume = 4;
+    G.departure = G.unlocked = 1;
     frand_seed(seed);
     configure_physics();
     G.terrain = malloc((size_t)w * sizeof *G.terrain);
@@ -172,6 +190,7 @@ void game_shutdown(void)
 
 void game_reset_to_title(void)
 {
+    G.demo = false;
     G.state = GS_TITLE;
     G.menuRow = MENU_START;
     G.holdUp = G.holdLeft = G.holdRight = 0;
@@ -244,6 +263,19 @@ static void generate_terrain(void)
                      G.H * 0.48f, G.H - 34.0f * G.scale);
     G.pad.points = G.pad.width <= (int)(G.lander.w + 18 * G.scale) ? 100 : 50;
 
+    if (G.expedition) {
+        const Site *site = current_site();
+        for (int x = 0; x < G.W; x++) {
+            float t = 10.0f * x / G.W;
+            int i = (int)t;
+            float reef = sinf(t * 17) + .5f * sinf(t * 39);
+            G.terrain[x] = G.H * .01f * (lerpf(site->relief[i], site->relief[i+1],
+                                             smoothstep(t-i)) + reef);
+        }
+        G.pad.x = (int)(G.W * site->target) - G.pad.width / 2;
+        G.pad.y = G.terrain[G.pad.x + G.pad.width / 2];
+    }
+
     int approach = (int)(44 * G.scale);
     if (approach < 18) approach = 18;
     int left = G.pad.x;
@@ -263,6 +295,8 @@ static void generate_terrain(void)
 void game_create_level(void)
 {
     G.levelRng = G.rng;
+    G.extracting = G.aboard = false;
+    G.touchBonus = G.reserveBonus = 0;
     configure_physics();
     G.lander.w = clampf(20.0f * G.scale, 14.0f, 34.0f);
     G.lander.h = G.lander.w * 1.06f;
@@ -272,6 +306,15 @@ void game_create_level(void)
     if (startX > G.pad.x - G.lander.w && startX < G.pad.x + G.pad.width + G.lander.w)
         startX = G.pad.x > G.W / 2 ? G.W * 0.20f : G.W * 0.74f;
 
+    if (G.expedition) {
+        const Site *site = current_site();
+        G.gravity *= site->gravity;
+        startX = G.W * site->start;
+        if (site->type == FREIGHT) {
+            G.thrustPower *= .88f;
+            G.maxSafeSpeed *= .70f;
+        }
+    }
     Lander *l = &G.lander;
     memset(l, 0, sizeof *l);
     l->w = clampf(20.0f * G.scale, 14.0f, 34.0f);
@@ -292,7 +335,8 @@ void game_create_level(void)
 void game_start_run(void)
 {
     G.score = 0;
-    G.level = 1;
+    G.finished = false;
+    G.level = G.expedition ? G.departure : 1;
     G.lives = difficulty()->lives;
     G.frameCount = 0;
     G.screenFlash = G.cameraShake = 0;
@@ -373,15 +417,30 @@ static void trigger_crash(void)
     }
 }
 
+static void complete_contract(void)
+{
+    if (G.expedition && G.lander.fuel * 100 >= current_site()->reserve * G.lander.maxFuel)
+        G.reserveBonus = 100;
+    G.score += G.pad.points + G.touchBonus + G.reserveBonus;
+    if (!G.demo) {
+        if (G.score > G.best) G.best = G.score;
+        if (G.expedition && G.level < SITE_COUNT && G.unlocked <= G.level)
+            G.unlocked = G.level + 1;
+    }
+    G.state = GS_LEVEL_COMPLETE;
+}
+
 static void land_successfully(void)
 {
     Lander *l = &G.lander;
+    G.touchBonus = game_landing_bonus();
     l->landed = true;
     l->vx = l->vy = l->angularVelocity = 0;
     l->y = G.pad.y - l->h;
-    int bonus = game_landing_bonus();
-    G.score += G.pad.points + bonus;
-    G.state = GS_LEVEL_COMPLETE;
+    if (G.expedition && current_site()->type == RESCUE) {
+        G.aboard = true;
+        G.state = GS_LEVEL_COMPLETE;
+    } else complete_contract();
     G.levelTimer = 0;
     G.screenFlash = 0.35f;
     sound_loop(SND_THRUST_MAIN, false, 0, 1);
@@ -533,6 +592,12 @@ static void update_playing(void)
     l->vx *= G.dragCoefficient;
     l->vy *= G.dragCoefficient;
 
+    if (G.extracting && l->y + l->h < 0 && l->x >= 0 && l->x + l->w <= G.W) {
+        G.extracting = G.aboard = false;
+        complete_contract();
+        sound_play(SND_LANDING, .8f, 1.2f);
+        return;
+    }
     if (l->x < -l->w || l->x > G.W || l->y > G.H + l->h) {
         trigger_crash();
         return;
@@ -548,7 +613,7 @@ static void update_playing(void)
     float ground = fminf(groundC, fminf(groundL, groundR));
     float padWindow = fmaxf(5.0f * G.scale, fabsf(l->vy) * TICK_DT + 3.0f * G.scale);
     if (bottom >= ground || (is_over_pad() && bottom >= G.pad.y - padWindow)) {
-        if (is_over_pad() && fabsf(bottom - G.pad.y) <= padWindow + 3 * G.scale &&
+        if (!G.extracting && is_over_pad() && fabsf(bottom - G.pad.y) <= padWindow + 3 * G.scale &&
             game_lander_can_land()) {
             land_successfully();
         } else {
@@ -569,6 +634,26 @@ static void update_playing(void)
             altitudeCooldown = interval;
         }
     }
+}
+
+static void advance(void)
+{
+    if (G.aboard) {
+        G.extracting = true;
+        G.lander.landed = false;
+        G.lander.y -= 10 * G.scale;
+        G.lander.vy = -100 * G.scale;
+        G.lander.angle = 0;
+    } else if (G.expedition && G.level == SITE_COUNT) {
+        G.finished = true;
+        G.state = GS_GAMEOVER;
+        G.overRow = OVER_MENU;
+        return;
+    } else {
+        G.level++;
+        game_create_level();
+    }
+    G.state = GS_PLAYING;
 }
 
 void game_tick(void)
@@ -594,11 +679,7 @@ void game_tick(void)
         break;
     case GS_LEVEL_COMPLETE:
         G.levelTimer += TICK_DT;
-        if (G.levelTimer > 2.0f) {
-            G.level++;
-            game_create_level();
-            G.state = GS_PLAYING;
-        }
+        if ((!G.expedition || G.demo) && G.levelTimer > 2.0f) advance();
         break;
     default:
         sound_loop(SND_THRUST_MAIN, false, 0, 1);
@@ -645,9 +726,15 @@ static void change_menu_row(int step)
         set_difficulty(G.difficulty + step);
     } else if (G.menuRow == MENU_PILOT) {
         G.pilot = (G.pilot + PILOT_COUNT + step) % PILOT_COUNT;
-    } else {
-        return;
-    }
+    } else if (G.menuRow == MENU_ROUTE) {
+        int next = ((G.expedition ? G.departure : 0) + step + G.unlocked + 1) % (G.unlocked + 1);
+        G.expedition = next != 0;
+        G.departure = next ? next : 1;
+    } else if (G.menuRow == MENU_VOLUME) {
+        G.volume = (G.volume + step + 5) % 5;
+    } else if (G.menuRow == MENU_DETAIL) {
+        G.simple = !G.simple;
+    } else return;
     sound_play(SND_MENU, 0.4f, step > 0 ? 1.15f : 0.85f);
 }
 
@@ -676,6 +763,11 @@ static void title_key(int key)
     } else if (menu_ok(key)) {
         switch (G.menuRow) {
         case MENU_START: game_start_run(); break;
+        case MENU_DEMO:
+            game_start_run();
+            G.demo = true;
+            G.flying = PILOT_NEURAL;
+            break;
         case MENU_CONTROLS: G.state = GS_CONTROLS; sound_play(SND_MENU, 0.4f, 1.25f); break;
         case MENU_QUIT: G.quit = true; break;
         default: change_menu_row(1); break;
@@ -747,6 +839,7 @@ void game_menu_key(int key)
 
 void game_handle_key(int key)
 {
+    if (G.demo) { game_reset_to_title(); return; }
     switch (G.state) {
     case GS_TITLE:
     case GS_PAUSED:
@@ -782,9 +875,7 @@ void game_handle_key(int key)
         break;
     case GS_LEVEL_COMPLETE:
         if (key == KEY_ENTER || key == ' ') {
-            G.level++;
-            game_create_level();
-            G.state = GS_PLAYING;
+            advance();
             sound_play(SND_MENU, 0.4f, 1.15f);
         }
         break;
@@ -849,9 +940,7 @@ void game_autopilot_tick(void)
         return;
     }
     if (G.state == GS_LEVEL_COMPLETE) {
-        G.level++;
-        game_create_level();
-        G.state = GS_PLAYING;
+        advance();
         return;
     }
     if (G.state == GS_GAMEOVER) return;

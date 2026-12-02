@@ -41,7 +41,7 @@ enum { PILOT_YOU, PILOT_NEURAL, PILOT_AUTOPILOT, PILOT_COUNT };
 
 /* Menus: the title is a main menu; Esc in flight pauses; game over offers
    the same way out. The game is left through QUIT, not a key. */
-enum { MENU_START, MENU_DIFFICULTY, MENU_PILOT, MENU_CONTROLS, MENU_QUIT, MENU_ROWS };
+enum { MENU_START, MENU_DIFFICULTY, MENU_PILOT, MENU_ROUTE, MENU_VOLUME, MENU_DETAIL, MENU_DEMO, MENU_CONTROLS, MENU_QUIT, MENU_ROWS };
 enum { PAUSE_RESUME, PAUSE_RESTART, PAUSE_MENU, PAUSE_QUIT, PAUSE_ROWS };
 enum { OVER_AGAIN, OVER_MENU, OVER_QUIT, OVER_ROWS };
 
@@ -101,8 +101,21 @@ typedef struct {
     float y;
 } LandingPad;
 
+enum { SURVEY, FREIGHT, RESCUE, SITE_COUNT = 6 };
+typedef struct {
+    const char *name, *order;
+    int type, reserve;
+    float gravity, start, target;
+    uint32_t rock;
+    int relief[11];
+} Site;
+extern const Site sites[SITE_COUNT];
+const Site *current_site(void);
 typedef struct {
     int state;
+    bool expedition, extracting, aboard, demo, simple, finished;
+    int volume, unlocked, departure, best, touchBonus, reserveBonus;
+
     int W, H;
     bool quit, headless;
 
