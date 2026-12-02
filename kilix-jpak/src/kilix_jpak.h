@@ -457,7 +457,7 @@ bool boss_is_dying(void);
 
 /* bot.c */
 void bot_reset(void);
-void bot_prepare(int level_index, int budget);
+void bot_prepare(int level_index, double budget_ms);
 void bot_shutdown(void);
 void bot_think(Input *in);
 typedef struct {
@@ -466,6 +466,8 @@ typedef struct {
     int bolts_reachable, bolts_total;
     int checkpoints_reachable, checkpoints_total;
     int states;
+    int missing_count;               /* unreachable pickups, for level authors */
+    int16_t missing_x[16], missing_y[16];
 } Reach;
 void validate_reach(const Level *L, Reach *out);
 

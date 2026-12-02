@@ -521,6 +521,15 @@ static void camera_step(float dt)
     c->look += (look_target - c->look) * clampf(dt * 2.2f, 0, 1);
     float tx = p->x + PW * .5f - G.view_w * .5f + c->look;
     float ty = p->y + PH * .5f - G.view_h * .55f;
+    const Boss *b = &G.boss;
+    if (G.level.kind == LK_BOSS && b->active && !b->defeated) {
+        /* frame Kilix and the guardian together, Kilix kept well inside */
+        float pcx = p->x + PW * .5f, pcy = p->y + PH * .5f;
+        float fx = pcx + (b->x + b->w * .5f - pcx) * .4f;
+        float fy = pcy + (b->y + b->h * .5f - pcy) * .5f;
+        tx = clampf(fx - G.view_w * .5f, pcx - G.view_w * .8f, pcx - G.view_w * .2f);
+        ty = clampf(fy - G.view_h * .5f, pcy - G.view_h * .8f, pcy - G.view_h * .25f);
+    }
     c->x += (tx - c->x) * clampf(dt * 7.0f, 0, 1);
     float dz = G.view_h * .16f;
     float off = ty - c->y;
@@ -734,7 +743,7 @@ void game_tick(void)
     case GS_TITLE:
         G.idle_timer += dt;
         /* plan the next demo stage while the title waits */
-        if (!G.headless && G.idle_timer > 2.0f) bot_prepare(demo_level(), 60);
+        if (!G.headless && G.idle_timer > 1.0f) bot_prepare(demo_level(), 3.0);
         if (G.idle_timer > IDLE_TO_DEMO && !G.headless) game_start_demo();
         break;
     case GS_INTRO:
@@ -744,7 +753,7 @@ void game_tick(void)
         break;
     case GS_PLAY:
         play_step(dt);
-        if (G.demo && (G.state_timer > DEMO_SECONDS || G.state == GS_GAMEOVER))
+        if (G.demo && !G.headless && (G.state_timer > DEMO_SECONDS || G.state == GS_GAMEOVER))
             game_goto(GS_TITLE);
         break;
     case GS_RESULTS:

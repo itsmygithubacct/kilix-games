@@ -16,6 +16,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define QX 8                         /* state x quantum, pixels */
 #define MAX_STATES 6000
@@ -249,15 +250,27 @@ static void plan_finish(Plan *p)
     p->built = true;
 }
 
-/* Runs up to `budget` macro simulations (budget <= 0: to the end).
+static double now_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000.0 + t.tv_nsec / 1e6;
+}
+
+/* Simulates macros for up to `budget_ms` of wall time (<= 0: to the end).
  * Returns true once the plan is complete. */
-static bool plan_step(Plan *p, int budget)
+static bool plan_step(Plan *p, double budget_ms)
 {
     if (p->built) return true;
+    double deadline = budget_ms > 0 ? now_ms() + budget_ms : 0;
+    int since_check = 0;
     while (p->head < p->state_count) {
         State s = p->states[p->head];
         while (p->next_macro < macro_count) {
-            if (budget > 0 && budget-- == 0) return false;
+            if (deadline > 0 && ++since_check >= 4) {
+                since_check = 0;
+                if (now_ms() > deadline) return false;
+            }
             int m = p->next_macro++;
             State out;
             if (!simulate(p, &s, &MACROS[m], &out)) continue;
@@ -295,10 +308,10 @@ static Plan *plan_for(int index, const Level *level)
     return p;
 }
 
-void bot_prepare(int level_index, int budget)
+void bot_prepare(int level_index, double budget_ms)
 {
     Plan *p = plan_for(level_index, NULL);
-    if (p) plan_step(p, budget);
+    if (p) plan_step(p, budget_ms);
 }
 
 static bool touched_any(const Plan *p, int x, int y, int w, int h)
@@ -321,6 +334,10 @@ void validate_reach(const Level *L, Reach *out)
     for (int i = 0; i < L->ent_count; i++) {
         const EntSpawn *s = &L->ents[i];
         bool hit = touched_any(p, s->x, s->y, 1, 1);
+        if ((s->kind == E_RELIC || s->kind == E_BOLT) && !hit && out->missing_count < 16) {
+            out->missing_x[out->missing_count] = s->x;
+            out->missing_y[out->missing_count++] = s->y;
+        }
         if (s->kind == E_RELIC) { out->relics_total++; if (hit) out->relics_reachable++; }
         else if (s->kind == E_BOLT) { out->bolts_total++; if (hit) out->bolts_reachable++; }
         else if (s->kind == E_CHECKPOINT) {
@@ -342,12 +359,15 @@ static struct {
     bool prev_jump;
     float stuck_timer, last_x;
     int fallback_dir;
+    int last_state, repeats;
+    int settle;                      /* ticks spent settling on the ground */
 } bot;
 
 void bot_reset(void)
 {
     memset(&bot, 0, sizeof bot);
     bot.fallback_dir = 1;
+    bot.last_state = -1;
     plan = NULL;
 }
 
@@ -377,9 +397,22 @@ static int nearest_state(float x, float y, bool water)
     return bd < 24 * 24 ? best : -1;
 }
 
-static int choose_macro(int state)
+/* The best macro from a state; `skip` > 0 passes over that many of the
+ * best choices, so a bot that keeps landing in one place tries another. */
+static int choose_macro(int state, int skip)
 {
     int best = -1, best_dist = 1 << 28;
+    if (skip > 0) {
+        int seen = 0, fallback = -1;
+        for (int round = 0; round < 2 && best < 0; round++)
+            for (int e = 0; e < plan->edge_count; e++) {
+                const Edge *ed = &plan->edges[e];
+                if (ed->from != state || plan->dist[ed->to] >= plan->dist[state] + 1) continue;
+                if (fallback < 0) fallback = ed->macro;
+                if (seen++ == skip) { best = ed->macro; break; }
+            }
+        return best >= 0 ? best : fallback;
+    }
     for (int e = 0; e < plan->edge_count; e++) {
         const Edge *ed = &plan->edges[e];
         if (ed->from != state) continue;
@@ -414,6 +447,48 @@ static void aim_shots(Input *in)
     }
 }
 
+/* Guardian fights: keep a working distance, aim every bolt at the
+ * guardian, and hop over anything that comes close. */
+static void boss_fight(Input *in, bool shoot_prev)
+{
+    const Player *p = &G.player;
+    const Boss *b = &G.boss;
+    float px = p->x + PW / 2, py = p->y + PH / 2;
+    float bx = b->x + b->w / 2, by = b->y + b->h / 2;
+    float left = 3.0f * TILE, right = (float)(G.level.w - 3) * TILE;
+    float want = bx + (px < bx ? -110.0f : 110.0f);
+    if (want < left || want > right) want = bx + (px < bx ? 110.0f : -110.0f);
+    want = want < left ? left : want > right ? right : want;
+    if (want > px + 8) in->right = true;
+    else if (want < px - 8) in->left = true;
+    bool danger = fabsf(bx - px) < b->w * .5f + 40 && fabsf(by - py) < b->h * .5f + 40;
+    for (int i = 0; i < MAX_SHOTS && !danger; i++) {
+        const Shot *s = &G.shots[i];
+        if (!s->active || !s->hostile) continue;
+        float dx = s->x - px, dy = s->y - py;
+        if (dx * dx + dy * dy < 48 * 48 && dx * s->vx < 0) danger = true;
+    }
+    for (int i = 0; i < G.ent_count && !danger; i++) {
+        const Entity *e = &G.ents[i];
+        if (!e->active || e->kind < E_DEBRIS) continue;
+        float dx = e->x + e->w / 2 - px, dy = e->y + e->h / 2 - py;
+        if (dx * dx + dy * dy < 44 * 44) danger = true;
+    }
+    if (danger) {
+        bot.frame++;
+        in->jump = bot.frame % 40 < 22;
+    } else {
+        bot.frame = 0;
+    }
+    in->jump_pressed = in->jump && !bot.prev_jump;
+    bot.prev_jump = in->jump;
+    in->aim_valid = true;
+    in->aim_x = bx;
+    in->aim_y = by;
+    in->shoot = !boss_is_intro() && !boss_is_faded();
+    in->shoot_pressed = in->shoot && !shoot_prev;
+}
+
 void bot_think(Input *in)
 {
     const Player *p = &G.player;
@@ -422,11 +497,35 @@ void bot_think(Input *in)
     if (!plan || plan->level_index != G.level.index) plan = plan_for(G.level.index, &G.level);
     /* headless runs plan in one go so they stay deterministic; the live
      * demo spreads the work over frames and walks on instinct meanwhile */
-    if (plan && !plan->built) plan_step(plan, G.headless ? 0 : 90);
-    if (!plan || G.dead) return;
+    if (plan && !plan->built) plan_step(plan, G.headless ? 0 : 4.0);
+    if (G.dead) return;
+    if (G.level.kind == LK_BOSS && G.boss.active && !G.boss.defeated) {
+        bot.active_macro = false;
+        boss_fight(in, shoot_prev);
+        return;
+    }
+    if (!plan) return;
+    if (!bot.active_macro && p->grounded && !p->in_water) {
+        /* the plan assumes a still start and a full tank: settle first,
+         * unless the floor is giving way */
+        int under = phys_tile(&G.level, (int)floorf((p->x + PW / 2) / TILE),
+                              (int)floorf((p->y + PH + 1) / TILE));
+        bool hurry = under == T_CRUMBLE || under == T_CONV_L || under == T_CONV_R;
+        if (!hurry && bot.settle < 30 &&
+            (p->fuel < p->max_fuel - .02f || fabsf(p->vx) > 4)) {
+            bot.settle++;
+            aim_shots(in);
+            in->shoot_pressed = in->shoot && !shoot_prev;
+            return;
+        }
+    }
     if (!bot.active_macro && (p->grounded || p->in_water)) {
+        bot.settle = 0;
         int s = plan->built ? nearest_state(p->x, p->y, p->in_water && !p->grounded) : -1;
-        int m = s >= 0 ? choose_macro(s) : -1;
+        if (s >= 0 && s == bot.last_state) bot.repeats++;
+        else bot.repeats = 0;
+        bot.last_state = s;
+        int m = s >= 0 ? choose_macro(s, bot.repeats >= 2 ? bot.repeats - 1 : 0) : -1;
         if (m >= 0 && plan->dist[s] < (1 << 28)) {
             bot.m = MACROS[m];
             bot.frame = 0;

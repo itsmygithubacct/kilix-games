@@ -21,7 +21,7 @@ LIBS     = $(KILIX_ASSETS_LIB) $(KILIX_GAME_KIT_LIB)
 PYTHON  ?= python3
 PREFIX  ?= /usr/local
 DESTDIR ?=
-RENDER_FIXTURES = 34
+RENDER_FIXTURES = 32
 
 SRC = src/main.c src/game.c src/levels.c src/physics.c src/entities.c src/boss.c \
 	src/bot.c src/profile.c src/art.c src/render.c src/ui.c src/term.c src/sound.c \
@@ -102,8 +102,8 @@ originality-check:
 		-type f \( -iname '*.dat' -o -iname '*.exe' -o -iname '*.jet' \) -print); \
 	[ -z "$$bad" ] || { echo "foreign data files found:" >&2; echo "$$bad" >&2; exit 1; }
 	@for f in assets/art/*.png; do \
-		grep -q "$$(basename "$$f")" assets/PROVENANCE.md || \
-			{ echo "$$f is missing from assets/PROVENANCE.md" >&2; exit 1; }; \
+		grep -q "$$(basename "$$f")" assets/art/PROVENANCE.md || \
+			{ echo "$$f is missing from assets/art/PROVENANCE.md" >&2; exit 1; }; \
 	done
 
 # The instrumented build uses its own SDK build directory, so the normal

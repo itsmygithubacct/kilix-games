@@ -161,9 +161,10 @@ void ui_draw_title(void)
     }
     char best[48];
     snprintf(best, sizeof best, "BEST %07d", G.profile.high_score);
-    text_small(W - text_width(best) - 6, H - 14, best, GOLD, .9f);
-    text_small(6, H - 14, "ARROWS + ENTER    MOUSE OK", MUTED, .8f);
-    text_small(6, 4, "V" KJ_VERSION, DIMTXT, .7f);
+    rect(0, H - 18, W, 18, 0x05060c, .65f);
+    text_small(W - text_width(best) - 6, H - 16, best, GOLD, 1);
+    text_small(6, H - 16, "ARROWS + ENTER  /  MOUSE", INK, .9f);
+    text_small(W - text_width("V" KJ_VERSION) - 6, H - 32, "V" KJ_VERSION, MUTED, .8f);
 }
 
 /* ------------------------------------------------------------ map */
@@ -180,8 +181,8 @@ void ui_draw_map(void)
     text_big(W / 2, 4, "WORLD MAP", 0xffffff, 1);
     float top = 26, rowh = (H - top - 74) / WORLD_COUNT;
     if (rowh > 34) rowh = 34;
-    float left = 92, right = W - 22;
-    if (W < 380) left = 76;
+    float left = 44, right = W - 22;
+    if (W >= 420) left = 150;
     for (int w = 0; w < WORLD_COUNT; w++) {
         float cy = top + w * rowh + rowh / 2;
         const Palette *pal = palette_for(w);
@@ -190,8 +191,8 @@ void ui_draw_map(void)
         if (current) rframe(6, cy - rowh / 2 + 2, W - 12, rowh - 4, 4, 1, pal->accent, .7f);
         char label[24];
         snprintf(label, sizeof label, "%d", w + 1);
-        text_shadow(12, cy - 8, label, pal->accent);
-        text_small(24, cy - 6, world_name(w), current ? 0xffffff : MUTED, 1);
+        text_shadow(14, cy - 8, label, pal->accent);
+        if (W >= 420) text_small(28, cy - 6, world_name(w), current ? 0xffffff : MUTED, 1);
         float gap = (right - left) / (LEVELS_PER_WORLD - 1);
         for (int k = 0; k < LEVELS_PER_WORLD - 1; k++) {
             float x0 = left + k * gap, x1 = left + (k + 1) * gap;
@@ -241,6 +242,8 @@ void ui_draw_map(void)
     bool unlocked = game_level_unlocked(sel);
     snprintf(line_buf, sizeof line_buf, "%s  %s", code, d ? d->name : "?");
     text_shadow(14, py + 5, line_buf, unlocked ? 0xffffff : MUTED);
+    text_small(W - 14 - text_width(world_name(G.map_world)), py + 6,
+               world_name(G.map_world), palette_for(G.map_world)->accent, 1);
     if (!unlocked) {
         text_small(14, py + 23, level_is_secret(sel) ? "FIND ALL 9 RELICS IN THIS WORLD TO OPEN"
                                                      : "CLEAR THE STAGE BEFORE IT TO OPEN", 0xfca5a5, 1);
@@ -257,11 +260,11 @@ void ui_draw_map(void)
             for (int b = 0; b < 8; b++) if (r->secrets & (1u << b)) sf++;
             snprintf(line_buf, sizeof line_buf, "BEST %s  SECRETS %d/%d", tbuf, sf, st);
             for (int b = 0; b < RELICS_PER_LEVEL; b++)
-                draw_relic_icon(W - 54 + b * 14, py + 12, 5.5f, (r->relics >> b) & 1);
+                draw_relic_icon(W - 52 + b * 14, py + 47, 5.5f, (r->relics >> b) & 1);
         }
         text_small(14, py + 40, line_buf, INK, 1);
     }
-    text_small(W - 154, py + 46, "ENTER PLAY  ESC BACK", MUTED, .8f);
+    if (W >= 420) text_small(W - 8 - text_width("ENTER PLAY  ESC BACK"), 6, "ENTER PLAY  ESC BACK", MUTED, .85f);
     hotspot(0, 0, 60, 22, 99);
 }
 
@@ -315,7 +318,7 @@ void ui_draw_settings(void)
     case SET_PARTICLES: tip = "LOW TRIMS EFFECTS ON SLOW TERMINALS"; break;
     default: tip = "LEFT / RIGHT CHANGES, ESC RETURNS"; break;
     }
-    text_small(W / 2 - text_width(tip) / 2.0f, H - 16, tip, MUTED, 1);
+    text_small(W / 2 - text_width(tip) / 2.0f, H - 19, tip, MUTED, 1);
 }
 
 /* ------------------------------------------------------------ help */
@@ -569,17 +572,21 @@ void ui_draw_victory(void)
         "AND EVERY STAR CAME HOME.",
         "",
         "KILIX JPAK: DEEP SALVAGE",
-        "A KILIX GAMES PRODUCTION",
-        "",
-        "CODE, LEVELS, SOUND:",
+        "CODE, LEVELS AND SOUND BY",
         "THE KILIX GAMES TEAM",
         "",
         "THANK YOU FOR PLAYING!",
     };
     int n = (int)(sizeof LINES / sizeof LINES[0]);
-    for (int i = 0; i < n; i++) {
-        float y = 58 + i * 13;
+    float step = H >= 280 ? 16 : 13;
+    float y0 = 54;
+    /* short views keep the story and the thanks, and drop the credits */
+    bool compact = y0 + n * step > H - 40;
+    for (int i = 0, row = 0; i < n; i++) {
+        if (compact && i >= 2 && i <= 6) continue;
+        float y = y0 + row * step;
         if (t > .4f + i * .25f) text_small(cx - text_width(LINES[i]) / 2.0f, y, LINES[i], INK, 1);
+        row++;
     }
     char buf[48];
     snprintf(buf, sizeof buf, "FINAL SCORE %07d", G.score);

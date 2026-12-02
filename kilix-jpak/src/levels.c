@@ -267,6 +267,21 @@ bool level_parse(int index, Level *L, char *error, size_t error_len)
         }
     }
     L->hint_count = hint;
+    /* cells holding a pickup or a creature inside an interior keep its back
+     * wall: fill empty cells that sit between back-wall cells */
+    for (int pass = 0; pass < 3; pass++)
+        for (int y = 0; y < h; y++) {
+            int len = (int)strlen(d->rows[y]);
+            for (int x = 0; x < w && x < len; x++) {
+                if (L->t[y][x] != T_EMPTY || d->rows[y][x] == '.') continue;
+                int n = 0;
+                if (x > 0 && L->t[y][x - 1] == T_BACK) n++;
+                if (x + 1 < w && L->t[y][x + 1] == T_BACK) n++;
+                if (y > 0 && L->t[y - 1][x] == T_BACK) n++;
+                if (y + 1 < h && L->t[y + 1][x] == T_BACK) n++;
+                if (n >= 2) L->t[y][x] = T_BACK;
+            }
+        }
     /* hint texts are listed left to right */
     for (int i = 0; i < L->ent_count; i++) {
         if (L->ents[i].kind != E_HINT) continue;

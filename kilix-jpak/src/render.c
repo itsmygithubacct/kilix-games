@@ -30,7 +30,8 @@ static sr_canvas enemy_frames[8][2];
 static bool enemies_ready;
 static sr_canvas item_frames[8];
 static bool items_ready;
-static sr_canvas tile_tex[WORLD_COUNT][4];
+static sr_canvas tile_tex[WORLD_COUNT][4];   /* plank uses [2] */
+static sr_canvas tile_quad[WORLD_COUNT][4][4]; /* fill, top, -, back: 2x2 per cell */
 static bool tiles_ready[WORLD_COUNT];
 static sr_canvas boss_cache[BOSS_COUNT][2];
 static int boss_cache_h[BOSS_COUNT];
@@ -198,9 +199,24 @@ static void build_sprite_caches(void)
         if (tiles_ready[world]) continue;
         if (!(px = art_pixels(ART_TILES1 + world, &w, &h)) || w < 4 * 16) continue;
         int cell = w / 4;
-        for (int t = 0; t < 4; t++)
-            scale_cell(px, w, h, t * cell, 0, cell, h, &tile_tex[world][t], 16, 16, false,
-                       t == 2, t == 2);
+        /* each texture cell spans 2x2 tiles, so its pixel clusters survive */
+        for (int t = 0; t < 4; t++) {
+            if (t == 2) {
+                scale_cell(px, w, h, t * cell, 0, cell, h, &tile_tex[world][t], 16, 16, false, true, true);
+                continue;
+            }
+            sr_canvas big = {0};
+            if (!scale_cell(px, w, h, t * cell, 0, cell, h, &big, 32, 32, false, false, false)) continue;
+            for (int q = 0; q < 4; q++) {
+                sr_canvas *dst = &tile_quad[world][t][q];
+                sr_canvas_free(dst);
+                if (!sr_canvas_init(dst, 16, 16)) continue;
+                int ox = (q & 1) * 16, oy = (q >> 1) * 16;
+                for (int yy = 0; yy < 16; yy++)
+                    memcpy(dst->px + yy * 16, big.px + (oy + yy) * 32 + ox, 16 * 4);
+            }
+            sr_canvas_free(&big);
+        }
         tiles_ready[world] = true;
     }
 }
@@ -562,7 +578,10 @@ static void paint_solid(sr_canvas *c, const Level *L, int x, int y, float bx, fl
     const Palette *pal = palette_for(L->world);
     bool top_open = !solidish(L, x, y - 1) && y > 0;
     if (tiles_ready[L->world]) {
-        sr_blit_alpha(c, &tile_tex[L->world][top_open ? 1 : 0], (int)bx, (int)by, alpha);
+        int q = (x & 1) + ((y & 1) << 1);
+        if (top_open) q = x & 1;
+        else if (!solidish(L, x, y - 1) || !solidish(L, x, y - 2)) q = (x & 1) + 2;
+        sr_blit_alpha(c, &tile_quad[L->world][top_open ? 1 : 0][q], (int)bx, (int)by, alpha);
     } else {
         uint32_t base = sr_mix(pal->fill, pal->dark, hash01((uint32_t)(x * 31 + y * 17)) * .35f);
         cache_rect(c, bx, by, 16, 16, base, alpha);
@@ -599,16 +618,32 @@ static void paint_spikes(sr_canvas *c, int world, float bx, float by, bool up)
     (void)pal;
 }
 
-static void paint_thorns(sr_canvas *c, int x, int y, float bx, float by)
+static void paint_thorns(sr_canvas *c, const Level *L, int x, int y, float bx, float by)
 {
-    for (int i = 0; i < 4; i++) {
+    bool open_top = phys_tile(L, x, y - 1) != T_THORN;
+    float top = open_top ? by + 6 : by;
+    /* a tangle of dark stems */
+    sr_fill_rect(c, bx, top + 2, 16, by + 16 - top - 2, 0x1a2e12, 1);
+    for (int i = 0; i < 3; i++) {
         uint32_t h = vhash((uint32_t)(x * 131 + y * 71 + i));
-        float x0 = bx + (float)(h % 16), y0 = by + (float)((h >> 5) % 16);
-        float x1 = bx + (float)((h >> 10) % 16), y1 = by + (float)((h >> 15) % 16);
-        sr_line(c, x0, y0, x1, y1, 1.6f, 0x3f6212, 1, 0, 0);
-        sr_line(c, x0, y0, x1, y1, .7f, 0x65a30d, 1, 0, 0);
-        sr_fill_triangle(c, x0, y0 - 2, x0 + 1.5f, y0, x0 - 1.5f, y0, 0xd9f99d, 1);
-        sr_fill_triangle(c, x1 + 2, y1, x1, y1 + 1.5f, x1, y1 - 1.5f, 0xfda4af, 1);
+        float x0 = bx + (float)(h % 16), x1 = bx + (float)((h >> 8) % 16);
+        sr_line(c, x0, by + 16, x1, top + 2, 2.0f, 0x2f4f1a, 1, 0, 0);
+        sr_line(c, x0, by + 16, x1, top + 2, .8f, 0x4d7c0f, 1, 0, 0);
+    }
+    if (open_top) {
+        /* a crown of hooked thorns along the top */
+        for (int i = 0; i < 4; i++) {
+            float tx = bx + 2 + i * 4.0f + (float)(vhash((uint32_t)(x * 17 + i)) % 2);
+            sr_fill_triangle(c, tx - 2, top + 4, tx + 2, top + 4, tx, top - 4, 0x65a30d, 1);
+            sr_fill_triangle(c, tx - .6f, top + 2, tx + .6f, top + 2, tx, top - 4, 0xfda4af, 1);
+        }
+        sr_fill_rect(c, bx, top + 2, 16, 2, 0x3f6212, 1);
+    } else {
+        for (int i = 0; i < 2; i++) {
+            uint32_t h = vhash((uint32_t)(x * 7 + y * 13 + i));
+            float tx = bx + 3 + (float)(h % 10), ty = by + 3 + (float)((h >> 6) % 10);
+            sr_fill_triangle(c, tx - 1.5f, ty, tx + 1.5f, ty, tx, ty - 3, 0xfda4af, 1);
+        }
     }
 }
 
@@ -631,7 +666,8 @@ static void build_level_cache(void)
             float bx = (float)(x * TILE), by = (float)(y * TILE);
             switch (t) {
             case T_BACK:
-                if (tiles_ready[L->world]) sr_blit_alpha(c, &tile_tex[L->world][3], (int)bx, (int)by, .85f);
+                if (tiles_ready[L->world])
+                    sr_blit_alpha(c, &tile_quad[L->world][3][(x & 1) + ((y & 1) << 1)], (int)bx, (int)by, 1);
                 else {
                     cache_rect(c, bx, by, 16, 16, pal->back, 1);
                     cache_rect(c, bx, by, 16, 1, sr_mix(pal->back, 0xffffff, .06f), 1);
@@ -660,7 +696,7 @@ static void build_level_cache(void)
                 break;
             case T_SPIKE_UP: paint_spikes(c, L->world, bx, by, true); break;
             case T_SPIKE_DOWN: paint_spikes(c, L->world, bx, by, false); break;
-            case T_THORN: paint_thorns(c, x, y, bx, by); break;
+            case T_THORN: paint_thorns(c, L, x, y, bx, by); break;
             case T_LASER:
                 cache_rect(c, bx + 1, by, 14, 10, 0x334155, 1);
                 cache_rect(c, bx + 3, by + 10, 10, 3, 0x1e293b, 1);
@@ -1151,9 +1187,10 @@ static void draw_boss(float ox, float oy)
     if (boss_is_intro()) alpha = clampf(b->intro * 1.5f, 0, 1);
     bool flip = b->dir > 0;
     uint32_t tint = 0xffffff;
-    float tint_a = b->flash > 0 ? .8f : 0;
-    if (b->vulnerable && ((int)(t * 8) & 1)) { tint = 0xfde047; tint_a = fmaxf(tint_a, .35f); }
-    if (boss_is_telling()) { tint = 0xef4444; tint_a = fmaxf(tint_a, .25f + .2f * sinf(t * 30)); }
+    float tint_a = 0;
+    if (boss_is_telling()) { tint = 0xef4444; tint_a = .18f + .14f * sinf(t * 30); }
+    else if (b->vulnerable && ((int)(t * 6) & 1)) { tint = 0xfde047; tint_a = .22f; }
+    if (b->flash > 0) { tint = 0xffffff; tint_a = fmaxf(tint_a, clampf(b->flash * 6, 0, .5f)); }
     float size = b->h * 1.55f;
     switch (b->type) {
     case BOSS_CRANE:
@@ -1402,7 +1439,10 @@ void render_shutdown(void)
     sr_canvas_free(&portrait_cache);
     for (int w = 0; w < WORLD_COUNT; w++) {
         sr_canvas_free(&backdrop[w]);
-        for (int t = 0; t < 4; t++) sr_canvas_free(&tile_tex[w][t]);
+        for (int t = 0; t < 4; t++) {
+            sr_canvas_free(&tile_tex[w][t]);
+            for (int q = 0; q < 4; q++) sr_canvas_free(&tile_quad[w][t][q]);
+        }
         tiles_ready[w] = false;
         backdrop_h[w] = 0;
     }
