@@ -46,6 +46,15 @@ also has a tmux session named `shell`. On the first launch the game fetches
 the small, pinned Needle command interpreter into its private state. Ask
 uses its local grammar for pane actions.
 
+When the private engine has embedded windows (`kitten @ embed`), the two
+panes are embedded windows. The game reads each window's cell map through
+[kilix-embed-pane](third_party/kilix-embed-pane) and draws it with its own
+pane font. Keys, the pointer and the wheel reach the windows as
+embed-input. An engine without them, or `PUZZLLM_KILIX_EMBED=0`, shows the
+panes as screenshots of the private instance, with xdotool for input.
+`make test-embed-live` runs the sandbox against a real engine (see
+`tests/test-embed-live.py`).
+
 Codex can read the log from its command sandbox. Resetting progress
 backs up the log with the other files.
 

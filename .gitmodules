@@ -11,3 +11,6 @@
 [submodule "puzzllm/third_party/kilix-chat"]
 	path = puzzllm/third_party/kilix-chat
 	url = https://github.com/itsmygithubacct/kilix-chat.git
+[submodule "puzzllm/third_party/kilix-embed-pane"]
+	path = puzzllm/third_party/kilix-embed-pane
+	url = https://github.com/itsmygithubacct/kilix-embed-pane.git

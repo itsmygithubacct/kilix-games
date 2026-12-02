@@ -238,9 +238,27 @@ case "${KITTY_LISTEN_ON:-}${PUZZLLM_KILIX_LISTEN:-}" in
     *'@'*) die "refusing an abstract listen socket" ;;
 esac
 
+# The engine's runtime folder, and so the panes' cell maps, sit under kx,
+# where the game reads them as $PUZZLLM_STATE/kx/rt/embed.
+mkdir -p /opt/puzzllm/kx/rt && chmod 700 /opt/puzzllm/kx/rt || die "cannot create the Kilix runtime folder"
+[ ! -L /opt/puzzllm/kx/rt ] || die "refusing a symlink at the Kilix runtime folder"
+export KITTY_RUNTIME_DIRECTORY=/opt/puzzllm/kx/rt
+# An engine with embedded windows draws nothing itself: the game draws its
+# cells. Otherwise the panes are OS windows that are photographed.
+embed=0
+if [ "${PUZZLLM_KILIX_EMBED:-1}" != 0 ] && [ -f /opt/puzzllm/embed/kilix_embed_pane/control.py ] &&
+        "$kitten" @ embed --help >/dev/null 2>&1; then
+    embed=1
+fi
+export PUZZLLM_KILIX_EMBED=$embed
+rm -f /opt/puzzllm/kx/frames/agent.embed /opt/puzzllm/kx/frames/shell.embed \
+    /opt/puzzllm/kx/frames/agent.ppm /opt/puzzllm/kx/frames/shell.ppm
+
 command -v Xvfb >/dev/null 2>&1 || die "Xvfb is not installed"
-command -v xdotool >/dev/null 2>&1 || die "xdotool is not installed"
-command -v import >/dev/null 2>&1 || die "ImageMagick import is not installed"
+if [ "$embed" = 0 ]; then
+    command -v xdotool >/dev/null 2>&1 || die "xdotool is not installed"
+    command -v import >/dev/null 2>&1 || die "ImageMagick import is not installed"
+fi
 command -v python3 >/dev/null 2>&1 || die "python3 is not installed"
 
 mkdir -p /tmp/.X11-unix
@@ -272,6 +290,15 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
 done
 [ "$ready" = 1 ] || die "display did not start"
 
+if [ "$embed" = 1 ]; then
+    # One hidden window keeps the engine up; the bridge launches both panes
+    # as embedded windows at the size the game asks for.
+    cat > /opt/puzzllm/kx/session.conf <<'EOF'
+os_window_class puzzllm-host
+os_window_state hidden
+launch --title=host --cwd=/kilix /bin/sh -c 'exec sleep 2147483647'
+EOF
+else
 cat > /opt/puzzllm/kx/session.conf <<'EOF'
 os_window_class puzzllm-agent
 os_window_name puzzllm-agent
@@ -285,6 +312,7 @@ os_window_title shell
 os_window_size 640 360
 launch --title=shell --env PUZZLLM_PANE=shell --cwd=/kilix /opt/puzzllm/bin/puzzllm-shell-init
 EOF
+fi
 
 export PUZZLLM_KILIX_LISTEN=unix:/opt/puzzllm/kx/listen.sock
 export KITTY_LISTEN_ON=unix:/opt/puzzllm/kx/listen.sock

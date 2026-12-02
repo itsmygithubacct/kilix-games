@@ -2,7 +2,9 @@
 #define _GNU_SOURCE
 #include "kilix_embed.h"
 
+#include <ctype.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,8 +20,17 @@ void kilix_embed_init(kilix_embed *k)
     k->bridge = -1;
 }
 
+static void cells_close(kilix_embed_cells *c)
+{
+    kep_map_close(c->map);
+    free(c->clean);
+    memset(c, 0, sizeof *c);
+}
+
 static void free_frames(kilix_embed *k)
 {
+    cells_close(&k->cells[0]);
+    cells_close(&k->cells[1]);
     free(k->agent_px);
     free(k->shell_px);
     k->agent_px = k->shell_px = NULL;
@@ -37,6 +48,9 @@ void kilix_embed_stop(kilix_embed *k)
     pty_stop(&k->proc);
     pty_init(&k->proc);
     free_frames(k);
+    if (k->font_state == 1) kep_system_close(&k->font);
+    memset(&k->font, 0, sizeof k->font);
+    k->font_state = 0;
     k->resize_sent = false;
     k->error[0] = 0;
 }
@@ -439,10 +453,214 @@ static void read_error(kilix_embed *k)
     fclose(f);
 }
 
+/* ---- Panes drawn from engine cell maps ---- */
+
+static bool open_font(kilix_embed *k)
+{
+    const char *env;
+    int px = 14;
+    if (k->font_state) return k->font_state == 1;
+    env = getenv("PUZZLLM_PANE_FONT_PX");
+    if (env && *env) {
+        int v = atoi(env);
+        if (v >= 6 && v <= 48) px = v;
+    }
+    k->font_state = kep_system_renderer(&k->font, NULL, px) == 0 ? 1 : -1;
+    return k->font_state == 1;
+}
+
+bool kilix_embed_cells_active(const kilix_embed *k, int pane)
+{
+    return k->cells[pane ? 1 : 0].map != NULL;
+}
+
+const char *kilix_embed_map_name(const char *line, char *rel, size_t cap)
+{
+    static const char prefix[] = "rt/embed/";
+    const char *name, *p;
+    size_t n, digits = 0;
+    if (!line || !rel || !cap) return NULL;
+    n = strcspn(line, "\r\n");
+    if (n >= cap || strncmp(line, prefix, sizeof prefix - 1)) return NULL;
+    /* The engine names maps PID-WINDOW-HEX.kepm. No slash and no dot can
+     * reach the name, so it stays inside rt/embed. */
+    name = line + sizeof prefix - 1;
+    for (p = name; p < line + n && (isdigit((unsigned char)*p) || (*p >= 'a' && *p <= 'f') || *p == '-'); p++)
+        digits++;
+    if (!digits || digits > 48 || !isdigit((unsigned char)*name) || (size_t)(line + n - p) != 5 ||
+        strncmp(p, ".kepm", 5))
+        return NULL;
+    memcpy(rel, line, n);
+    rel[n] = 0;
+    return rel + sizeof prefix - 1;
+}
+
+/* Open kx/rt/embed/NAME without following a link at any step: the sandbox
+ * can write every directory under kx. Only a regular file is opened, and a
+ * FIFO is refused before open() could block on it. */
+static kep_map *open_map(const kilix_embed *k, const char *name)
+{
+    char path[4096];
+    struct stat st;
+    kep_map *map = NULL;
+    int kx, rt = -1, dir = -1;
+    if (snprintf(path, sizeof path, "%s/kx", k->state) >= (int)sizeof path) return NULL;
+    kx = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (kx < 0) return NULL;
+    rt = openat(kx, "rt", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (rt >= 0) dir = openat(rt, "embed", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (dir >= 0 && fstatat(dir, name, &st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISREG(st.st_mode) &&
+        snprintf(path, sizeof path, "/proc/self/fd/%d/%s", dir, name) < (int)sizeof path)
+        map = kep_map_open(path, NULL);
+    if (dir >= 0) close(dir);
+    if (rt >= 0) close(rt);
+    close(kx);
+    return map;
+}
+
+/* Reread kx/frames/<pane>.embed when it changed. Returns false when the
+ * pane has no descriptor (an older engine, or the window is gone). */
+static bool read_descriptor(kilix_embed *k, int pane, bool *changed)
+{
+    kilix_embed_cells *c = &k->cells[pane];
+    char path[4096], line[96], rel[64];
+    struct stat st;
+    ssize_t n;
+    int fd;
+    *changed = false;
+    if (snprintf(path, sizeof path, "%s/kx/frames/%s.embed", k->state, pane_name(pane)) >= (int)sizeof path)
+        return false;
+    fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return false;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 1 || st.st_size >= (off_t)sizeof line) {
+        close(fd);
+        return false;
+    }
+    if (c->desc_seen && c->desc_ino == st.st_ino && c->desc_bytes == st.st_size &&
+        c->desc_mt.tv_sec == st.st_mtim.tv_sec && c->desc_mt.tv_nsec == st.st_mtim.tv_nsec) {
+        close(fd);
+        return c->rel[0] != 0;
+    }
+    n = read(fd, line, sizeof line - 1);
+    close(fd);
+    if (n <= 0) return false;
+    line[n] = 0;
+    c->desc_seen = true;
+    c->desc_ino = st.st_ino;
+    c->desc_bytes = st.st_size;
+    c->desc_mt = st.st_mtim;
+    if (!kilix_embed_map_name(line, rel, sizeof rel)) {
+        c->rel[0] = 0;
+        return false;
+    }
+    if (!c->map || strcmp(rel, c->rel)) {
+        snprintf(c->rel, sizeof c->rel, "%s", rel);
+        *changed = true;
+    }
+    return true;
+}
+
+static uint32_t *pane_pixels(kilix_embed *k, int pane, int **w, int **h)
+{
+    *w = pane ? &k->shell_w : &k->agent_w;
+    *h = pane ? &k->shell_h : &k->agent_h;
+    return pane ? k->shell_px : k->agent_px;
+}
+
+static void drop_cells(kilix_embed *k, int pane)
+{
+    int *w, *h;
+    uint32_t *px = pane_pixels(k, pane, &w, &h);
+    if (!k->cells[pane].map) return;
+    cells_close(&k->cells[pane]);
+    free(px);
+    if (pane) k->shell_px = NULL;
+    else k->agent_px = NULL;
+    *w = *h = 0;
+}
+
+static void fill(uint32_t *px, size_t count, uint32_t color)
+{
+    for (size_t i = 0; i < count; i++) px[i] = color;
+}
+
+static void cells_poll(kilix_embed *k, int pane)
+{
+    kilix_embed_cells *c = &k->cells[pane];
+    struct timespec now;
+    bool changed, repaint = false;
+    int rc, blink_on, *w, *h, tw = k->resize_w[pane], th = k->resize_h[pane];
+    uint32_t *px;
+    if (!read_descriptor(k, pane, &changed)) {
+        drop_cells(k, pane);
+        return;
+    }
+    /* No map yet: try again, as the map may appear after its name. */
+    if (changed || !c->map) {
+        char rel[64];
+        kep_map *map;
+        snprintf(rel, sizeof rel, "%s", c->rel);
+        drop_cells(k, pane);
+        if (!open_font(k)) {
+            snprintf(k->error, sizeof k->error, "No system font for the sandbox panes");
+            return;
+        }
+        map = open_map(k, rel + 9);
+        snprintf(c->rel, sizeof c->rel, "%s", rel);   /* drop_cells may have cleared it */
+        if (!map) return;
+        c->map = map;
+        /* A stale screenshot must not replace these pixels later. */
+        if (pane) { memset(&k->shell_mt, 0, sizeof k->shell_mt); k->shell_bytes = 0; }
+        else { memset(&k->agent_mt, 0, sizeof k->agent_mt); k->agent_bytes = 0; }
+    }
+    rc = kep_map_read(c->map, &c->grid, 0);
+    if (rc == KEP_OK) {
+        c->have_grid = true;
+        c->fresh = true;
+    }
+    if (!c->have_grid || tw < 1 || th < 1) return;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    blink_on = (int)((now.tv_sec * 1000 + now.tv_nsec / 1000000) / 500 % 2 == 0);
+    px = pane_pixels(k, pane, &w, &h);
+    if (!px || *w != tw || *h != th) {
+        uint32_t *next = realloc(px, (size_t)tw * (size_t)th * sizeof *next);
+        if (!next) return;
+        px = next;
+        if (pane) k->shell_px = px;
+        else k->agent_px = px;
+        *w = tw;
+        *h = th;
+        repaint = true;
+    }
+    if (c->fresh && (c->grid.cols != c->drawn_cols || c->grid.rows != c->drawn_rows)) repaint = true;
+    if (repaint) {
+        /* Margins and space a shrinking grid leaves are the caller's. */
+        fill(px, (size_t)tw * (size_t)th, 0xff000000u | c->grid.default_bg);
+        memset(&c->draw, 0, sizeof c->draw);
+    }
+    if (!repaint && !c->fresh && blink_on == c->blink_on) return;
+    if (kep_draw(&c->draw, &k->font, (kep_surface){px, tw, th, tw}, &c->grid, blink_on, NULL, NULL) != 0)
+        return;
+    c->blink_on = blink_on;
+    c->drawn_cols = c->grid.cols;
+    c->drawn_rows = c->grid.rows;
+    if (c->fresh) {
+        /* Later blink-only draws must not repaint this frame's rows again. */
+        if (c->clean_rows < c->grid.rows) {
+            uint8_t *clean = realloc(c->clean, (size_t)c->grid.rows);
+            if (!clean) return;
+            c->clean = clean;
+            c->clean_rows = c->grid.rows;
+        }
+        memset(c->clean, 0, (size_t)c->clean_rows);
+        c->grid.dirty_rows = c->clean;
+        c->fresh = false;
+    }
+}
+
 void kilix_embed_poll(kilix_embed *k)
 {
     char buf[4096];
-    char path[4096];
     if (k->proc.pid <= 0) return;
     while (pty_read(&k->proc, buf, sizeof buf) > 0) {}
     if (pty_poll_exit(&k->proc)) {
@@ -454,15 +672,37 @@ void kilix_embed_poll(kilix_embed *k)
     try_connect(k);
     if (k->bridge >= 0) flush_pending(k);
     if (k->bridge >= 0 && !k->resize_sent) {
-        char line[80];
+        char line[96];
         snprintf(line, sizeof line, "resize agent %d %d", k->resize_w[0], k->resize_h[0]);
         kilix_embed_command(k, line);
         snprintf(line, sizeof line, "resize shell %d %d", k->resize_w[1], k->resize_h[1]);
         kilix_embed_command(k, line);
+        /* For embedded windows: the grid this game's pane font fits, and
+         * that font's cell, so the bridge can size the window and map
+         * pointer pixels to cells. An older bridge ignores these lines. */
+        if (open_font(k)) {
+            for (int pane = 0; pane < 2; pane++) {
+                int cols = 0, rows = 0;
+                kep_draw_fit(&k->font, k->resize_w[pane], k->resize_h[pane], &cols, &rows);
+                snprintf(line, sizeof line, "cells %s %d %d %d %d", pane_name(pane),
+                         cols < 2 ? 2 : cols, rows < 1 ? 1 : rows, k->font.cell_width, k->font.cell_height);
+                kilix_embed_command(k, line);
+            }
+        }
         k->resize_sent = true;
     }
-    if (snprintf(path, sizeof path, "%s/kx/frames/agent.ppm", k->state) < (int)sizeof path)
-        load_ppm(path, &k->agent_px, &k->agent_w, &k->agent_h, &k->agent_mt, &k->agent_bytes);
-    if (snprintf(path, sizeof path, "%s/kx/frames/shell.ppm", k->state) < (int)sizeof path)
-        load_ppm(path, &k->shell_px, &k->shell_w, &k->shell_h, &k->shell_mt, &k->shell_bytes);
+    kilix_embed_poll_frames(k);
+}
+
+void kilix_embed_poll_frames(kilix_embed *k)
+{
+    char path[4096];
+    for (int pane = 0; pane < 2; pane++) {
+        cells_poll(k, pane);
+        if (kilix_embed_cells_active(k, pane)) continue;
+        if (snprintf(path, sizeof path, "%s/kx/frames/%s.ppm", k->state, pane_name(pane)) >= (int)sizeof path)
+            continue;
+        if (pane) load_ppm(path, &k->shell_px, &k->shell_w, &k->shell_h, &k->shell_mt, &k->shell_bytes);
+        else load_ppm(path, &k->agent_px, &k->agent_w, &k->agent_h, &k->agent_mt, &k->agent_bytes);
+    }
 }

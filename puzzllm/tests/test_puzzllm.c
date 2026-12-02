@@ -12,6 +12,8 @@
 #include "json.h"
 #include "kilix_art.h"
 #include "keys.h"
+#include "kep_map.h"
+#include "kilix_embed.h"
 #include "layout.h"
 #include "levels.h"
 #include "render.h"
@@ -2093,6 +2095,151 @@ static void test_agent_frames(void)
           "other sample depths are refused");
 }
 
+/* ---- Panes drawn from an engine cell map (kilix-embed-pane) ---- */
+
+enum { MAP_COLS = 8, MAP_ROWS = 4, MAP_CAP = 16 };
+
+/* A KEPM map as the engine writes one, with every cell set to ch. */
+static void write_cell_map(const char *path, uint32_t ch, uint64_t frames)
+{
+    size_t size = 256 + MAP_COLS * MAP_ROWS * sizeof(kep_cell) + MAP_ROWS + 4 * MAP_CAP;
+    char *buf = calloc(1, size);
+    kep_map_header *h = (kep_map_header *)buf;
+    kep_cell *cells = (kep_cell *)(buf + 256);
+    if (!buf) exit(2);
+    memcpy(h->magic, KEP_MAP_MAGIC, 4);
+    h->version = KEP_MAP_VERSION;
+    h->header_size = 256;
+    h->cell_size = sizeof(kep_cell);
+    h->max_cols = MAP_COLS;
+    h->max_rows = MAP_ROWS;
+    h->combining_capacity = MAP_CAP;
+    h->cells_offset = 256;
+    h->dirty_offset = 256 + MAP_COLS * MAP_ROWS * sizeof(kep_cell);
+    h->combining_offset = h->dirty_offset + MAP_ROWS;
+    h->cols = MAP_COLS;
+    h->rows = MAP_ROWS;
+    h->default_fg = 0xffffff;
+    h->default_bg = 0x102030;
+    h->combining_len = 1;
+    h->cursor_visible = 0;
+    h->frames = frames;
+    h->seq = (uint32_t)(2 * frames);
+    for (int i = 0; i < MAP_COLS * MAP_ROWS; i++) {
+        cells[i].ch = ch;
+        cells[i].fg = 0xffffff;
+        cells[i].bg = 0x102030;
+        cells[i].ul_color = KEP_COLOR_SAME_AS_FG;
+    }
+    memset(buf + h->dirty_offset, 1, MAP_ROWS);
+    write_file(path, buf, size);
+    free(buf);
+}
+
+/* Pixels in the first cell that are not the background. */
+static int first_cell_ink(const kilix_embed *k, const kep_renderer *font)
+{
+    int ink = 0;
+    for (int y = 0; y < font->cell_height && y < k->agent_h; y++)
+        for (int x = 0; x < font->cell_width && x < k->agent_w; x++)
+            if ((k->agent_px[y * k->agent_w + x] & 0x00ffffffu) != 0x102030u) ink++;
+    return ink;
+}
+
+static void test_agent_cells(void)
+{
+    char state[1024], path[2500], other[2500], rel[64];
+    const char *name = "41-3-0123456789ab.kepm";
+    kilix_embed k;
+    unsigned char ppm[32];
+    int n;
+
+    /* The descriptor names only maps under rt/embed. */
+    CHECK(kilix_embed_map_name("rt/embed/41-3-0123456789ab.kepm\n", rel, sizeof rel) &&
+          strcmp(rel, "rt/embed/41-3-0123456789ab.kepm") == 0, "an engine map name is accepted");
+    CHECK(!kilix_embed_map_name("rt/embed/../g/k/x.kepm\n", rel, sizeof rel), "a dot-dot name is refused");
+    CHECK(!kilix_embed_map_name("rt/embed/41-3-0123456789aB.kepm", rel, sizeof rel), "upper case is refused");
+    CHECK(!kilix_embed_map_name("/etc/41.kepm", rel, sizeof rel), "an absolute path is refused");
+    CHECK(!kilix_embed_map_name("rt/embed/-41.kepm", rel, sizeof rel), "a name must start with a digit");
+    CHECK(!kilix_embed_map_name("rt/embed/41.kepm.bak", rel, sizeof rel), "only .kepm is accepted");
+
+    snprintf(state, sizeof state, "%s/cells-state", scratch);
+    snprintf(path, sizeof path, "%s/kx/rt/embed", state);
+    mkdir(state, 0700);
+    snprintf(other, sizeof other, "%s/kx", state); mkdir(other, 0700);
+    snprintf(other, sizeof other, "%s/kx/rt", state); mkdir(other, 0700);
+    mkdir(path, 0700);
+    snprintf(other, sizeof other, "%s/kx/frames", state); mkdir(other, 0700);
+
+    snprintf(path, sizeof path, "%s/kx/rt/embed/%s", state, name);
+    write_cell_map(path, 'Q', 1);
+    snprintf(path, sizeof path, "%s/kx/frames/agent.embed", state);
+    write_file(path, "rt/embed/41-3-0123456789ab.kepm\n", 32);
+
+    kilix_embed_init(&k);
+    snprintf(k.state, sizeof k.state, "%s", state);
+    kilix_embed_set_sizes(&k, 120, 90, 40, 30);
+    kilix_embed_poll_frames(&k);
+    CHECK(kilix_embed_cells_active(&k, 0) && !kilix_embed_cells_active(&k, 1),
+          "the agent pane is drawn from its cell map");
+    CHECK(k.agent_px && k.agent_w == 120 && k.agent_h == 90, "the picture is the pane's size, %dx%d",
+          k.agent_w, k.agent_h);
+    CHECK(k.font_state == 1 && first_cell_ink(&k, &k.font) > 0, "the first cell shows its glyph");
+    CHECK(k.agent_px && (k.agent_px[k.agent_w * k.agent_h - 1] & 0x00ffffffu) == 0x102030u,
+          "the margin past the grid is the map's background");
+
+    /* An old screenshot left in frames must not replace the cells. */
+    n = snprintf((char *)ppm, sizeof ppm, "P6\n2 2\n255\n");
+    for (int i = 0; i < 4; i++) { ppm[n++] = 0xff; ppm[n++] = 0; ppm[n++] = 0; }
+    snprintf(path, sizeof path, "%s/kx/frames/agent.ppm", state);
+    write_file(path, (char *)ppm, (size_t)n);
+    kilix_embed_poll_frames(&k);
+    CHECK(k.agent_w == 120 && k.agent_h == 90, "a stale screenshot is ignored while the map is live");
+
+    /* A new frame repaints. */
+    snprintf(path, sizeof path, "%s/kx/rt/embed/%s", state, name);
+    write_cell_map(path, ' ', 2);
+    kilix_embed_poll_frames(&k);
+    CHECK(first_cell_ink(&k, &k.font) == 0, "a new frame replaces the old glyph");
+
+    /* No descriptor: the cells are dropped and screenshots apply again. */
+    snprintf(path, sizeof path, "%s/kx/frames/agent.embed", state);
+    unlink(path);
+    kilix_embed_poll_frames(&k);
+    CHECK(!kilix_embed_cells_active(&k, 0) && k.agent_w == 2 && k.agent_h == 2,
+          "without a descriptor the screenshot path returns");
+
+    /* The sandbox may swap rt/embed for a link: nothing is opened through it. */
+    snprintf(path, sizeof path, "%s/kx/rt/embed", state);
+    snprintf(other, sizeof other, "%s/kx/rt/elsewhere", state);
+    CHECK(rename(path, other) == 0 && symlink("elsewhere", path) == 0, "embed folder replaced by a link");
+    snprintf(path, sizeof path, "%s/kx/frames/agent.embed", state);
+    write_file(path, "rt/embed/41-3-0123456789ab.kepm\n", 32);
+    kilix_embed_poll_frames(&k);
+    CHECK(!kilix_embed_cells_active(&k, 0), "a map behind a linked folder is refused");
+    snprintf(path, sizeof path, "%s/kx/rt/embed", state);
+    unlink(path);
+    rename(other, path);
+
+    /* A FIFO in place of the map is refused without blocking the game. */
+    snprintf(path, sizeof path, "%s/kx/rt/embed/%s", state, name);
+    unlink(path);
+    CHECK(mkfifo(path, 0600) == 0, "mkfifo");
+    snprintf(path, sizeof path, "%s/kx/frames/agent.embed", state);
+    write_file(path, "rt/embed/41-3-0123456789ab.kepm\n", 32);
+    kilix_embed_poll_frames(&k);
+    CHECK(!kilix_embed_cells_active(&k, 0), "a FIFO is never opened as a map");
+
+    /* The map appearing after its name is picked up on a later poll. */
+    snprintf(path, sizeof path, "%s/kx/rt/embed/%s", state, name);
+    unlink(path);
+    write_cell_map(path, 'Q', 1);
+    kilix_embed_poll_frames(&k);
+    CHECK(kilix_embed_cells_active(&k, 0) && first_cell_ink(&k, &k.font) > 0,
+          "a map written after its descriptor is opened");
+    kilix_embed_stop(&k);
+}
+
 static void cross_door(bool forward)
 {
     int previous = G.sc.level;
@@ -3713,6 +3860,7 @@ int main(void)
     test_menu();
     test_bench_menu();
     test_agent_frames();
+    test_agent_cells();
     test_between_levels();
     test_agent_focus_note();
     test_auto_play();

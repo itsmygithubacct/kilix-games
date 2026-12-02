@@ -558,6 +558,7 @@ mount_kilix() {
            --symlink "$kitty" /opt/puzzllm/cli/engine/bin/kitty
            --ro-bind "$here/puzzllm-cli" /opt/puzzllm/cli/engine/bin/kitten
            --ro-bind "$here/puzzllm_kilix_bridge.py" /opt/puzzllm/bin/puzzllm_kilix_bridge.py
+           --setenv PUZZLLM_KILIX_EMBED "${PUZZLLM_KILIX_EMBED:-1}"
            --ro-bind "$src" "$src"
            --ro-bind "$(dirname "$config")" /opt/puzzllm/kilix-config)
     if [[ $mode == codex || $mode == claude ]]; then
@@ -598,6 +599,12 @@ mount_kilix() {
         "$src"/*) ;;
         *) args+=(--ro-bind "$kitten" "$kitten") ;;
     esac
+    # kilix-embed-pane's Python side, for embedded panes. Without it the
+    # bridge photographs OS windows as before.
+    if [ -f "$here/../third_party/kilix-embed-pane/python/kilix_embed_pane/control.py" ]; then
+        args+=(--ro-bind "$(readlink -f "$here/../third_party/kilix-embed-pane/python/kilix_embed_pane")"
+               /opt/puzzllm/embed/kilix_embed_pane)
+    fi
     [ -d /etc/fonts ] && args+=(--ro-bind /etc/fonts /etc/fonts)
     [ -e /etc/machine-id ] && args+=(--ro-bind /etc/machine-id /etc/machine-id)
     [ -e /var/lib/dbus/machine-id ] &&

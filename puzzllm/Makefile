@@ -24,8 +24,14 @@ CORE     := count_puzzle history keys pty levels workspace json activity leaderb
 KILIX_ASSETS := third_party/kilix-game-sdk/kilix-assets
 NEUROTERM_BUILD_DIR := $(O)/neuroterm
 include third_party/neuroterm/embed.mk
-CORE_OBJ := $(CORE:%=$(O)/%.o) $(O)/kilix_assets.o $(NEUROTERM_OBJECTS)
-override CPPFLAGS += $(NEUROTERM_CPPFLAGS) -I$(KILIX_ASSETS)/include
+# kilix-embed-pane: the cell map reader and the Draw layer with the system
+# font renderer. The sandbox panes are drawn from the engine's cells when its
+# Kilix has embedded windows. Input still goes through the bridge, so the
+# module's socket client (source_rc.c) is not built.
+EMBED_PANE := third_party/kilix-embed-pane
+EMBED_PANE_OBJ := $(O)/kep_source_map.o $(O)/kep_draw.o $(O)/kep_draw_cells.o $(O)/kep_render_system.o
+CORE_OBJ := $(CORE:%=$(O)/%.o) $(O)/kilix_assets.o $(NEUROTERM_OBJECTS) $(EMBED_PANE_OBJ)
+override CPPFLAGS += $(NEUROTERM_CPPFLAGS) -I$(KILIX_ASSETS)/include -I$(EMBED_PANE)/include
 
 # The renderer. zell-neuronte's Neuronte renderer is linked when a Neuronte
 # checkout (github.com/itsmygithubacct/neuronte) is at NEURONTE. The game
@@ -98,7 +104,7 @@ TEST_BIN := $(B)/test-puzzllm
 # Test scratch stays inside the build directory, never in /tmp (a RAM disk).
 SCRATCH  := $(CURDIR)/$(B)/test-scratch
 
-.PHONY: all test test-unit test-cli test-sandbox test-defects test-live test-kilix-display test-yesno test-challenges \
+.PHONY: all test test-unit test-cli test-sandbox test-defects test-live test-kilix-display test-embed-live test-yesno test-challenges \
 	render bench renderer clean
 
 all: $(BIN)
@@ -110,6 +116,16 @@ $(TEST_BIN): $(CORE_OBJ) $(O)/test_puzzllm.o $(KILIX_GAME_KIT_LIB)
 	$(CC) $(CFLAGS) -o $@ $(CORE_OBJ) $(O)/test_puzzllm.o \
 		$(KILIX_GAME_KIT_LIB) $(LDLIBS)
 
+$(B)/embed-live-draw: $(CORE_OBJ) $(O)/embed_live_draw.o $(KILIX_GAME_KIT_LIB)
+	$(CC) $(CFLAGS) -o $@ $(CORE_OBJ) $(O)/embed_live_draw.o $(KILIX_GAME_KIT_LIB) $(LDLIBS)
+
+$(O)/embed_live_draw.o: tests/embed_live_draw.c | $(O)
+	$(CC) $(CPPFLAGS) $(DEPFLAGS) $(CFLAGS) -c -o $@ $<
+
+# Needs a private Kilix engine with embedded windows: see tests/test-embed-live.py.
+test-embed-live: $(B)/embed-live-draw
+	python3 -B tests/test-embed-live.py $(SCRATCH)/embed-live
+
 $(O):
 	mkdir -p $@
 
@@ -117,6 +133,9 @@ $(O)/%.o: src/%.c | $(O)
 	$(CC) $(CPPFLAGS) $(DEPFLAGS) $(CFLAGS) -c -o $@ $<
 
 $(O)/kilix_assets.o: $(KILIX_ASSETS)/src/kilix_assets.c | $(O)
+	$(CC) $(CPPFLAGS) $(DEPFLAGS) $(CFLAGS) -c -o $@ $<
+
+$(O)/kep_%.o: $(EMBED_PANE)/src/%.c | $(O)
 	$(CC) $(CPPFLAGS) $(DEPFLAGS) $(CFLAGS) -c -o $@ $<
 
 # draw.o holds the renderer choice; this file changes when the choice does,

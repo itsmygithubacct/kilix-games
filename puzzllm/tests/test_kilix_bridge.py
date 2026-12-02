@@ -161,5 +161,142 @@ class PrivateDisplayTest(unittest.TestCase):
             ])
 
 
+class Window:
+    """What kilix_embed_pane.Engine.launch returns, for these tests."""
+    def __init__(self, map_path, cols, rows, cw, ch):
+        self.map, self.cols, self.rows, self.cell_width, self.cell_height = map_path, cols, rows, cw, ch
+        self.token = "f" * 32
+
+
+class EmbeddedPaneTest(unittest.TestCase):
+    """The bridge with an engine that has embedded windows."""
+
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.root = self.tmp.name
+        Path(self.root, "frames").mkdir()
+        Path(self.root, "rt", "embed").mkdir(parents=True)
+        self.count = 0
+
+        def launch(argv, cols, rows, cell_size, env=(), cwd=None, title=None):
+            self.count += 1
+            path = Path(self.root, "rt", "embed", f"7-{self.count}-0123456789ab.kepm")
+            path.write_bytes(b"KEPM")
+            return Window(str(path), cols, rows, *cell_size)
+
+        self.engine = Mock()
+        self.engine.launch.side_effect = launch
+        self.inputs = Mock()
+        patches = [patch.object(bridge, "root", self.root), patch.object(bridge, "embed_mode", True),
+                   patch.object(bridge, "engine", self.engine), patch.object(bridge, "inputs", self.inputs),
+                   patch.object(bridge, "panes", {}), patch.object(bridge, "asked", set()),
+                   patch.object(bridge, "launched", set()),
+                   patch.object(bridge, "cells", {"agent": [100, 36, 9, 17], "shell": [70, 18, 9, 17]}),
+                   patch.object(bridge.subprocess, "run", return_value=subprocess.CompletedProcess([], 0))]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.run_calls = bridge.subprocess.run
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def descriptor(self, role):
+        path = Path(self.root, "frames", role + ".embed")
+        return path.read_text() if path.exists() else None
+
+    def start(self):
+        bridge.handle("cells agent 80 30 9 18", "kitten", {})
+        bridge.handle("cells shell 40 10 9 18", "kitten", {})
+        bridge.embed_tick(bridge.time.time())
+
+    def test_panes_launch_at_the_games_grid_and_are_named_for_it(self):
+        self.start()
+        calls = {c.args[0][-1]: c for c in self.engine.launch.call_args_list}
+        agent = self.engine.launch.call_args_list[0]
+        self.assertEqual(agent.args, (["/opt/puzzllm/bin/puzzllm-kilix", "--pane", "agent"], 80, 30, (9, 18)))
+        self.assertEqual(agent.kwargs, {"env": ["PUZZLLM_PANE=agent"], "cwd": "/kilix", "title": "agent"})
+        self.assertIn("/opt/puzzllm/bin/puzzllm-shell-init", calls)
+        self.assertEqual(self.descriptor("agent"), "rt/embed/7-1-0123456789ab.kepm\n")
+        self.assertEqual(self.descriptor("shell"), "rt/embed/7-2-0123456789ab.kepm\n")
+        bridge.handle("cells agent 90 31 9 18", "kitten", {})
+        self.engine.resize.assert_called_once_with(bridge.panes["agent"], 90, 31, (9, 18))
+        self.assertEqual(self.engine.launch.call_count, 2)
+        for call in self.run_calls.call_args_list:
+            self.assertNotEqual(call.args[0][0], "xdotool")
+
+    def test_pointer_wheel_and_keys_become_embed_input(self):
+        self.start()
+        agent = bridge.panes["agent"]
+        sent = self.inputs.send
+        bridge.handle("click agent 20,40,3,3", "kitten", {})
+        self.assertEqual([c.args for c in sent.call_args_list],
+                         [(agent, ["mouse", "0", "1", "2", "2", "2", "4"]),
+                          (agent, ["mouse", "1", "1", "2", "2", "2", "4"])])
+        sent.reset_mock()
+        bridge.handle("click agent 9,0,1,1", "kitten", {})
+        bridge.handle("click agent 10,0,0,1", "kitten", {})
+        bridge.handle("click agent 11,0,2,2", "kitten", {})
+        self.assertEqual([c.args[1] for c in sent.call_args_list],
+                         [["mouse", "0", "0", "1", "0", "0", "0"], ["mouse", "2", "-1", "1", "0", "1", "0"],
+                          ["mouse", "1", "2", "1", "0", "2", "0"]])
+        sent.reset_mock()
+        bridge.handle("scroll agent 3 20,40", "kitten", {})
+        bridge.handle("scroll agent -40 0,0", "kitten", {})
+        self.assertEqual([c.args[1] for c in sent.call_args_list],
+                         [["scroll", "-3", "2", "2", "2", "4"], ["scroll", "12", "0", "0", "0", "0"]])
+        sent.reset_mock()
+        for chord, spec in (("Return", "enter"), ("ctrl+c", "ctrl+c"), ("ctrl+shift+Prior", "ctrl+shift+page_up"),
+                            ("F5", "f5"), ("shift+Tab", "shift+tab")):
+            bridge.handle("key agent " + chord, "kitten", {})
+            self.assertEqual(sent.call_args.args, (agent, ["key", spec]))
+        sent.reset_mock()
+        bridge.handle("key agent meta+x", "kitten", {})
+        sent.assert_not_called()
+        bridge.handle("focus shell", "kitten", {})
+        self.assertEqual(sorted((c.args[0] is agent, c.args[1][1]) for c in sent.call_args_list),
+                         [(False, "in"), (True, "out")])
+
+    def test_typing_prefers_one_send_text_and_falls_back_to_the_window(self):
+        self.start()
+        bridge.handle("type agent " + base64.b64encode(b"goal\n").decode(), "kitten", {})
+        cmd = self.run_calls.call_args.args[0]
+        self.assertIn("send-text", cmd)
+        self.assertEqual(self.run_calls.call_args.kwargs["input"], b"goal\r")
+        self.inputs.send_bytes.assert_not_called()
+        self.run_calls.return_value = subprocess.CompletedProcess([], 1)
+        bridge.handle("type agent " + base64.b64encode(b"goal\n").decode(), "kitten", {})
+        self.inputs.send_bytes.assert_called_once_with(bridge.panes["agent"], b"goal\r")
+        for call in self.run_calls.call_args_list:
+            self.assertNotEqual(call.args[0][0], "xdotool")
+
+    def test_a_map_outside_the_runtime_folder_is_never_named(self):
+        bridge.publish("agent", Window(str(Path(self.root, "g", "x.kepm")), 2, 2, 1, 1))
+        bridge.publish("shell", Window("/etc/passwd", 2, 2, 1, 1))
+        bridge.publish("shell", Window(str(Path(self.root, "rt", "embed", "..", "7-1-0.kepm")), 2, 2, 1, 1))
+        self.assertIsNone(self.descriptor("agent"))
+        self.assertIsNone(self.descriptor("shell"))
+
+    def test_a_gone_window_is_withdrawn_and_restart_launches_a_new_one(self):
+        self.start()
+        Path(bridge.panes["shell"].map).unlink()
+        bridge.embed_tick(bridge.time.time())
+        self.assertIsNone(self.descriptor("shell"))
+        self.assertNotIn("shell", bridge.panes)
+        bridge.embed_tick(bridge.time.time() - 10)
+        self.assertEqual(self.engine.launch.call_count, 2, "an exited pane is not relaunched on its own")
+        # The closing agent's map may outlive close-window for a moment.
+        bridge.handle("restart-agent", "kitten", {})
+        self.assertEqual(self.engine.launch.call_count, 3)
+        self.assertEqual(self.descriptor("agent"), "rt/embed/7-3-0123456789ab.kepm\n")
+
+    def test_panes_launch_with_defaults_when_the_game_is_silent(self):
+        bridge.embed_tick(bridge.time.time())
+        self.engine.launch.assert_not_called()
+        bridge.embed_tick(bridge.time.time() - 3)
+        self.assertEqual(sorted(c.args[1:4] for c in self.engine.launch.call_args_list),
+                         [(70, 18, (9, 17)), (100, 36, (9, 17))])
+
+
 if __name__ == "__main__":
     unittest.main()
