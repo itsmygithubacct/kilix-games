@@ -902,7 +902,8 @@ static void announce_turn(void)
 {
     const Tank *t = &G.tanks[G.currentPlayer];
     char text[64];
-    if (!t->isAI) snprintf(text, sizeof text, "%s - YOUR TURN", t->name);
+    if (!t->isAI && !strcmp(t->name, "You")) snprintf(text, sizeof text, "YOUR TURN");
+    else if (!t->isAI) snprintf(text, sizeof text, "%s, YOUR TURN", t->name);
     else snprintf(text, sizeof text, "%s", t->name);
     game_set_banner(text, t->color, 1300);
     if (!t->isAI) sound_play(SFX_TURN, 0.5f, 1);
@@ -1268,9 +1269,12 @@ static void update_projectiles(void)
         if (!p->rolling && G.wallBounce && (p->x < 0 || p->x >= G.W)) {
             p->vx = -p->vx * 0.8f;
             p->x = p->x < 0 ? 0 : G.W - 1;
-            sound_play_at(SFX_BOUNCE, 0.45f, 0.8f, p->x);
-            continue;
+            /* a shell the wind keeps pressing into the wall rings once */
+            if (fabsf(p->vx) > 0.5f) sound_play_at(SFX_BOUNCE, 0.45f, 0.8f, p->x);
+            /* and falls on through the floor and ground checks below */
         }
+        /* nothing flies for ever: a minute of flight is a dud */
+        if (p->age > 3600) { p->active = false; continue; }
 
         /* out of bounds */
         int px = (int)p->x, py = (int)p->y;
@@ -1580,7 +1584,21 @@ static void terrain_roll_and_generate(void)
         surface[x] = clampf(y, G.H * 0.3f, (float)(G.H - 20));
     }
     if (G.terrainType == TERRAIN_CANYON) {
-        /* mesas: flatten the hills into terraces with steep walls */
+        /* mesas: flatten the hills into terraces with steep walls. Smooth
+         * first, or the per-column jitter straddling a step edge leaves a
+         * comb of one-pixel spires. */
+        float *smooth = malloc(sizeof(float) * G.W);
+        if (smooth) {
+            for (int x = 0; x < G.W; x++) {
+                float sum = 0;
+                int n = 0;
+                for (int k = -8; k <= 8; k++)
+                    if (x + k >= 0 && x + k < G.W) { sum += surface[x + k]; n++; }
+                smooth[x] = sum / (float)n;
+            }
+            memcpy(surface, smooth, sizeof(float) * G.W);
+            free(smooth);
+        }
         for (int x = 0; x < G.W; x++) {
             float step = 44.0f;
             float y = surface[x];
@@ -1891,6 +1909,10 @@ void game_tick(void)
             G.pendingNextTurn = 900;
             G.pendingAIStart = G.pendingAIFire = 0;
         }
+    }
+    else {
+        g_phase = "terrain";
+        terrain_update();                  /* loose ground settles behind the menu */
     }
     g_phase = "effects";
     update_effects();

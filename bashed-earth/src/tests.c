@@ -125,6 +125,48 @@ static void test_economy(void)
 }
 
 /* Each fireable weapon, fired by a CPU tank, resolves and passes the turn. */
+/* a shell the wind pins against a bouncing wall still comes down. Sky
+ * Strike bombs fall with almost no sideways speed, so one dropped at the
+ * wall into a gale used to bounce there for ever and hang the match. */
+static void test_wall_pinned(void)
+{
+    static const int ws[] = { W_SKYSTRIKE, W_CLUSTER, W_NORMAL, W_MIRV };
+    bool all = true;
+    char label[96];
+    for (int k = 0; k < (int)(sizeof ws / sizeof ws[0]); k++)
+        for (int shot = 0; shot < 6; shot++) {
+            int w = ws[k];
+            fresh(700 + (unsigned)(k * 10 + shot));
+            G.terrainSetting = TERRAIN_GRASS + 1;
+            game_reset_to_start();
+            game_start_from_menu();
+            for (int t = 0; t < 200 && G.gameState != GS_PLAYING; t++) game_tick();
+            G.pendingAIStart = G.pendingAIFire = 0;
+            G.wallBounce = true;
+            Tank *me = &G.tanks[G.currentPlayer];
+            bool left = me->x < G.W / 2;
+            me->x = left ? 26.0f : (float)G.W - 26;  /* parked beside the wall */
+            me->y = terrain_get_height(me->x);
+            G.wind = left ? -10 : 10;                  /* blowing into it */
+            G.ammo[G.currentPlayer][w] = 3;
+            game_select_weapon(w);
+            int lean = 90 + shot * 12;                 /* 90..150 degrees toward the wall */
+            me->angle = left ? lean : 180 - lean;
+            me->power = 18 + shot * 6;
+            game_fire();
+            long t = 0;
+            while (t < 60L * 120 && (G.gameState == GS_ANIMATING || G.gameState == GS_TURN_ENDING)) { game_tick(); t++; }
+            bool ok = G.gameState != GS_ANIMATING;
+            if (!ok) {
+                snprintf(label, sizeof label, "a %s fired at %d degrees into the wall comes down",
+                         WEAPONS[w].name, (int)me->angle);
+                EXPECT(false, label);
+            }
+            all &= ok;
+        }
+    EXPECT(all, "shells and bombs pinned against a wall by the wind come down");
+}
+
 static void test_weapons(void)
 {
     bool all = true;
@@ -378,6 +420,38 @@ static void test_determinism(void)
     EXPECT(winners[0] == winners[1] && ticks[0] == ticks[1], "the same seed plays the same match");
 }
 
+/* nothing loose hangs in the air once the weather stops: no grain, and no
+ * sliver of hard stone left floating by a blast for grains to pile on */
+static void test_settling(void)
+{
+    bool all = true;
+    char label[96];
+    for (int b = 0; b < BIOME_COUNT; b++) {
+        fresh(900 + (unsigned)b);
+        G.terrainSetting = b + 1;
+        G.precipSetting = SET_STRONG;
+        game_reset_to_start();
+        game_start_from_menu();
+        for (int t = 0; t < 1500; t++) game_tick();     /* shells, storms and all */
+        G.precipBudget = 0;
+        for (int t = 0; t < 900; t++) { G.pendingAIStart = G.pendingAIFire = 0; game_tick(); }
+        int gw, gh, floating = 0;
+        terrain_size(&gw, &gh);
+        const uint8_t *g = terrain_grid();
+        for (int y = 0; y + 1 < gh; y++)
+            for (int x = 0; x < gw; x++) {
+                uint8_t c = g[y * gw + x];
+                if ((c == M_ASH || c == M_SNOW || c == M_SAND_LIGHT || c == M_REGOLITH || c == M_OBSIDIAN) &&
+                    g[(y + 1) * gw + x] == 0)
+                    floating++;
+            }
+        snprintf(label, sizeof label, "loose grains settle on %s (%d left hanging)", BIOMES[b].name, floating);
+        EXPECT(floating == 0, label);
+        all &= floating == 0;
+    }
+    (void)all;
+}
+
 int unit_test(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -388,6 +462,8 @@ int unit_test(void)
     RUN(test_weapons);
     RUN(test_terrain);
     RUN(test_worlds);
+    RUN(test_settling);
+    RUN(test_wall_pinned);
     RUN(test_difficulty);
     RUN(test_campaign);
     RUN(test_profile);

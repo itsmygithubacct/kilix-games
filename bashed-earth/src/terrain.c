@@ -17,7 +17,7 @@ static const uint8_t fallKind[M_COUNT] = {
     [M_SNOW] = FALL_SAND, [M_ICE] = FALL_NONE, [M_WATER] = FALL_LIQUID,
     [M_RAFT_MAT] = FALL_NONE,
     [M_LAVA] = FALL_LIQUID, [M_BASALT] = FALL_DIRT, [M_ASH] = FALL_SAND,
-    [M_OBSIDIAN] = FALL_NONE, [M_REGOLITH] = FALL_SAND, [M_MOONROCK] = FALL_DIRT,
+    [M_OBSIDIAN] = FALL_DIRT, [M_REGOLITH] = FALL_SAND, [M_MOONROCK] = FALL_DIRT,
     [M_CANYON_A] = FALL_DIRT, [M_CANYON_B] = FALL_DIRT, [M_ROCK] = FALL_NONE,
 };
 static const uint8_t meltsTo[M_COUNT] = { [M_ICE] = M_WATER };
@@ -359,9 +359,30 @@ static int radius_op(float cx, float cy, float radius, int mode, uint8_t addMat)
             }
         }
     }
+    /* hard stone left as thin slivers (an obsidian seam, a rock ledge's
+     * edge) crumbles instead of hanging in the air: only solid shelves
+     * survive the edge of a blast */
+    if (mode == 0 && n > 0) {
+        int x0 = minGx - 2 < 0 ? 0 : minGx - 2, x1 = maxGx + 2 > cols - 1 ? cols - 1 : maxGx + 2;
+        int y0 = minGy - 2 < 0 ? 0 : minGy - 2, y1 = maxGy + 2 > rows - 1 ? rows - 1 : maxGy + 2;
+        for (int gy = y0; gy <= y1; gy++)
+            for (int gx = x0; gx <= x1; gx++) {
+                int i = idx(gx, gy);
+                if (!is_hard(grid[i])) continue;
+                int solid = 0;
+                for (int ky = -2; ky <= 2; ky++)
+                    for (int kx = -2; kx <= 2; kx++) {
+                        int nx = gx + kx, ny = gy + ky;
+                        /* the field's walls and floor count as solid */
+                        solid += nx < 0 || nx >= cols || ny >= rows ? 1
+                               : ny < 0 ? 0 : is_hard(grid[idx(nx, ny)]);
+                    }
+                if (solid < 11) grid[i] = grid[i] == M_ROCK ? M_CANYON_B : M_BASALT;
+            }
+    }
     if (n > 0)
-        for (int gy = minGy - 1 < 0 ? 0 : minGy - 1; gy <= maxGy; gy++)
-            wake_span(gy, minGx - 2, maxGx + 2);
+        for (int gy = minGy - 3 < 0 ? 0 : minGy - 3; gy <= maxGy + 2 && gy < rows; gy++)
+            wake_span(gy, minGx - 4, maxGx + 4);
     return n;
 }
 

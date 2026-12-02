@@ -3,6 +3,9 @@ bashed-earth
 *.ppm
 *.png
 !docs/*.png
+!docs/screenshots/*.png
+!assets/art/*.png
+assets/art/DONE-*
 gmon.out
 
 # per-game kit build (kilix-games shared SDK)

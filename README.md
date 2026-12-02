@@ -16,7 +16,7 @@ self-test argument parsing and the command-line tests.
 | [kilix-lander](kilix-lander/) | Lunar lander with a software-rendered framebuffer and a trained neural pilot | C |
 | [joustix](joustix/) | Fast flying-joust arcade game with a trained neural rider | C |
 | [kilix-brokeout](kilix-brokeout/) | Breakout/Arkanoid-style brick breaker with a trained neural player | C |
-| [bashed-earth](bashed-earth/) | Turn-based artillery combat | C |
+| [bashed-earth](bashed-earth/) | Turn-based artillery across six worlds, with a campaign and hot-seat | C |
 | [kilix-lights](kilix-lights/) | Full-colour Lights Out puzzle | C |
 | [kilix-jpak](kilix-jpak/) | Clean-room action-puzzle game | C |
 | [kilix-pong](kilix-pong/) | Paddle-ball with three beatable CPU levels and a trained neural player | C |

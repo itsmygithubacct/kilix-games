@@ -642,6 +642,9 @@ static int render_test(unsigned seed)
     /* the front end */
     game_reset_to_start();
     shot("title");
+    G.settings.backdrop = BACKDROP_PLAIN;      /* what inline transports get on Auto */
+    shot("title_plain");
+    G.settings.backdrop = BACKDROP_AUTO;
     ui_open(SCR_SETUP);
     G.settings.seat[1] = SEAT_CPU + STRAT_TACTICAL;
     G.settings.seat[2] = SEAT_HUMAN;
@@ -709,6 +712,10 @@ static int render_test(unsigned seed)
     /* every world, mid-battle, with something going off */
     static const int WEAPON_SHOWCASE[BIOME_COUNT] = { W_NAPALM, W_CLUSTER, W_FROST, W_NUKE, W_LANCE, W_SKYSTRIKE };
     for (int b = 0; b < BIOME_COUNT; b++) {
+      /* a match the CPUs finish before the showcase shot is played again
+       * from another seed, so every world frame is mid-battle */
+      for (int attempt = 0; attempt < 4; attempt++) {
+        if (attempt) frand_seed(seed * 2654435761u + 101u * (unsigned)(b + 1) + (unsigned)attempt);
         set_defaults();
         G.W = render_width();
         G.H = render_height();
@@ -726,11 +733,18 @@ static int render_test(unsigned seed)
         for (long t = 0; t < 4000 && !(G.gameState == GS_PLAYING && G.pendingAIFire > 0); t++) game_tick();
         if (G.gameState == GS_PLAYING) game_select_weapon(WEAPON_SHOWCASE[b]);
         run_until_action(3000);
+        if (G.gameState != GS_GAMEOVER) break;
+      }
         char name[40];
         snprintf(name, sizeof name, "world_%s", BIOMES[b].name);
         for (char *c = name; *c; c++) if (*c >= 'A' && *c <= 'Z') *c = (char)(*c - 'A' + 'a'); else if (*c == ' ') *c = '_';
-        render_frame();
-        dump_ppm(name);
+        shot(name);
+        if (b == TERRAIN_GRASS || b == TERRAIN_VOLCANIC) {
+            G.settings.backdrop = BACKDROP_PLAIN;
+            strncat(name, "_plain", sizeof name - strlen(name) - 1);
+            shot(name);
+            G.settings.backdrop = BACKDROP_AUTO;
+        }
     }
 
     /* the end of a match */

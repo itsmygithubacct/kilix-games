@@ -76,7 +76,7 @@ static int header_h(int screen)
 {
     bool compact = ui_layout_scale() == 1;
     if (screen == SCR_TITLE) return 0;
-    return compact ? 46 : 70;
+    return compact ? 70 : 92;     /* the heading and its subtitle */
 }
 
 static int row_h(int screen)
@@ -311,6 +311,7 @@ void ui_open(int screen)
         if (G.menuCursor[SCR_CAMPAIGN] >= CAMPAIGN_BATTLES) G.menuCursor[SCR_CAMPAIGN] = CAMPAIGN_BATTLES - 1;
     }
     if (screen == SCR_BRIEFING) G.menuCursor[SCR_BRIEFING] = 0;
+    if (screen == SCR_HELP) G.menuCursor[SCR_HELP] = 1;      /* Next */
     if (screen == SCR_TITLE || (screen != SCR_NONE && G.gameState == GS_START)) sound_music(MUSIC_MENU);
 }
 

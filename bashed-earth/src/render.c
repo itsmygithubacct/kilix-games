@@ -1150,7 +1150,9 @@ static void draw_title(void)
     char ver[64];
     snprintf(ver, sizeof ver, "v%s", BASHED_EARTH_VERSION);
     draw_text((float)W - (float)text_width(ver, 1) - 10, (float)H - 20, ver, UI_FAINT, 1, 1);
-    draw_text(10, (float)H - 20, "ARROWS / MOUSE / PAD   ENTER choose   F1 help", UI_FAINT, 1, 1);
+    const char *hint = "ARROWS / MOUSE / PAD   ENTER choose   F1 help";
+    if (bg.y + bg.h > H - 24 && 10 + text_width(hint, 1) > bg.x - 6) hint = "F1 help";
+    draw_text(10, (float)H - 20, hint, UI_FAINT, 1, 1);
 }
 
 /* ---------- help ---------- */
@@ -1412,7 +1414,9 @@ static void draw_wind(void)
     if (BIOMES[G.terrainType].windless) snprintf(b, sizeof b, "NO AIR");
     else snprintf(b, sizeof b, "WIND %.1f", fabsf(G.wind));
     draw_text((float)r.x + 10, (float)r.y + 6, b, fabsf(G.wind) > 6 ? UI_HOT : UI_TEXT, 1, 1);
+    int leftW = text_width(b, 1);
     snprintf(b, sizeof b, "%s%s", BIOMES[G.terrainType].name, G.storm ? "  STORM" : "");
+    if (G.storm && leftW + text_width(b, 1) + 28 > r.w) snprintf(b, sizeof b, "STORM");
     draw_text((float)(r.x + r.w - 10 - text_width(b, 1)), (float)r.y + 6, b, G.storm ? 0x93c5fd : UI_FAINT, 1, 1);
     float cy = (float)(r.y + r.h) - (big ? 16 : 12), cx = (float)r.x + (float)r.w / 2;
     float half = (float)r.w / 2 - 14;
@@ -1453,6 +1457,8 @@ static void draw_banner(void)
     float w = (float)text_width(G.banner, s) + 40;
     float slide = t > 1100 ? (t - 1100) / 200.0f * 60 : 0;
     float y = (float)H * 0.2f - slide;
+    float chipRight = 8 + (ui_layout_scale() == 2 ? 300 : 236) + 8;
+    if (((float)W - w) / 2 < chipRight && y < 90) y = 90 - slide;     /* clear of the turn chip */
     round_rect(((float)W - w) / 2, y - 8, w, (float)(SR_FONT_H * s) + 16, 10, 0x000000, 0.5f * a);
     draw_text_center_shadow((float)W / 2, y, G.banner, G.bannerColor, a, s);
 }
@@ -1489,7 +1495,15 @@ static void draw_turn_chip(void)
 
 static void gauge(float x, float y, float w, float h, float frac, uint32_t col, const char *label, const char *val)
 {
-    draw_text(x, y, label, UI_FAINT, 1, 1);
+    /* narrow frames: the label shrinks to three letters (ANG, POW, ARM)
+     * rather than running into the value */
+    char shortLabel[4];
+    if (text_width(label, 1) + text_width(val, 1) + 6 > (int)w) {
+        snprintf(shortLabel, sizeof shortLabel, "%s", label);
+        label = shortLabel;
+    }
+    if (text_width(label, 1) + text_width(val, 1) + 6 <= (int)w)
+        draw_text(x, y, label, UI_FAINT, 1, 1);
     draw_text(x + w - (float)text_width(val, 1), y, val, UI_TEXT, 1, 1);
     round_rect(x, y + 18, w, h, h / 2, 0x27272a, 1);
     if (frac > 0) round_rect(x, y + 18, w * clampf(frac, 0, 1), h, h / 2, col, 1);
@@ -1601,7 +1615,7 @@ static void draw_store(void)
     char b[160];
     screen_tint(0x05070a, 0.55f);
     Rect tab0 = ui_store_tab(0);
-    Rect p = { tab0.x - 24, 12, 0, H - 24 };
+    Rect p = { tab0.x - 24, 12, 0, H >= 480 ? H - 40 : H - 24 };
     Rect lastTab = ui_store_tab(TAB_COUNT - 1);
     p.w = lastTab.x + lastTab.w + 6 + 24 - p.x;
     panel_box(p, 1);
@@ -1609,10 +1623,13 @@ static void draw_store(void)
     int sp = G.storePlayer < G.numPlayers ? G.storePlayer : 0;
     const Tank *shopper = &G.tanks[sp];
     draw_portrait(portrait_of(shopper), (float)p.x + 14, (float)p.y + 10, big ? 44 : 30, 1);
-    snprintf(b, sizeof b, "ARMORY  %s", shopper->name);
-    draw_text_shadow((float)p.x + (big ? 70 : 52), (float)p.y + 12, b, shopper->color, 1, big ? 2 : 1);
+    float hx = (float)p.x + (big ? 70 : 52);
+    int hs = big ? 2 : 1;
+    draw_text_shadow(hx, (float)p.y + (big ? 12 : 9), "ARMORY", UI_HOT, 1, hs);
+    draw_text_shadow(hx + (float)text_width("ARMORY  ", hs), (float)p.y + (big ? 12 : 9), shopper->name,
+                     shopper->color, 1, hs);
     snprintf(b, sizeof b, "$%d to spend", game_money_left(sp));
-    draw_text((float)p.x + (big ? 70 : 52), (float)p.y + (big ? 46 : 28), b, UI_GOOD, 1, 1);
+    draw_text(hx, (float)p.y + (big ? 46 : 27), b, UI_GOOD, 1, 1);
     Rect done = ui_store_done();
     button(done, "DONE", true, true, UI_GOOD);
 
@@ -1679,7 +1696,9 @@ static void draw_store(void)
     int item = ui_store_item(G.storeCursor);
     const char *about = item < 0 ? UPGRADES[-1 - item].about : WEAPONS[item].about ? WEAPONS[item].about : WEAPONS[item].blurb;
     draw_wrapped((float)d.x + 10, (float)d.y + 6, (float)d.w - 20, about ? about : "", UI_DIM, 1, 17);
-    footer("UP/DOWN pick   RIGHT/+ buy   LEFT/- sell back   TAB tabs   Z reset   ENTER done");
+    /* the hint line sits below the panel; on the smallest frames the panel
+     * fills the height and the keys are on the help pages instead */
+    if (H >= 480) footer("UP/DOWN pick   RIGHT/+ buy   LEFT/- sell back   TAB tabs   Z reset   ENTER done");
 }
 
 /* ---------- pause / game over ---------- */

@@ -56,21 +56,29 @@ check-policy:
 	@PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/neural/check-policy.py
 	@PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/neural/test-check-policy.py
 
-# The test modes keep their options file in a private directory; running
-# them under a sentinel HOME and XDG_CONFIG_HOME proves they never write to
-# the ones they are given.
+# The test modes keep their files in a private directory; running them under
+# a sentinel HOME, XDG_CONFIG_HOME and XDG_DATA_HOME proves they never write
+# to the ones they are given (the saved profile lives in XDG_DATA_HOME). The
+# render test draws every screen at the smallest frame and must write all
+# RENDER_FIXTURES of them.
+RENDER_FIXTURES = 27
 test: $(BIN) $(LAB) check-policy test-cli
 	@sentinel=$$(mktemp -d); trap 'rm -rf "$$sentinel"' EXIT HUP INT TERM; \
-	mkdir "$$sentinel/home" "$$sentinel/config"; \
+	mkdir "$$sentinel/home" "$$sentinel/config" "$$sentinel/data" "$$sentinel/render"; \
 	run() { echo "./$(BIN) $$*"; \
-		HOME="$$sentinel/home" XDG_CONFIG_HOME="$$sentinel/config" ./$(BIN) "$$@"; }; \
-	run --menu-test && run --neural-test && \
+		HOME="$$sentinel/home" XDG_CONFIG_HOME="$$sentinel/config" XDG_DATA_HOME="$$sentinel/data" \
+		./$(BIN) "$$@"; }; \
+	run --unit-test && run --menu-test && run --neural-test && \
 		echo "$(LAB) --self-test" && $(LAB) --self-test && run --selftest 1337 3 && run --selftest 42 2 && \
 		run --selftest 7 2 || exit 1; \
-	if [ -n "$$(find "$$sentinel/home" "$$sentinel/config" -mindepth 1 -print -quit)" ]; then \
-		echo "FAIL: a test mode wrote to HOME or XDG_CONFIG_HOME:" >&2; \
-		find "$$sentinel/home" "$$sentinel/config" -mindepth 1 >&2; exit 1; \
-	fi; echo "PASS: no test mode touched HOME or XDG_CONFIG_HOME"
+	BASHED_EARTH_RENDER_SIZE=640x400 run --render-test 7 "$$sentinel/render" >/dev/null || exit 1; \
+	count=$$(ls "$$sentinel/render"/render_*.ppm | wc -l); \
+	[ "$$count" -eq $(RENDER_FIXTURES) ] || { echo "FAIL: $$count of $(RENDER_FIXTURES) render fixtures" >&2; exit 1; }; \
+	echo "PASS: $$count screens rendered at 640x400"; \
+	if [ -n "$$(find "$$sentinel/home" "$$sentinel/config" "$$sentinel/data" -mindepth 1 -print -quit)" ]; then \
+		echo "FAIL: a test mode wrote to HOME, XDG_CONFIG_HOME or XDG_DATA_HOME:" >&2; \
+		find "$$sentinel/home" "$$sentinel/config" "$$sentinel/data" -mindepth 1 >&2; exit 1; \
+	fi; echo "PASS: no test mode touched HOME, XDG_CONFIG_HOME or XDG_DATA_HOME"
 
 test-cli: $(BIN)
 	@set -eu; \
@@ -105,10 +113,15 @@ test-cli: $(BIN)
 	accept --selftest 0 1; \
 	accept --selftest 4294967295 1; \
 	accept --selftest 1337 1000; \
-	check --render-test bad; \
-	check --render-test 1x; \
-	check --render-test ''; \
-	check --render-test 7 extra; \
+	check --render-test bad .render-cli; \
+	check --render-test 1x .render-cli; \
+	check --render-test '' .render-cli; \
+	check --render-test 7 .render-cli extra; \
+	check --unit-test extra; \
+	check --menu-test extra; \
+	check --neural-test extra; \
+	accept --help; \
+	accept --version; \
 	check --version extra; \
 	check --bogus-option; \
 	rm -rf .render-cli
@@ -121,6 +134,7 @@ sanitize:
 		CFLAGS='-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Werror -std=c11' \
 		LDLIBS='$(KILIX_GAME_KIT_LDLIBS) -fsanitize=address,undefined' $(BIN) $(LAB)
 	$(LAB) --self-test
+	./$(BIN) --unit-test
 	./$(BIN) --menu-test
 	./$(BIN) --neural-test
 	./$(BIN) --selftest 1337 1
