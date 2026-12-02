@@ -35,6 +35,8 @@
 void sound_play(int id, float vol, float pitch) { (void)id; (void)vol; (void)pitch; }
 void sound_loop(int id, bool on, float vol, float pitch) { (void)id; (void)on; (void)vol; (void)pitch; }
 void sound_set_enabled(bool on) { (void)on; }
+void sound_set_volume(float volume) { (void)volume; }
+bool player_neural_ready(void) { return false; }
 
 #define SELECT_SEED 5000000u
 #define SELECT_EPISODES 2000

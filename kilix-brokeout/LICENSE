@@ -22,10 +22,14 @@ SOFTWARE.
 
 ---
 
-The embedded terminal font (src/font8x16.h) is extracted from Debian
-console-setup's Lat15-Fixed16 console font, which Debian declares public
-domain ("All console fonts are public domain by nature"). Its X11-lineage
-permissive notice is preserved in that file's header.
+The bitmap fonts are not part of this directory: they come from soft-raster
+in the shared kilix-game-sdk, whose LICENSE covers them (the 8x16 font is
+from Debian console-setup's public-domain Lat15-Fixed16).
+
+The files under assets/art/ (backdrops, capsule icons, title emblem) are
+original artwork made for this game with an image-generation tool. They are
+dedicated to the public domain under CC0 1.0; their prompts and processing
+are recorded in assets/art/prompts.json and assets/art/PROVENANCE.md.
 
 The files under assets/sfx/ are locally rendered audio. The Foley-derived
 files use only CC0 1.0 source recordings; the remaining files are original

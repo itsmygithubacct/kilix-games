@@ -1,4 +1,5 @@
-/* Entry point: terminal setup, fixed timestep, and headless checks. */
+/* Entry point: terminal setup, the fixed-timestep loop, and the headless
+ * modes (tests and render fixtures). */
 #define _XOPEN_SOURCE 700              /* nftw(), for scratch-storage cleanup */
 #include "kitty_brokeout.h"
 #include <ftw.h>
@@ -12,6 +13,8 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+
+#define VERSION "1.0.0"
 
 static void on_signal(int sig)
 {
@@ -29,7 +32,7 @@ static bool event_matches_letter(const kittykb_event *event, char lower)
 
 static int game_key_from_event(const kittykb_event *event)
 {
-    static const char letters[] = "acdmnpqrsw";
+    static const char letters[] = "acdhmnpqrsw";
     for (size_t i = 0; i < sizeof letters - 1; i++)
         if (event_matches_letter(event, letters[i])) return letters[i];
 
@@ -47,9 +50,10 @@ static int game_key_from_event(const kittykb_event *event)
     }
 }
 
-static bool direction_key(int key)
+static bool repeatable_key(int key)
 {
-    return key == KEY_LEFT || key == KEY_RIGHT || key == 'a' || key == 'd';
+    return key == KEY_LEFT || key == KEY_RIGHT || key == 'a' || key == 'd' ||
+           (G.state != GS_PLAYING && (key == KEY_UP || key == KEY_DOWN));
 }
 
 static bool interrupt_event(const kittykb_event *event)
@@ -73,6 +77,8 @@ static void sleep_ms(double ms)
     nanosleep(&ts, NULL);
 }
 
+/* ---------- headless render fixtures ---------- */
+
 static const char *render_dir = ".";
 
 static void dump_ppm(const char *name)
@@ -88,6 +94,178 @@ static void dump_ppm(const char *name)
     fclose(f);
     printf("wrote %s\n", path);
 }
+
+static void play_ticks(int n)
+{
+    for (int i = 0; i < n; i++) {
+        player_tick();
+        game_tick();
+    }
+}
+
+static void render_setup(int w, int h, unsigned seed)
+{
+    game_init(w, h, seed);
+    G.headless = true;
+    G.renderTest = true;
+    render_init(G.W, G.H);
+}
+
+/* Every screen the game draws, at the default size, plus a small and a large
+   terminal; `make sentinel` counts the fixtures. */
+static int render_test(unsigned seed)
+{
+    render_setup(1000, 640, seed);
+
+    for (int i = 0; i < 30; i++) game_tick();
+    render_frame();
+    dump_ppm("render_title.ppm");
+
+    G.settings.mode = MODE_CAMPAIGN;
+    game_start_run();
+    for (int i = 0; i < 66; i++) game_tick();         /* bricks settle */
+    G.launchAngle = 0.48f;
+    render_frame();
+    dump_ppm("render_ready.ppm");
+
+    G.player = G.controller = PLAYER_NEURAL;
+    play_ticks(240);
+    game_apply_powerup(PU_LASER);
+    game_apply_powerup(PU_WIDE);
+    game_apply_powerup(PU_FIRE);
+    play_ticks(20);
+    render_frame();
+    dump_ppm("render_playing.ppm");
+    G.state = GS_PAUSED;
+    G.pausedFrom = GS_PLAYING;
+    G.pauseRow = PAUSE_SETTINGS;
+    render_frame();
+    dump_ppm("render_paused.ppm");
+    G.state = GS_PLAYING;
+    G.player = G.controller = PLAYER_YOU;
+
+    game_force_level_clear();
+    for (int i = 0; i < 150; i++) game_tick();
+    render_frame();
+    dump_ppm("render_clear.ppm");
+
+    game_force_gameover();
+    for (int i = 0; i < 60; i++) game_tick();
+    render_frame();
+    dump_ppm("render_gameover.ppm");
+
+    /* menus */
+    game_reset_to_title();
+    G.state = GS_SETTINGS;
+    G.returnState = GS_TITLE;
+    G.setRow = SET_DIFFICULTY;
+    render_frame();
+    dump_ppm("render_settings.ppm");
+    G.state = GS_HELP;
+    for (int p = 0; p < HELP_PAGES; p++) {
+        char name[48];
+        G.helpPage = p;
+        render_frame();
+        snprintf(name, sizeof name, "render_help%d.ppm", p + 1);
+        dump_ppm(name);
+    }
+    G.state = GS_RECORDS;
+    G.recordsMode = MODE_ENDLESS;
+    /* sample tables: days count from 1970-01-01, here mid-2026 */
+    records_insert(&G.records, MODE_ENDLESS, 48210, 9, DIFF_NORMAL, 20612);
+    records_insert(&G.records, MODE_ENDLESS, 31775, 6, DIFF_HARD, 20598);
+    records_insert(&G.records, MODE_ENDLESS, 22410, 5, DIFF_NORMAL, 20570);
+    records_insert(&G.records, MODE_ENDLESS, 12040, 3, DIFF_EASY, 20541);
+    records_insert(&G.records, MODE_CAMPAIGN, 96300, 14, DIFF_NORMAL, 20610);
+    G.records.games = 42;
+    G.records.bricks = 6120;
+    G.records.levels = 87;
+    G.records.capsules = 311;
+    G.records.bestCombo = 23;
+    G.records.seconds = 3 * 3600 + 41 * 60;
+    G.records.campaignReached = 14;
+    render_frame();
+    dump_ppm("render_records.ppm");
+
+    /* one level from each zone, a rush wave and the victory screen */
+    for (int z = 0; z < CAMPAIGN_ZONES; z++) {
+        static const int shown[CAMPAIGN_ZONES] = { 4, 13, 24 };
+        char name[48];
+        G.settings.mode = MODE_CAMPAIGN;
+        G.records.campaignReached = CAMPAIGN_LEVELS;
+        G.startZone = z;
+        game_start_run();
+        G.level = shown[z] - 1;
+        game_force_level_clear();
+        game_advance_level();
+        for (int i = 0; i < 40; i++) game_tick();
+        snprintf(name, sizeof name, "render_zone%d.ppm", z + 1);
+        render_frame();
+        dump_ppm(name);
+    }
+    G.settings.mode = MODE_RUSH;
+    G.player = PLAYER_AUTOPILOT;
+    game_start_run();
+    play_ticks(300);
+    G.rushTime = 14.0f;
+    render_frame();
+    dump_ppm("render_rush.ppm");
+    /* the real way in: clear the last level */
+    G.settings.mode = MODE_CAMPAIGN;
+    G.player = PLAYER_YOU;
+    G.startZone = CAMPAIGN_ZONES - 1;
+    game_start_run();
+    G.level = CAMPAIGN_LEVELS;
+    G.score = 186420;
+    game_force_level_clear();
+    game_advance_level();
+    for (int i = 0; i < 40; i++) game_tick();
+    render_frame();
+    dump_ppm("render_victory.ppm");
+    render_shutdown();
+    game_shutdown();
+
+    /* compact and large terminals, and a live resize */
+    render_setup(800, 500, seed);
+    render_frame();
+    dump_ppm("render_small_title.ppm");
+    G.settings.mode = MODE_ENDLESS;
+    G.player = PLAYER_NEURAL;
+    game_start_run();
+    play_ticks(400);
+    render_frame();
+    dump_ppm("render_small_playing.ppm");
+    game_resize(1600, 1000);
+    render_resize(1600, 1000);
+    play_ticks(30);
+    render_frame();
+    dump_ppm("render_resized.ppm");
+    render_shutdown();
+    game_shutdown();
+
+    render_setup(1600, 1000, seed);
+    render_frame();
+    dump_ppm("render_large_title.ppm");
+    render_shutdown();
+    game_shutdown();
+
+    /* plain backdrops, as AUTO draws them when frames travel inline */
+    render_setup(1000, 640, seed);
+    G.inlineFrames = true;
+    G.settings.mode = MODE_CAMPAIGN;
+    G.records.campaignReached = 9;
+    G.startZone = 1;
+    game_start_run();
+    G.player = G.controller = PLAYER_NEURAL;
+    play_ticks(200);
+    render_frame();
+    dump_ppm("render_plain.ppm");
+    render_shutdown();
+    game_shutdown();
+    return 0;
+}
+
+/* ---------- selftest ---------- */
 
 static int selftest(unsigned seed, int ticks)
 {
@@ -145,294 +323,27 @@ static int selftest(unsigned seed, int ticks)
     return 0;
 }
 
-static int input_test(void)
-{
-    int failures = 0;
-#define EXPECT(condition, label) do { \
-    if (!(condition)) { fprintf(stderr, "FAIL: %s\n", label); failures++; } \
-    else printf("PASS: %s\n", label); \
-} while (0)
-    game_init(1000, 640, 1337);
-    G.headless = true;
-    game_start_run();
-
-    float before = G.paddle.x;
-    game_set_held_controls(true, false, true);
-    game_tick();
-    EXPECT(G.paddle.x > before && G.paddle.moveAxis == 1.0f,
-           "held right moves the paddle continuously");
-
-    before = G.paddle.x;
-    game_set_held_controls(true, true, true);
-    game_tick();
-    EXPECT(fabsf(G.paddle.x - before) < 0.001f && G.paddle.moveAxis == 0.0f,
-           "simultaneous opposite directions cancel");
-
-    game_set_held_controls(true, true, false);
-    game_tick();
-    EXPECT(G.paddle.x < before && G.paddle.moveAxis == -1.0f,
-           "releasing right preserves held left");
-
-    before = G.paddle.x;
-    game_set_held_controls(true, false, false);
-    game_tick();
-    EXPECT(fabsf(G.paddle.x - before) < 0.001f && G.paddle.moveAxis == 0.0f,
-           "release stops the paddle immediately");
-
-    G.launchAngle = 0.0f;
-    game_handle_key('a');
-    EXPECT(G.launchAngle < 0.0f,
-           "direction presses retain pre-launch aim adjustment");
-
-    game_set_held_controls(false, false, false);
-    before = G.paddle.x;
-    game_handle_key('d');
-    game_tick();
-    EXPECT(G.paddle.x > before,
-           "legacy press-only fallback retains paddle intent");
-    for (int i = 0; i < 10; i++) game_tick();
-    before = G.paddle.x;
-    game_tick();
-    EXPECT(fabsf(G.paddle.x - before) < 0.001f && G.paddle.moveAxis == 0.0f,
-           "legacy paddle intent expires without release events");
-
-    game_shutdown();
-#undef EXPECT
-    return failures ? 1 : 0;
-}
-
-/* ---------- player and menu tests ---------- */
-
-static const int test_sizes[][2] = {
-    { 1000, 640 }, { 1280, 720 }, { 1600, 900 }, { 1920, 1080 }, { 800, 500 }, { 2560, 1440 },
-    { 3840, 2160 }, { 3440, 1440 }, { 1366, 768 }, { 2000, 600 }
-};
-
-/* One level played from its start, as tools/neural/brokeout_lab.c plays it:
-   0 cleared, 1 ball lost, 2 time up. */
-static int play_level(int player, unsigned seed, int k, int seconds)
-{
-    game_init(test_sizes[k % 10][0], test_sizes[k % 10][1], seed);
-    G.headless = true;
-    G.player = player;
-    game_start_level(1 + (k / 10) % 20);
-    int lives = G.lives, outcome = 2;
-    for (int t = 0; t < seconds * 60; t++) {
-        player_tick();
-        game_tick();
-        if (G.state == GS_LEVEL_CLEAR) { outcome = 0; break; }
-        if (G.lives < lives || G.state == GS_GAMEOVER) { outcome = 1; break; }
-    }
-    return outcome;
-}
-
-static int player_test(void)
-{
-    int failures = 0;
-#define EXPECT(condition, label) do { \
-    if (!(condition)) { fprintf(stderr, "FAIL: %s\n", label); failures++; } \
-    else printf("PASS: %s\n", label); \
-} while (0)
-    EXPECT(player_neural_ready(), "the compiled-in neural player loads");
-    printf("player-test: %s\n", player_neural_status());
-    /* Regression seeds 8000000.. (neither selection nor held-out). */
-    enum { N = 400, SECONDS = 180 };
-    int nc = 0, nl = 0, ac = 0, al = 0;
-    for (int k = 0; k < N; k++) {
-        int n = play_level(PLAYER_NEURAL, 8000000u + (unsigned)k, k, SECONDS);
-        int a = play_level(PLAYER_AUTOPILOT, 8000000u + (unsigned)k, k, SECONDS);
-        nc += n == 0; nl += n == 1;
-        ac += a == 0; al += a == 1;
-    }
-    printf("player-test: %d levels, %d s each: neural cleared %d, lost a ball %d; "
-           "autopilot cleared %d, lost a ball %d\n", N, SECONDS, nc, nl, ac, al);
-    /* Shipped: neural cleared 59 and lost 22; the autopilot cleared 0 and lost 30.
-       Games are deterministic; the margins catch a broken or foreign network. */
-    EXPECT(nc >= ac + 30, "the neural player cleanly clears at least 30 more of 400 levels than the autopilot");
-    EXPECT(nl <= al + 10, "without losing noticeably more balls");
-
-    game_init(1280, 720, 99);
-    G.headless = true;
-    G.player = PLAYER_NEURAL;
-    game_start_run();
-    for (int t = 0; t < 900; t++) { player_tick(); game_tick(); }
-    float x1 = G.paddle.x;
-    int s1 = G.score;
-    game_init(1280, 720, 99);
-    G.headless = true;
-    G.player = PLAYER_NEURAL;
-    game_start_run();
-    for (int t = 0; t < 900; t++) { player_tick(); game_tick(); }
-    EXPECT(G.paddle.x == x1 && G.score == s1, "neural games replay exactly");
-#undef EXPECT
-    return failures ? 1 : 0;
-}
-
-static int menu_test(void)
-{
-    int failures = 0;
-#define EXPECT(condition, label) do { \
-    if (!(condition)) { fprintf(stderr, "FAIL: %s\n", label); failures++; } \
-    else printf("PASS: %s\n", label); \
-} while (0)
-    game_init(1000, 640, 5);
-    G.headless = true;
-    EXPECT(G.state == GS_TITLE && G.menuRow == MENU_START, "the game opens on the main menu");
-    game_handle_key('q');
-    EXPECT(!G.quit, "Q does not quit");
-    game_handle_key(KEY_ESC);
-    EXPECT(!G.quit && G.menuRow == MENU_QUIT, "Esc on the menu selects QUIT without quitting");
-    game_handle_key(KEY_DOWN);                    /* wraps to START */
-    game_handle_key(KEY_DOWN);                    /* PLAYER */
-    game_handle_key(KEY_RIGHT);                   /* YOU -> NEURAL */
-    EXPECT(G.player == PLAYER_NEURAL && G.state == GS_TITLE, "the PLAYER row changes the player");
-    G.menuRow = MENU_START;
-    game_handle_key(KEY_ENTER);
-    EXPECT(G.state == GS_PLAYING && G.controller == PLAYER_NEURAL, "START plays with the chosen player");
-    for (int t = 0; t < 60; t++) { player_tick(); game_tick(); }
-    EXPECT(game_active_ball_count() == 1 && !G.balls[0].attached, "the neural player launches the ball itself");
-    game_handle_key('n');
-    EXPECT(G.controller == PLAYER_YOU, "N takes the paddle");
-    game_handle_key('n');
-    EXPECT(G.controller == PLAYER_NEURAL, "N hands it back");
-    game_handle_key('p');
-    EXPECT(G.state == GS_PAUSED && G.pauseRow == PAUSE_RESUME, "P opens the pause menu");
-    float bx = G.balls[0].x;
-    game_tick();
-    EXPECT(G.balls[0].x == bx, "nothing moves while paused");
-    game_handle_key(KEY_ESC);
-    EXPECT(G.state == GS_PLAYING, "Esc resumes");
-    game_handle_key(KEY_ESC);
-    game_handle_key(KEY_DOWN);                    /* RESTART */
-    game_handle_key(KEY_DOWN);                    /* MAIN MENU */
-    game_handle_key(KEY_ENTER);
-    EXPECT(G.state == GS_TITLE, "the pause menu's MAIN MENU returns to the main menu");
-    G.menuRow = MENU_QUIT;
-    game_handle_key(KEY_ENTER);
-    EXPECT(G.quit, "the main menu's QUIT exits");
-
-    game_init(1000, 640, 5);
-    G.headless = true;
-    game_start_run();
-    game_force_gameover();
-    EXPECT(G.state == GS_GAMEOVER, "a lost game shows the game-over menu");
-    G.overRow = OVER_AGAIN;
-    game_handle_key(KEY_UP);                      /* wraps to QUIT */
-    game_handle_key(KEY_ENTER);
-    EXPECT(G.quit, "the game-over menu's QUIT exits");
-
-    game_init(1000, 640, 5);
-    G.headless = true;
-    game_start_run();
-    game_force_level_clear();
-    game_handle_key(KEY_ESC);
-    EXPECT(G.state == GS_PAUSED, "Esc on the level-clear screen opens the pause menu");
-    game_handle_key(KEY_ESC);
-    EXPECT(G.state == GS_LEVEL_CLEAR, "and Resume returns to the level-clear screen");
-    game_handle_key('p');
-    game_handle_key(KEY_DOWN);
-    game_handle_key(KEY_DOWN);                    /* MAIN MENU */
-    game_handle_key(KEY_ENTER);
-    EXPECT(G.state == GS_TITLE, "the main menu is reachable from a cleared level");
-
-    game_init(1000, 640, 5);
-    G.headless = true;
-    G.player = PLAYER_NEURAL;
-    game_start_run();
-    game_force_level_clear();
-    G.controller = PLAYER_NEURAL;
-    for (int t = 0; t < 200 && G.state == GS_LEVEL_CLEAR; t++) game_tick();
-    EXPECT(G.state == GS_PLAYING && G.level == 2, "a computer player moves on after a clear by itself");
-
-    /* Pausing its clear screen must not use up that wait. */
-    game_init(1000, 640, 5);
-    G.headless = true;
-    G.player = PLAYER_NEURAL;
-    game_start_run();
-    game_force_level_clear();
-    G.controller = PLAYER_NEURAL;
-    for (int t = 0; t < 60; t++) game_tick();         /* 1 s of the 2.2 s wait */
-    game_handle_key('p');
-    for (int t = 0; t < 600; t++) game_tick();        /* 10 s paused */
-    game_handle_key(KEY_ESC);
-    game_tick();
-    EXPECT(G.state == GS_LEVEL_CLEAR, "a long pause on a computer player's clear screen keeps its wait");
-    int waited = 1;
-    while (G.state == GS_LEVEL_CLEAR && waited < 400) { game_tick(); waited++; }
-    EXPECT(G.state == GS_PLAYING && waited >= 60 && waited <= 80,
-           "and the rest of the wait (about 1.2 s) runs after Resume");
-#undef EXPECT
-    return failures ? 1 : 0;
-}
-
-static int render_test(unsigned seed)
-{
-    game_init(1000, 640, seed);
-    G.headless = true;
-    render_init(G.W, G.H);
-
-    render_frame();
-    dump_ppm("render_title.ppm");
-
-    game_start_run();
-    G.launchAngle = 0.48f;
-    render_frame();
-    dump_ppm("render_ready.ppm");
-
-    G.player = G.controller = PLAYER_NEURAL;
-    for (int i = 0; i < 180; i++) {
-        player_tick();
-        game_tick();
-    }
-    render_frame();
-    dump_ppm("render_playing.ppm");
-    G.state = GS_PAUSED;
-    G.pauseRow = PAUSE_MENU;
-    render_frame();
-    dump_ppm("render_paused.ppm");
-    G.state = GS_PLAYING;
-    G.player = G.controller = PLAYER_YOU;
-
-    game_force_level_clear();
-    render_frame();
-    dump_ppm("render_clear.ppm");
-
-    game_force_gameover();
-    render_frame();
-    dump_ppm("render_gameover.ppm");
-
-    render_shutdown();
-    game_shutdown();
-    return 0;
-}
-
 static int sound_test(void)
 {
     bool ok = sound_init();
     if (!ok)
         printf("sound-test: no supported audio sink found; game will run silent\n");
     else
-        printf("sound-test: playing procedural sounds\n");
-
-    sound_play(SND_MENU, 0.5f, 1.0f);
-    sleep_ms(140);
-    sound_play(SND_LAUNCH, 0.55f, 1.0f);
-    sleep_ms(160);
-    sound_play(SND_PADDLE, 0.55f, 1.0f);
-    sleep_ms(140);
-    sound_play(SND_BRICK, 0.55f, 1.0f);
-    sleep_ms(140);
-    sound_play(SND_METAL, 0.55f, 1.0f);
-    sleep_ms(160);
-    sound_play(SND_EXPLODE, 0.75f, 1.0f);
-    sleep_ms(700);
-    sound_play(SND_POWERUP, 0.65f, 1.0f);
-    sleep_ms(350);
-    sound_play(SND_CLEAR, 0.75f, 1.0f);
-    sleep_ms(900);
+        printf("sound-test: playing the sound bank\n");
+    static const struct { int id; int ms; } seq[] = {
+        { SND_MENU, 140 }, { SND_LAUNCH, 160 }, { SND_PADDLE, 140 }, { SND_BRICK, 140 },
+        { SND_METAL, 160 }, { SND_EXPLODE, 700 }, { SND_POWERUP, 350 }, { SND_LASER, 200 },
+        { SND_BAD, 450 }, { SND_LIFE, 650 }, { SND_CLEAR, 900 }
+    };
+    for (size_t i = 0; i < sizeof seq / sizeof seq[0]; i++) {
+        sound_play(seq[i].id, 0.6f, 1.0f);
+        sleep_ms(seq[i].ms);
+    }
     sound_shutdown();
     return 0;
 }
+
+/* ---------- the interactive loop ---------- */
 
 static int run_interactive(void)
 {
@@ -450,38 +361,90 @@ static int run_interactive(void)
     atexit(term_shutdown);
 
     game_init(w, h, (uint32_t)time(NULL));
+    G.inlineFrames = term_inline_frames();     /* after game_init, which clears G */
     render_init(w, h);
     sound_init();
+    sound_set_enabled(G.soundEnabled);
+    sound_set_volume((float)G.settings.volume / 10.0f);
 
     const double frameMs = 1000.0 / 30.0;
     double next = now_ms();
+    bool mouseDown = false;
+    /* KITTY_BROKEOUT_TRACE=FILE: one line of state per frame, for the pty
+       smoke test (tests/pty_smoke.py) and for debugging. */
+    FILE *trace = NULL;
+    const char *tracePath = getenv("KITTY_BROKEOUT_TRACE");
+    if (tracePath && *tracePath) trace = fopen(tracePath, "w");
+    long frame = 0;
 
     while (!G.quit) {
-        kittykb_event event;
         if (term_read_input() < 0) {
             G.quit = true;
             break;
         }
-        bool heldInput = term_has_release_events();
-        bool left = term_key_down('a') || term_key_down(KITTYKB_KEY_LEFT);
-        bool right = term_key_down('d') || term_key_down(KITTYKB_KEY_RIGHT);
+        int nw, nh;
+        if (term_check_resize(&nw, &nh) && nw > 0 && nh > 0) {
+            game_resize(nw, nh);
+            render_resize(nw, nh);
+        }
+
+        int padX = 0, padY = 0;
+        unsigned padPressed = 0u, padHeld = 0u;
+        term_poll_gamepads(&padX, &padY, &padPressed, &padHeld);
+        bool padLeft = padX < -12000, padRight = padX > 12000;
+        bool heldInput = term_has_release_events() || padLeft || padRight;
+        bool left = term_key_down('a') || term_key_down(KITTYKB_KEY_LEFT) || padLeft;
+        bool right = term_key_down('d') || term_key_down(KITTYKB_KEY_RIGHT) || padRight;
         game_set_held_controls(heldInput, left, right);
-        while (term_next_key_event(&event)) {
-            if (event.action == KITTYKB_ACTION_RELEASE) continue;
-            if (interrupt_event(&event)) {
+
+        TermEvent ev;
+        while (term_next_event(&ev)) {
+            if (ev.kind == 2) {
+                if (ev.action == 4) game_mouse_wheel(ev.wheel);
+                else if (ev.action == 1 && ev.button == 1) {
+                    mouseDown = true;
+                    game_mouse_click(ev.mx, ev.my);
+                } else if (ev.action == 2 && (ev.button == 1 || ev.button == 0)) {
+                    mouseDown = false;
+                    game_mouse_move(ev.mx, ev.my);
+                } else if (ev.action == 1 && ev.button == 3 &&
+                           (G.state == GS_PLAYING || G.state == GS_BALL_LOST)) {
+                    game_handle_key('p');
+                } else {
+                    game_mouse_move(ev.mx, ev.my);
+                }
+                continue;
+            }
+            const kittykb_event *event = &ev.key;
+            if (event->action == KITTYKB_ACTION_RELEASE) continue;
+            if (interrupt_event(event)) {
                 G.quit = true;
                 continue;
             }
-            int key = game_key_from_event(&event);
-            if (key < 0 || (event.action == KITTYKB_ACTION_REPEAT &&
-                            !direction_key(key))) continue;
+            int key = game_key_from_event(event);
+            if (key < 0 || (event->action == KITTYKB_ACTION_REPEAT && !repeatable_key(key)))
+                continue;
             game_handle_key(key);
         }
+        if (padPressed) {
+            bool inPlay = G.state == GS_PLAYING || G.state == GS_BALL_LOST || G.state == GS_LEVEL_CLEAR;
+            if (padPressed & PAD_UP) game_handle_key(KEY_UP);
+            if (padPressed & PAD_DOWN) game_handle_key(KEY_DOWN);
+            if (padPressed & PAD_LEFT) game_handle_key(KEY_LEFT);
+            if (padPressed & PAD_RIGHT) game_handle_key(KEY_RIGHT);
+            if (padPressed & (PAD_A | PAD_X)) game_handle_key(KEY_ENTER);
+            if ((padPressed & PAD_B) && !inPlay) game_handle_key(KEY_ESC);
+            if (padPressed & PAD_START) game_handle_key(inPlay ? 'p' : KEY_ENTER);
+        }
+        game_fire_held = term_key_down(' ') || term_key_down(KITTYKB_KEY_UP) ||
+                         term_key_down('w') || mouseDown || (padHeld & (PAD_A | PAD_X));
         if (G.quit) break;
 
-        /* Two simulation ticks per frame; a computer player decides on each
-           one, exactly as it was trained. */
-        for (int tick = 0; tick < 2; tick++) {
+        /* Two simulation ticks per 30 Hz frame (one in the slow-motion beat
+           after a clear); a computer player decides on every tick, exactly as
+           it was trained. */
+        int ticks = G.slowMo > 0.0f ? 1 : 2;
+        for (int tick = 0; tick < ticks; tick++) {
             if (!player_tick() && G.controller == PLAYER_YOU)
                 game_set_held_controls(heldInput, left, right);
             game_tick();
@@ -489,6 +452,18 @@ static int run_interactive(void)
 
         render_frame();
         term_present(render_fb(), G.W, G.H);
+        if (trace) {
+            float pc = G.paddle.x + G.paddle.w * 0.5f;
+            fprintf(trace, "frame=%ld state=%d w=%d h=%d mode=%d level=%d score=%d lives=%d "
+                    "menu=%d set=%d volume=%d paddle=%.1f playx=%.1f playw=%.1f attached=%d "
+                    "balls=%d demo=%d muted=%d inline=%d\n",
+                    frame, G.state, G.W, G.H, G.mode, G.level, G.score, G.lives, G.menuRow,
+                    G.setRow, G.settings.volume, pc, G.playX, G.playW,
+                    G.balls[0].active && G.balls[0].attached, game_active_ball_count(),
+                    G.demo, G.settings.muted, G.inlineFrames);
+            fflush(trace);
+        }
+        frame++;
 
         next += frameMs;
         double wait = next - now_ms();
@@ -496,6 +471,9 @@ static int run_interactive(void)
         sleep_ms(wait);
     }
 
+    if (trace) fclose(trace);
+    game_abandon_run();
+    profile_save();
     sound_shutdown();
     render_shutdown();
     game_shutdown();
@@ -503,9 +481,10 @@ static int run_interactive(void)
 }
 
 /* Every non-interactive mode runs against scratch storage. game_init() opens
-   the high-score store (and may migrate a legacy file in place) before any
-   caller could mark the game headless, so the isolation has to happen before
-   the first game_init(): point XDG data and state at a fresh directory. */
+   the profile and the high-score store (and may migrate a legacy file in
+   place) before any caller could mark the game headless, so the isolation has
+   to happen before the first game_init(): point XDG data and state at a fresh
+   directory. */
 static char scratch_dir[PATH_MAX];   /* under $TMPDIR (default /tmp) */
 
 static int remove_entry(const char *path, const struct stat *st, int type, struct FTW *ftw)
@@ -541,7 +520,7 @@ static bool headless_mode(const char *arg)
 {
     static const char *const modes[] = {
         "--selftest", "--input-test", "--render-test", "--sound-test", "--player-test",
-        "--menu-test"
+        "--menu-test", "--rules-test"
     };
     for (size_t i = 0; i < sizeof modes / sizeof modes[0]; i++)
         if (!strcmp(arg, modes[i])) return true;
@@ -570,6 +549,22 @@ static bool parse_ticks_arg(const char *text, int *value)
     return true;
 }
 
+static void usage(FILE *out)
+{
+    fprintf(out,
+            "usage: kitty-brokeout [option]\n"
+            "  (no option)                play in a kitty-graphics terminal\n"
+            "  --help                     this text\n"
+            "  --version                  print the version\n"
+            "  --selftest [SEED [TICKS]]  autopilot soak test\n"
+            "  --render-test [SEED [DIR]] write PPM screenshots of every screen into DIR\n"
+            "  --rules-test               rules, levels, capsules, records and resize checks\n"
+            "  --input-test | --menu-test | --player-test | --sound-test\n"
+            "environment: KITTY_BROKEOUT_ASSETS (asset directory),\n"
+            "             KITTY_BROKEOUT_SKIP_PROBE (skip the graphics probe),\n"
+            "             KITTY_BROKEOUT_TRACE (write a state line per frame to a file)\n");
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && headless_mode(argv[1]) && !isolate_storage()) return 1;
@@ -583,9 +578,7 @@ int main(int argc, char **argv)
         }
         return selftest(seed, ticks);
     }
-    if (argc == 2 && !strcmp(argv[1], "--input-test")) {
-        return input_test();
-    }
+    if (argc == 2 && !strcmp(argv[1], "--input-test")) return tests_input();
     if (argc > 1 && !strcmp(argv[1], "--render-test")) {
         unsigned seed = 1337;
         if (argc > 4 || (argc > 2 && !parse_uint_arg(argv[2], &seed))) {
@@ -595,16 +588,21 @@ int main(int argc, char **argv)
         if (argc > 3) render_dir = argv[3];   /* default: the current directory */
         return render_test(seed);
     }
-    if (argc == 2 && !strcmp(argv[1], "--sound-test"))
-        return sound_test();
-    if (argc > 1 && !strcmp(argv[1], "--player-test")) return player_test();
-    if (argc > 1 && !strcmp(argv[1], "--menu-test")) return menu_test();
+    if (argc == 2 && !strcmp(argv[1], "--sound-test")) return sound_test();
+    if (argc > 1 && !strcmp(argv[1], "--player-test")) return tests_player();
+    if (argc > 1 && !strcmp(argv[1], "--menu-test")) return tests_menu();
+    if (argc == 2 && !strcmp(argv[1], "--rules-test")) return tests_rules();
     if (argc == 2 && !strcmp(argv[1], "--version")) {
-        printf("kitty-brokeout 0.2.0\n");
+        printf("kitty-brokeout " VERSION "\n");
+        return 0;
+    }
+    if (argc == 2 && (!strcmp(argv[1], "--help") || !strcmp(argv[1], "-h"))) {
+        usage(stdout);
         return 0;
     }
     if (argc > 1) {
         fprintf(stderr, "kitty-brokeout: unknown option '%s'\n", argv[1]);
+        usage(stderr);
         return 2;
     }
     return run_interactive();
