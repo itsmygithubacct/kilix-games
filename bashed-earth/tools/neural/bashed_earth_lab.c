@@ -49,6 +49,7 @@
 
 /* The lab links game.o without the terminal, renderer or mixer. */
 void sound_play(int id, float vol, float pitch) { (void)id; (void)vol; (void)pitch; }
+void sound_play_at(int id, float vol, float pitch, float x) { (void)id; (void)vol; (void)pitch; (void)x; }
 void sound_set_enabled(bool on) { (void)on; }
 
 #define TRAIN_SEED 1000000u

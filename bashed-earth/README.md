@@ -1,133 +1,193 @@
 # Bashed Earth
 
-Turn-based artillery combat in your terminal, in the grand tradition of
-Scorched Earth and Worms — rendered as real pixels via the **kitty
-graphics protocol**. No SDL, no X11, no ncurses: the whole game is a
-software-rasterized, antialiased framebuffer zlib-compressed and streamed
-to the terminal as base64 APC escape sequences at a steady 30 fps
-(double-buffered image ids + DEC 2026 synchronized updates, so no flicker;
-encoding runs on its own thread, so no stutter).
+Turn-based artillery across six worlds, drawn as real pixels in your
+terminal. Every grain of the battlefield is simulated: craters slump, sand
+pours, lakes fill in the rain, ice sheets break loose, and lava sets into
+glass where it meets water. Pick a weapon, read the wind, and lob it over
+the hill.
 
-Built for [kilix](https://github.com/itsmygithubacct/kilix) (and any
-kitty-protocol terminal: kitty, ghostty, wezterm...). **Linux only.**
+The game is a software-rasterized framebuffer streamed to the terminal with
+the **kitty graphics protocol**. It needs no SDL, X11 or ncurses. It runs at
+a steady 30 fps (60 Hz physics) in [kilix](https://github.com/itsmygithubacct/kilix)
+and in other kitty-protocol terminals: kitty, ghostty, WezTerm.
+**Linux only.**
 
-![Bashed Earth: a nuke detonates while napalm burns on the hillside](docs/screenshot.png)
+![The title screen](docs/screenshots/title.png)
+
+![Sky Strike bombs falling on the canyon mesas](docs/screenshots/battle.png)
+
+| | |
+|---|---|
+| ![The armory](docs/screenshots/store.png) | ![A campaign briefing](docs/screenshots/briefing.png) |
+| ![Frost on the tundra](docs/screenshots/tundra.png) | ![Lava fields under falling ash](docs/screenshots/volcano.png) |
 
 ## Features
 
-- **Falling-sand destructible terrain** — 1px cellular automaton with
-  grass/sand/ice worlds, lakes, flowing water, snow, and ice that shatters
-  into avalanches when explosions cut it loose
-- **15 weapons** — from the Baby Missile to the Nuke: Triple, Bouncy,
-  Roller (rolls downhill into dug-in tanks), Drill, Digger, Napalm
-  (spreads burning fire that creeps downhill and is doused by water),
-  Dirt, MIRV, plus Raft / Parachute / Shield utility items
-- **Weapon store & economy** — $10k per match, leftover cash and unused
-  ammo carry across matches, winner bonus, multi-match scoreboard
-- **5 AI personalities** — Aggressive, Defensive, Tactical, Balanced,
-  Trickster; each with its own shopping list, weapon priorities, aim
-  accuracy, taunts, and name pool
-- **A neural gunner** — a sixth opponent, Neural, whose weapon, barrel angle
-  and power come from a small trained network in one step, with no
-  trajectory search. It won 93.7% of 2,000 held-out duels against the five
-  classic personalities. Set Player 1 to Neural to watch it play
-  ([below](#neural-gunner))
-- **Weather** — wind that pushes shells, rain that fills craters, snow
-  that buries ice worlds
-- **Hazards** — fall damage (parachutes save you), buried-alive damage,
-  self-hits, and a stalemate rule so dug-in wars end
-- **Locally generated sound bank** — 15 reviewed shot, explosion, impact,
-  splash, ricochet, drill, UI, and victory WAVs load at startup; any missing
-  or invalid asset uses the built-in synthesized fallback. Everything is
-  mixed live and streamed to whatever audio sink your system has
-  (`pacat` / `pw-play` / `aplay` / sox `play`); silently disabled if none
+- **Six worlds with their own physics.** Meadow, Desert and Tundra (the
+  classic three), plus Volcanic (basalt, falling ash and lava pools that burn
+  tanks), the Moon (half gravity and no air) and Canyon (banded mesas whose
+  hard rock shelves shrug off the edge of a blast).
+- **Twenty-five weapons and items**, from the free Pea Shell and Tracer to
+  the Sunburst. Cluster, Seeker, Lance, Tremor, Sky Strike, Frost, Warp,
+  Firegel, Auger, Splitter and more. Items include the Raft, Chute, Shield,
+  Fuel (drive your tank) and the Repair Kit.
+- **Weather**: wind, rain, snow, ash and thunderstorms whose lightning finds
+  the high ground.
+- **CPU opponents** with five personalities, each with its own shopping list
+  and taunts, at four skill levels from Easy to Expert. A sixth, the
+  **neural gunner**, aims with a small trained network
+  ([below](#the-neural-gunner)).
+- **The armory between matches**: weapons, items and four upgrades that last
+  the whole series (Armor Plate, Gyro Sight, Heavy Treads, Shock Springs).
+  Damage and kills pay, and leftover cash and ammo carry over.
+- **A twelve-battle campaign** across all six worlds, each battle briefed by
+  an enemy commander, with up to three stars a battle.
+- **Skirmish and hot-seat** for up to four tanks, in any mix of humans and
+  CPUs, over a series of 1 to 10 matches or an endless one.
+- **Juice**: swelling fireballs, debris in the colour of the ground it came
+  from, dust waves, embers, scorch marks, steam, beams and lightning,
+  directional screen shake, hit-stop on big hits and slow motion on kills.
+- **Sound**: a synthesized effects bank, stereo panning, and two music loops
+  composed when the game starts.
+- **A complete front end**: title screen, settings, five pages of help,
+  lifetime records, transitions, and an attract demo when the title is left
+  alone.
+- **Keyboard, mouse and gamepad.**
 
-## Build
+## Requirements
 
-Linux only. Needs gcc or clang, zlib, libm, and pthreads:
+- Linux.
+- A terminal that speaks the kitty graphics protocol: kilix, kitty, ghostty
+  or WezTerm. Frames are 640x400 to 1600x1000 pixels; a window of about
+  100x30 cells or more is comfortable.
+- To build: a C11 compiler (gcc or clang), make, zlib, libm and pthreads.
+  On Debian or Ubuntu: `sudo apt install build-essential zlib1g-dev`.
+- Optional: an audio sink on the `PATH` (`pacat`, `pw-play`, `aplay` or
+  sox's `play`). Without one the game is silent.
+- Optional: a Linux joystick device (`/dev/input/js*`) for a gamepad.
+
+## Build and play
 
 ```sh
+git clone --recursive https://github.com/itsmygithubacct/bashed-earth.git
+cd bashed-earth
 make
 ./bashed-earth
 ```
 
-Sound plays through the first available CLI sink (`pacat`, `pw-play`,
-`aplay`, or sox's `play`) — no sink, no sound, no problem.
+`make` builds the game and the shared SDK libraries pinned under
+`third_party/`. In the kilix-games collection, `kilix games play bashed-earth`
+runs it too.
+
+The art is loaded from `assets/` next to the binary. Set
+`BASHED_EARTH_ASSETS` to use another folder. Every image is optional: if one
+is missing, the game says so at start-up and draws a plain stand-in.
 
 ## Controls
 
+**Keyboard**
+
 | Key | Action |
 |-----|--------|
-| Left / Right | aim barrel |
-| Up / Down | power |
+| Left / Right | turn the barrel (hold to sweep where the terminal reports key releases) |
+| Up / Down | more or less power |
+| Shift + arrows | steps of five |
 | Space / Enter | fire |
-| 1-0 | weapon hotkeys |
-| D / R | Drill / Roller |
-| Tab | cycle weapons |
-| M | toggle sound |
-| Esc / P | pause menu: resume, main menu, quit |
+| Tab / Shift+Tab, E / Q | next / previous weapon |
+| 1 - 0 | quick weapons |
+| W | the weapon grid |
+| A / D | drive (needs Fuel) |
+| H | use a Repair Kit |
+| Esc / P | pause: resume, help, settings, main menu, quit |
+| F1 | help |
+| M | mute |
 
-Menus: arrows to navigate, Left/Right to change values, Enter to confirm.
-The game is left through QUIT on the start, pause or match-over menu (Esc on
-the start menu jumps to QUIT); Ctrl+C also exits and restores the terminal.
-In the pause and match-over menus only Enter confirms, since Space fires.
-When nobody human is playing (Player 1 set to Neural), the match-over menu
-counts down six seconds and starts the next match; any key stops it.
-Options persist to `~/.config/bashed-earth.conf` (`$XDG_CONFIG_HOME` if set).
+In the armory: Up / Down pick, Right or + buys, Left or - sells back, Tab or
+1-3 switch tabs, Z undoes this visit, Enter is done.
 
-## Neural gunner
+**Mouse**: drag on the field to aim (the direction is the barrel, the
+distance the power), click FIRE or right-click to fire, click the weapon
+panel for the grid, and use the wheel to cycle weapons. Every menu is
+clickable, and the wheel changes a setting.
 
-Each opponent row cycles Off, AI: Random, the five classic personalities and
-**Neural**; the Player 1 row switches between You and **Neural (watch)**,
-which plays every seat by itself. Random still picks among the five classic
-personalities only.
+**Gamepad**: the stick or d-pad aims, A fires, LB / RB cycle weapons, Y opens
+the weapon grid, X uses a Repair Kit, Start pauses, and B goes back.
 
-On its turn Neural picks its target by the classic rule (the weakest tank),
-reads 44 numbers about the shot (the target's offset, the wind, 20 terrain
-heights along and past the line of fire, both tanks' health and cover, its
-ammo) and a 44-64-64-14 network answers with a weapon, an angle and a power.
-It shops like Balanced. If its policy ever failed to load it would play as
-Balanced. The network, how it was trained, and the full evaluation are in
+The game exits through Quit on the title, pause or match-over menus (Esc on
+the title moves to Quit). Ctrl+C also exits and restores the terminal. In the
+pause and match-over menus only Enter confirms, since Space fires.
+
+## Settings and saved progress
+
+Settings (volume, music, CPU skill, screen shake, particles, backdrop,
+mouse, aim guide, CPU speed), the skirmish setup, lifetime records and
+campaign progress are saved in one checksummed file,
+`$XDG_DATA_HOME/bashed-earth/profile` (normally
+`~/.local/share/bashed-earth/profile`), written crash-safely. A 1.x
+`~/.config/bashed-earth.conf` is read once if no profile exists yet.
+
+**Backdrop** chooses the painted skies or plain gradient ones. Auto uses
+painted skies when frames travel through shared memory, and plain ones when
+frames are sent inline (over SSH, for example), where every byte counts.
+
+## The neural gunner
+
+Set a seat to **CPU: Neural** in the skirmish setup, or set Player 1 to it to
+watch it play. On its turn it picks the weakest tank as its target, as the
+other CPUs do. It reads 44 numbers about the shot: the target's offset, the
+wind, 20 terrain heights along the line of fire, both tanks' health and
+cover, and its ammo. A 44-64-64-14 network then answers with a weapon, an
+angle and a power in one step, with no trajectory search. It won 93.7% of
+2,000 held-out duels against the five classic personalities. The network,
+its training and the evaluation are in
 [tools/neural/README.md](tools/neural/README.md).
 
 ## Development
 
 ```sh
-make test                          # neural checks + headless AI-vs-AI selftests
-./bashed-earth --menu-test         # menu-only exits, pause, match-over menu and countdown
+make test                          # every check below, plus the neural lab and policy checks
+./bashed-earth --unit-test         # rules, economy, every weapon and world, campaign, profile
+./bashed-earth --menu-test         # the front end, the shop, pause, game over, mouse, gamepad, demo
 ./bashed-earth --neural-test       # the gunner loads, plays and replays; fixed duels
-./bashed-earth --selftest 42 3     # specific seed, 3 matches
-./bashed-earth --render-test 7     # dump render_*.ppm screenshots
-BE_DEBUG=1 ./bashed-earth --selftest 1 1   # tick-by-tick state trace
+./bashed-earth --selftest 42 3     # three headless CPU matches from seed 42
+./bashed-earth --render-test 7 out # every screen as out/render_*.ppm
+BASHED_EARTH_RENDER_SIZE=640x400 ./bashed-earth --render-test 7 out   # at another size
+make pty-smoke                     # the real game on a pseudo-terminal: keys, mouse, resize, quit
+make sanitize                      # the checks under ASan and UBSan
 ```
 
-The selftest plays full 4-AI matches headlessly (store, combat, economy,
-carry-over) and checks invariants — no terminal needed, so it runs in CI.
-Test modes keep their options file in a private temporary directory, and
-`make test` runs them under a sentinel `HOME` and `XDG_CONFIG_HOME` and fails
-if anything is written there. `make sanitize` repeats the checks under
-ASan+UBSan.
-
-## Architecture
+The tests need no terminal, so they run in CI. The pty smoke test plays
+the real binary on a pseudo-terminal: it decodes the frames, drives the
+menus, a skirmish and a resize, and checks a per-frame state line that
+`BASHED_EARTH_TRACE=file` writes. Each test mode runs with a
+private `HOME` and data folder, and `make test` fails if any of them writes to
+the ones it was given.
 
 | File | Role |
 |------|------|
-| `src/term.c` | key decoding around the vendored `kitty-framebuffer` session |
-| `src/terrain.c` | falling-sand automaton with per-row active-span tracking |
-| `src/game.c` | tanks, projectiles, flames, explosions, AI, store, turn flow |
-| `src/neural.c` | the neural gunner: features, aim, and the embedded policy (`src/neural_policy_blob.h`) |
-| `src/render.c` | scene, HUD, menus, and Scale2x/3x text over vendored `soft-raster` primitives |
-| `src/sound.c` | reviewed WAV bank + procedural fallback routed through vendored `pcm-mixer` |
-| `src/config.c` | weapon/AI/color data tables |
-| `src/main.c` | 30 fps loop (60 Hz logic), selftest, render-test, neural-test |
-| `tools/neural/` | the gunner's training and evaluation lab and policy tooling |
+| `src/game.c` | the simulation: tanks, shells, explosions, weather, turns, the shop's rules |
+| `src/ai.c` | CPU buying, target choice and aim at each skill level |
+| `src/neural.c` | the neural gunner and its embedded policy |
+| `src/terrain.c` | the falling-sand automaton and its materials |
+| `src/campaign.c` | the twelve battles and their scoring |
+| `src/config.c` | weapons, upgrades, personalities, worlds and colours |
+| `src/ui.c` | menus, the shop, input from keys, mouse and gamepad, the demo |
+| `src/render.c` | the scene, effects, HUD and every screen |
+| `src/art.c` | finding and loading the PNG art |
+| `src/profile.c` | the saved settings, records and campaign |
+| `src/sound.c` | the synthesized effects and music, mixed in stereo |
+| `src/term.c` | the terminal session: frames, keys, mouse, resize, gamepads |
+| `src/main.c`, `src/tests.c` | the loop and the test modes |
+| `tools/neural/` | the gunner's training and evaluation lab |
 
-The four shared runtime libraries are pinned under `third_party/`, so a
-normal checkout remains self-contained.
+The shared runtime libraries (kitty terminal session, software rasterizer,
+PCM mixer, state files and PNG decoding) come from the kilix game SDK, pinned
+under `third_party/`.
 
 ## License
 
-Code is MIT; the shipped SFX bank is CC0-derived. See [LICENSE](LICENSE) and
-[the per-file audio provenance](docs/audio-provenance.json). The embedded terminal font comes from
-Debian console-setup's public-domain console fonts (details in
-`third_party/soft-raster/src/font8x16.h`).
+The code is MIT; see [LICENSE](LICENSE). The art was generated for this
+project ([assets/art/PROVENANCE.md](assets/art/PROVENANCE.md)). The 1.x sound
+bank is CC0-derived ([docs/audio-provenance.json](docs/audio-provenance.json));
+every other sound and both music loops are synthesized in `src/sound.c`. The
+terminal font comes from Debian console-setup's public-domain console fonts.

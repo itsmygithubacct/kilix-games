@@ -9,24 +9,34 @@ KILIX_GAME_KIT_DIR ?= third_party/kilix-game-kit
 # games never share objects built with different flags.
 KILIX_GAME_KIT_BUILD_DIR ?= $(CURDIR)/build/kilix-game-kit
 include $(KILIX_GAME_KIT_DIR)/mk/game-kit.mk
+# PNG art is decoded by kilix-assets, also built per game.
+KILIX_ASSETS_DIR ?= third_party/kilix-game-sdk/kilix-assets
+KILIX_ASSETS_BUILD_DIR ?= $(CURDIR)/build/kilix-assets
+include $(KILIX_ASSETS_DIR)/mk/kilix-assets.mk
 override CPPFLAGS += -D_DEFAULT_SOURCE -D_POSIX_C_SOURCE=200809L \
-	$(KILIX_GAME_KIT_CPPFLAGS)
+	$(KILIX_GAME_KIT_CPPFLAGS) $(KILIX_ASSETS_CPPFLAGS)
 CFLAGS  ?= -O2 -Wall -Wextra -std=c11
-LDLIBS   = $(KILIX_GAME_KIT_LDLIBS)
+LDLIBS   = $(KILIX_ASSETS_LDLIBS) $(KILIX_GAME_KIT_LDLIBS)
+LIBS     = $(KILIX_ASSETS_LIB) $(KILIX_GAME_KIT_LIB)
 
-SRC = src/main.c src/game.c src/neural.c src/terrain.c src/render.c src/term.c src/config.c src/sound.c
+SRC = src/main.c src/game.c src/ai.c src/neural.c src/terrain.c src/campaign.c src/config.c \
+	src/render.c src/art.c src/ui.c src/profile.c src/term.c src/sound.c src/tests.c
 OBJ = $(SRC:.c=.o)
 BIN = bashed-earth
+# The simulation on its own, for the neural lab.
+SIM_OBJ = src/game.o src/ai.o src/neural.o src/terrain.o src/campaign.o src/config.o
 
 all: $(BIN)
 
-$(BIN): $(OBJ) $(KILIX_GAME_KIT_LIB)
-	$(CC) $(CFLAGS) -o $@ $(OBJ) $(KILIX_GAME_KIT_LIB) $(LDLIBS)
+$(BIN): $(OBJ) $(LIBS)
+	$(CC) $(CFLAGS) -o $@ $(OBJ) $(LIBS) $(LDLIBS)
 
 src/%.o: src/%.c src/bashed_earth.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
 src/render.o: $(SOFT_RASTER_DIR)/include/soft_raster.h
+src/art.o: $(KILIX_ASSETS_DIR)/include/kilix_assets.h
+src/profile.o: $(KILIX_STATE_DIR)/include/kilix_state.h
 src/neural.o: src/neural_policy_blob.h
 src/sound.o: $(PCM_MIXER_DIR)/include/pcmmix_bank.h
 src/term.o: $(KITTY_KEYBOARD_DIR)/include/kitty_keyboard.h \
@@ -36,7 +46,7 @@ src/term.o: $(KITTY_KEYBOARD_DIR)/include/kitty_keyboard.h \
 # Headless training/evaluation lab for the neural gunner (not part of `all`);
 # see tools/neural/README.md.
 LAB = tools/neural/bashed-earth-lab
-LAB_OBJ = src/game.o src/neural.o src/terrain.o src/config.o
+LAB_OBJ = $(SIM_OBJ)
 lab: $(LAB)
 $(LAB): tools/neural/bashed_earth_lab.c $(LAB_OBJ) src/bashed_earth.h $(KILIX_GAME_KIT_LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc -o $@ tools/neural/bashed_earth_lab.c $(LAB_OBJ) \
@@ -46,21 +56,34 @@ check-policy:
 	@PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/neural/check-policy.py
 	@PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/neural/test-check-policy.py
 
-# The test modes keep their options file in a private directory; running
-# them under a sentinel HOME and XDG_CONFIG_HOME proves they never write to
-# the ones they are given.
+# The test modes keep their files in a private directory; running them under
+# a sentinel HOME, XDG_CONFIG_HOME and XDG_DATA_HOME proves they never write
+# to the ones they are given (the saved profile lives in XDG_DATA_HOME). The
+# render test draws every screen at the smallest frame and must write all
+# RENDER_FIXTURES of them.
+RENDER_FIXTURES = 27
 test: $(BIN) $(LAB) check-policy test-cli
 	@sentinel=$$(mktemp -d); trap 'rm -rf "$$sentinel"' EXIT HUP INT TERM; \
-	mkdir "$$sentinel/home" "$$sentinel/config"; \
+	mkdir "$$sentinel/home" "$$sentinel/config" "$$sentinel/data" "$$sentinel/render"; \
 	run() { echo "./$(BIN) $$*"; \
-		HOME="$$sentinel/home" XDG_CONFIG_HOME="$$sentinel/config" ./$(BIN) "$$@"; }; \
-	run --menu-test && run --neural-test && \
+		HOME="$$sentinel/home" XDG_CONFIG_HOME="$$sentinel/config" XDG_DATA_HOME="$$sentinel/data" \
+		./$(BIN) "$$@"; }; \
+	run --unit-test && run --menu-test && run --neural-test && \
 		echo "$(LAB) --self-test" && $(LAB) --self-test && run --selftest 1337 3 && run --selftest 42 2 && \
 		run --selftest 7 2 || exit 1; \
-	if [ -n "$$(find "$$sentinel/home" "$$sentinel/config" -mindepth 1 -print -quit)" ]; then \
-		echo "FAIL: a test mode wrote to HOME or XDG_CONFIG_HOME:" >&2; \
-		find "$$sentinel/home" "$$sentinel/config" -mindepth 1 >&2; exit 1; \
-	fi; echo "PASS: no test mode touched HOME or XDG_CONFIG_HOME"
+	BASHED_EARTH_RENDER_SIZE=640x400 run --render-test 7 "$$sentinel/render" >/dev/null || exit 1; \
+	count=$$(ls "$$sentinel/render"/render_*.ppm | wc -l); \
+	[ "$$count" -eq $(RENDER_FIXTURES) ] || { echo "FAIL: $$count of $(RENDER_FIXTURES) render fixtures" >&2; exit 1; }; \
+	echo "PASS: $$count screens rendered at 640x400"; \
+	if [ -n "$$(find "$$sentinel/home" "$$sentinel/config" "$$sentinel/data" -mindepth 1 -print -quit)" ]; then \
+		echo "FAIL: a test mode wrote to HOME, XDG_CONFIG_HOME or XDG_DATA_HOME:" >&2; \
+		find "$$sentinel/home" "$$sentinel/config" "$$sentinel/data" -mindepth 1 >&2; exit 1; \
+	fi; echo "PASS: no test mode touched HOME, XDG_CONFIG_HOME or XDG_DATA_HOME"
+	@$(MAKE) --no-print-directory pty-smoke
+
+# The real game on a pseudo-terminal, driven by keys, mouse and a resize.
+pty-smoke: $(BIN)
+	@PYTHONDONTWRITEBYTECODE=1 timeout 300 $(PYTHON) tests/pty_smoke.py ./$(BIN)
 
 test-cli: $(BIN)
 	@set -eu; \
@@ -95,10 +118,15 @@ test-cli: $(BIN)
 	accept --selftest 0 1; \
 	accept --selftest 4294967295 1; \
 	accept --selftest 1337 1000; \
-	check --render-test bad; \
-	check --render-test 1x; \
-	check --render-test ''; \
-	check --render-test 7 extra; \
+	check --render-test bad .render-cli; \
+	check --render-test 1x .render-cli; \
+	check --render-test '' .render-cli; \
+	check --render-test 7 .render-cli extra; \
+	check --unit-test extra; \
+	check --menu-test extra; \
+	check --neural-test extra; \
+	accept --help; \
+	accept --version; \
 	check --version extra; \
 	check --bogus-option; \
 	rm -rf .render-cli
@@ -111,6 +139,7 @@ sanitize:
 		CFLAGS='-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Werror -std=c11' \
 		LDLIBS='$(KILIX_GAME_KIT_LDLIBS) -fsanitize=address,undefined' $(BIN) $(LAB)
 	$(LAB) --self-test
+	./$(BIN) --unit-test
 	./$(BIN) --menu-test
 	./$(BIN) --neural-test
 	./$(BIN) --selftest 1337 1
@@ -119,4 +148,4 @@ sanitize:
 clean:
 	rm -f $(OBJ) $(BIN) $(LAB)
 
-.PHONY: all test clean lab check-policy sanitize test-cli
+.PHONY: all test clean lab check-policy sanitize test-cli pty-smoke

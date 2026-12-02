@@ -1,0 +1,141 @@
+{
+  "title.png": {
+    "tool": "OpenAI built-in image_gen.imagegen",
+    "model": "Not disclosed by the built-in tool",
+    "prompt": "Use case: stylized-concept. Asset type: splash-screen key art for an original turn-based artillery game. Dramatic wide landscape at dusk, cinematic, heroic and a little playful. Two small, original stylized artillery tanks face inward on opposite rolling hilltops, one with warm red-orange accents on the left and the other with cool blue accents on the right. Glowing shell trails arc across a deep orange-to-violet sky and cross. Stage the brightest parts of the trails outside the upper-center menu area. A fiery explosion blooms on a distant ridge with a scattering of debris and billowing smoke. Include scorched craters in the shadowed foreground. Leave the upper-center third calm and dark with very few details for an overlaid title and menu. Painterly digital illustration with rich but slightly muted colors, broad brush shapes, soft atmospheric depth, legible silhouettes, and a cohesive illustrated game-art finish that reads at small sizes. Landscape canvas, 8:5 (1600 × 1000), full bleed. Entirely original. No visible text, letters, numbers, markings, logos, watermarks, signatures, interface, frames, or franchise imagery."
+  },
+  "sky_meadow.png": {
+    "tool": "OpenAI built-in image_gen.imagegen",
+    "model": "Not disclosed by the built-in tool",
+    "prompt": "Use case: stylized-concept. Asset type: static sky backdrop for an original turn-based artillery game, behind a separate destructible terrain layer that covers the bottom 30–60% of the screen. Paint sky and very distant scenery only. Keep the middle band calm and moderately dark so small bright sprites and white text remain legible. Keep the entire bottom 40% soft and low contrast, using only distant haze and faint far silhouettes. No foreground or midground ground plane, tanks, people, or buildings. Early morning over green rolling country, with a pale gold sunrise, soft cumulus clouds, and faint blue-green distant hills. Keep the sunrise glow gentle and largely off-center. Painterly digital illustration with rich but slightly muted colors, broad brush shapes, soft atmospheric depth, legible silhouettes, and a cohesive illustrated game-art finish that reads at small sizes. Landscape canvas, 8:5 (1600 × 1000), full bleed. Entirely original. No visible text, letters, numbers, markings, logos, watermarks, signatures, interface, frames, or franchise imagery."
+  },
+  "sky_desert.png": {
+    "tool": "OpenAI built-in image_gen.imagegen",
+    "model": "Not disclosed by the built-in tool",
+    "prompt": "Use case: stylized-concept. Asset type: static sky backdrop for an original turn-based artillery game, behind a separate destructible terrain layer that covers the bottom 30–60% of the screen. Paint sky and very distant scenery only. Keep the middle band calm and moderately dark so small bright sprites and white text remain legible. Keep the entire bottom 40% soft and low contrast, using only distant haze and faint far silhouettes. No foreground or midground ground plane, tanks, people, or buildings. Hot desert afternoon, with a hazy amber sky, distant mesas, and faint dune silhouettes melting into the heat shimmer. Use dusty ochre and softly layered amber tones. Painterly digital illustration with rich but slightly muted colors, broad brush shapes, soft atmospheric depth, legible silhouettes, and a cohesive illustrated game-art finish that reads at small sizes. Landscape canvas, 8:5 (1600 × 1000), full bleed. Entirely original. No visible text, letters, numbers, markings, logos, watermarks, signatures, interface, frames, or franchise imagery."
+  },
+  "sky_tundra.png": {
+    "tool": "OpenAI built-in image_gen.imagegen",
+    "model": "Not disclosed by the built-in tool",
+    "prompt": "Use case: stylized-concept. Asset type: static sky backdrop for an original turn-based artillery game, behind a separate destructible terrain layer that covers the bottom 30–60% of the screen. Paint sky and very distant scenery only. Keep the middle band calm and moderately dark so small bright sprites and white text remain legible. Keep the entire bottom 40% soft and low contrast, using only distant haze and faint far silhouettes. No foreground or midground ground plane, tanks, people, or buildings. Arctic night under a deep blue sky. A muted green-violet aurora flows across the upper sky among small stars. Distant snowy peaks recede into soft blue shadow. Painterly digital illustration with rich but slightly muted colors, broad brush shapes, soft atmospheric depth, legible silhouettes, and a cohesive illustrated game-art finish that reads at small sizes. Landscape canvas, 8:5 (1600 × 1000), full bleed. Entirely original. No visible text, letters, numbers, markings, logos, watermarks, signatures, interface, frames, or franchise imagery."
+  },
+  "sky_volcano.png": {
+    "tool": "OpenAI built-in image_gen.imagegen",
+    "model": "Not disclosed by the built-in tool",
+    "prompt": "Use case: stylized-concept. Asset type: static sky backdrop for an original turn-based artillery game, behind a separate destructible terrain layer that covers the bottom 30–60% of the screen. Paint sky and very distant scenery only. Keep the middle band calm and moderately dark so small bright sprites and white text remain legible. Keep the entire bottom 40% soft and low contrast, using only distant haze and faint far silhouettes. No foreground or midground ground plane, tanks, people, or buildings. Volcanic wasteland with a smoky dark-red sky and broad ash clouds lit softly from below by orange glow. A small, distant erupting cone silhouette sits off center, with a subdued orange glow and a plume joining the overcast. Keep the smoke and low silhouettes atmospheric. Painterly digital illustration with rich but slightly muted colors, broad brush shapes, soft atmospheric depth, legible silhouettes, and a cohesive illustrated game-art finish that reads at small sizes. Landscape canvas, 8:5 (1600 × 1000), full bleed. Entirely original. No visible text, letters, numbers, markings, logos, watermarks, signatures, interface, frames, or franchise imagery."
+  },
+  "sky_lunar.png": {
+    "tool": "OpenAI built-in image_gen.imagegen",
+    "model": "Not disclosed by the built-in tool",
+    "prompt": "Use case: stylized-concept. Asset type: static sky backdrop for an original turn-based artillery game, behind a separate destructible terrain layer that covers the bottom 30–60% of the screen. Paint sky and very distant scenery only. Keep the middle band calm and moderately dark so small bright sprites and white text remain legible. Keep the entire bottom 40% soft and low contrast, using only distant haze and faint far silhouettes. No foreground or midground ground plane, tanks, people, or buildings. Airless moon with a black starfield, a large blue-white planet low on the distant horizon, a faint galaxy band, and distant grey crater rims. Set the planet toward one side to leave the middle band quiet and make it low-albedo, with subdued blue-white rather than brilliant white. Along the bottom, use a few faint charcoal-grey rim silhouettes fading through low contrast, with no atmospheric fog since the moon is airless. Painterly digital illustration with rich but slightly muted colors, broad brush shapes, soft atmospheric depth, legible silhouettes, and a cohesive illustrated game-art finish that reads at small sizes. Landscape canvas, 8:5 (1600 × 1000), full bleed. Entirely original. No visible text, letters, numbers, markings, logos, watermarks, signatures, interface, frames, or franchise imagery."
+  },
+  "sky_canyon.png": {
+    "tool": "OpenAI built-in image_gen.imagegen",
+    "model": "Not disclosed by the built-in tool",
+    "prompt": "Use case: stylized-concept. Asset type: static sky backdrop for an original turn-based artillery game, behind a separate destructible terrain layer that covers the bottom 30–60% of the screen. Paint sky and very distant scenery only. Keep the middle band calm and moderately dark so small bright sprites and white text remain legible. Keep the entire bottom 40% soft and low contrast, using only distant haze and faint far silhouettes. No foreground or midground ground plane, tanks, people, or buildings. Sunset over red-rock canyon country, with layered warm orange and dusty pink sky above distant buttes and spires receding into purple haze. The canyon formations are entirely very far away and softly silhouetted. Painterly digital illustration with rich but slightly muted colors, broad brush shapes, soft atmospheric depth, legible silhouettes, and a cohesive illustrated game-art finish that reads at small sizes. Landscape canvas, 8:5 (1600 × 1000), full bleed. Entirely original. No visible text, letters, numbers, markings, logos, watermarks, signatures, interface, frames, or franchise imagery."
+  },
+  "portraits.png": {
+    "tool": "OpenAI built-in image_gen.imagegen",
+    "model": "Not disclosed by the built-in tool",
+    "prompt": [
+      {
+        "cells": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "prompt": "Use case: stylized-concept. Create a square production contact sheet for an original illustrated artillery game with a mathematically regular 2 by 2 layout of square cells, straight seams exactly at 50 percent height and width, no gaps, dividers, borders, frames or decoration. Each filled cell is a distinct head-and-shoulders portrait, centered horizontally and vertically with comfortable headroom and space at the sides, roughly three-quarter view with eyes facing slightly toward the viewer. A softly lit dark vignette background fills each cell, tinted as specified. Chunky confident shapes, rich but slightly muted colors, soft dramatic lighting, and crisp face silhouettes that read when reduced to a tiny square. Slightly stylized, a bit humorous but cool, expressive and unmistakably original. The attached title art is only a reference for its digital brushwork, atmospheric lighting and game-art finish; do not copy any imagery from it. Render no words, lettering, numbers, logos, text-like glyphs, signatures or watermarks anywhere. Top left: broad, scarred veteran man, grinning with a big moustache and wearing a dented officer cap, no cigar, red-orange tint. Top right: calm older woman with a grey braid, heavy padded armour collar and steel helmet, earthy brown tint. Bottom left: sharp-eyed young officer with aviator goggles on the forehead and a headset microphone, cool teal tint. Bottom right: sturdy, friendly middle-aged man with a neat beard, a beret and binoculars hanging around his neck, olive green tint.",
+        "style_reference": "title.png"
+      },
+      {
+        "cells": [
+          4,
+          5,
+          6
+        ],
+        "prompt": "Use case: stylized-concept. Create a square production contact sheet for an original illustrated artillery game with a mathematically regular 2 by 2 layout of square cells, straight seams exactly at 50 percent height and width, no gaps, dividers, borders, frames or decoration. Each filled cell is a distinct head-and-shoulders portrait, centered horizontally and vertically with comfortable headroom and space at the sides, roughly three-quarter view with eyes facing slightly toward the viewer. A softly lit dark vignette background fills each cell, tinted as specified. Chunky confident shapes, rich but slightly muted colors, soft dramatic lighting, and crisp face silhouettes that read when reduced to a tiny square. Slightly stylized, a bit humorous but cool, expressive and unmistakably original. The attached title art is only a reference for its digital brushwork, atmospheric lighting and game-art finish; do not copy any imagery from it. Render no words, lettering, numbers, logos, text-like glyphs, signatures or watermarks anywhere. Top left: mischievous young adult with messy hair, an oversized tilted helmet, soot on one cheek and a cheeky smile, magenta tint. Top right: a sleek robot commander with a glowing cyan visor across the eyes and circuit-pattern plating, no human face, cyan tint. Bottom left: a determined tank driver of ambiguous gender, wearing a padded leather tank helmet with goggles and a scarf, warm gold tint. Bottom right: plain dark vignette only, empty with no character or object.",
+        "style_reference": "title.png"
+      }
+    ]
+  },
+  "icons.png": {
+    "tool": "OpenAI built-in image_gen.imagegen",
+    "model": "Not disclosed by the built-in tool",
+    "prompt": [
+      {
+        "cells": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "prompt": "Use case: stylized-concept. Asset type: game UI icon contact sheet. Render four completely isolated original cutout icons in a precisely arranged 2 by 2 square sheet on a genuinely transparent background. Each icon is centered within its own quadrant, around 65 percent of that quadrant's width or height, with wide clear transparent gutters. Keep pieces of a single icon close together. Make the four icons visually independent. Bold chunky game UI sprites with a thick dark ink outline around the silhouette, bright fills, simple forms readable at 24 pixels, a restrained hand-painted shading style and top-left lighting. Consistent size, angle, and outline width throughout. Three-quarter view where appropriate. No tile, backdrop, ground, vignette, white matte, board, cast shadow outside the object, checkerboard pattern, keyline around a cell, text, letters, numbers, labels, logos, signatures, or watermarks. Top left: a small round grey bullet shell, compact with a steel body. Top right: a classic pointed grey artillery shell with a brass band. Bottom left: a fat heavy shell with an orange band. Bottom right: a glowing red-gold spherical sun bomb, with short, clearly defined golden rays.",
+        "transparent_background": true
+      },
+      {
+        "cells": [
+          5,
+          6,
+          7
+        ],
+        "prompt": "Use case: stylized-concept. Asset type: game UI icon contact sheet. Render four completely isolated original cutout icons in a precisely arranged 2 by 2 square sheet on a genuinely transparent background. Each icon is centered within its own quadrant, around 65 percent of that quadrant's width or height, with wide clear transparent gutters. Keep pieces of a single icon close together. Make the four icons visually independent. Bold chunky game UI sprites with a thick dark ink outline around the silhouette, bright fills, simple forms readable at 24 pixels, a restrained hand-painted shading style and top-left lighting. Consistent size, angle, and outline width throughout. Three-quarter view where appropriate. No tile, backdrop, ground, vignette, white matte, board, cast shadow outside the object, checkerboard pattern, keyline around a cell, text, letters, numbers, labels, logos, signatures, or watermarks. Top left: exactly three small blue shells fanned out. Top right: a round pink bouncing ball with two short graphic motion arcs. Bottom left: a green heavy spiked roller ball. Bottom right: a pointed steel drill bit with a clear spiral flute.",
+        "transparent_background": true
+      },
+      {
+        "cells": [
+          8,
+          9,
+          10,
+          11
+        ],
+        "prompt": "Use case: stylized-concept. Asset type: game UI icon contact sheet. Render four completely isolated original cutout icons in a precisely arranged 2 by 2 square sheet on a genuinely transparent background. Each icon is centered within its own quadrant, around 65 percent of that quadrant's width or height, with wide clear transparent gutters. Keep pieces of a single icon close together. Make the four icons visually independent. Bold chunky game UI sprites with a thick dark ink outline around the silhouette, bright fills, simple forms readable at 24 pixels, a restrained hand-painted shading style and top-left lighting. Consistent size, angle, and outline width throughout. Three-quarter view where appropriate. No tile, backdrop, ground, vignette, white matte, board, cast shadow outside the object, checkerboard pattern, keyline around a cell, text, letters, numbers, labels, logos, signatures, or watermarks. Top left: a brown digging spade with a wide shovel blade and short wooden handle. Top right: a single orange flame droplet with a yellow core. Bottom left: a chunky green-brown lump of dirt with a patch of grass. Bottom right: a purple artillery shell visibly splitting into exactly three smaller purple parts.",
+        "transparent_background": true
+      },
+      {
+        "cells": [
+          12,
+          13,
+          14,
+          15
+        ],
+        "prompt": "Use case: stylized-concept. Asset type: game UI icon contact sheet. Render four completely isolated original cutout icons in a precisely arranged 2 by 2 square sheet on a genuinely transparent background. Each icon is centered within its own quadrant, around 65 percent of that quadrant's width or height, with wide clear transparent gutters. Keep pieces of a single icon close together. Make the four icons visually independent. Bold chunky game UI sprites with a thick dark ink outline around the silhouette, bright fills, simple forms readable at 24 pixels, a restrained hand-painted shading style and top-left lighting. Consistent size, angle, and outline width throughout. Three-quarter view where appropriate. No tile, backdrop, ground, vignette, white matte, board, cast shadow outside the object, checkerboard pattern, keyline around a cell, text, letters, numbers, labels, logos, signatures, or watermarks. Top left: a small wooden raft of lashed logs. Top right: a deployed red and white parachute canopy with short suspension lines. Bottom left: a blue hexagonal energy shield bubble with a strong simple hexagon silhouette. Bottom right: a light-blue trajectory of separated dots that curves down into a small outlined target ring.",
+        "transparent_background": true
+      },
+      {
+        "cells": [
+          16,
+          17,
+          18,
+          19
+        ],
+        "prompt": "Use case: stylized-concept. Asset type: game UI icon contact sheet. Render four completely isolated original cutout icons in a precisely arranged 2 by 2 square sheet on a genuinely transparent background. Each icon is centered within its own quadrant, around 65 percent of that quadrant's width or height, with wide clear transparent gutters. Keep pieces of a single icon close together. Make the four icons visually independent. Bold chunky game UI sprites with a thick dark ink outline around the silhouette, bright fills, simple forms readable at 24 pixels, a restrained hand-painted shading style and top-left lighting. Consistent size, angle, and outline width throughout. Three-quarter view where appropriate. No tile, backdrop, ground, vignette, white matte, board, cast shadow outside the object, checkerboard pattern, keyline around a cell, text, letters, numbers, labels, logos, signatures, or watermarks. Top left: a yellow round bomb with several small yellow bomblets clustered nearby. Top right: a teal artillery shell paired with a circular target reticle. Bottom left: a long magenta energy lance bolt with a bright center. Bottom right: a compact brown slab of cracked ground with short shock lines radiating from it.",
+        "transparent_background": true
+      },
+      {
+        "cells": [
+          20,
+          21,
+          22,
+          23
+        ],
+        "prompt": "Use case: stylized-concept. Asset type: game UI icon contact sheet. Render four completely isolated original cutout icons in a precisely arranged 2 by 2 square sheet on a genuinely transparent background. Each icon is centered within its own quadrant, around 65 percent of that quadrant's width or height, with wide clear transparent gutters. Keep pieces of a single icon close together. Make the four icons visually independent. Bold chunky game UI sprites with a thick dark ink outline around the silhouette, bright fills, simple forms readable at 24 pixels, a restrained hand-painted shading style and top-left lighting. Consistent size, angle, and outline width throughout. Three-quarter view where appropriate. No tile, backdrop, ground, vignette, white matte, board, cast shadow outside the object, checkerboard pattern, keyline around a cell, text, letters, numbers, labels, logos, signatures, or watermarks. Top left: a bright yellow flare in the air with three small falling bombs under it. Top right: a single white-blue six-pointed snowflake crystal. Bottom left: an oval violet swirling energy portal. Bottom right: an orange fuel jerrycan with a clear top handle and cap. No lettering or markings on the can.",
+        "transparent_background": true
+      },
+      {
+        "cells": [
+          24
+        ],
+        "prompt": "Use case: stylized-concept. Asset type: a single centered game UI sprite on genuinely transparent background. Draw one chunky green wrench crossed with a separate bright green four-armed repair cross, readable as a mechanical repair pictogram. Thick dark outline, bright fills, simple big shapes readable at 24 pixels, a restrained hand-painted shading style and top-left lighting. Three-quarter view where appropriate, square canvas with comfortable transparent margins. No text, letters, numbers, labels, logos, signatures, watermarks, checkerboard pattern, matte, shadow outside the symbol or backdrop.",
+        "transparent_background": true
+      },
+      {
+        "cells": [
+          4
+        ],
+        "prompt": "Create one small cartoon inventory icon for an original playful fantasy game. On a transparent canvas, draw a fan of exactly three small cobalt-blue capsule-shaped game pieces, pointing upward and splayed to the left and right like a fan. Each capsule has a distinctly pointed but rounded toy-like nose, a short blue cylinder, and a flat blue-grey foot. Use thick warm-charcoal outlines, simple chunky proportions, a pale blue highlight painted from the top left, and medium-blue fills with navy shadows. A clean, stylized game token with no realistic mechanical detail. Put the complete group in the center with a wide transparent margin and no shadows outside the silhouette. No writing, words, letters, numerals, labels, logos, watermark or backdrop.",
+        "transparent_background": true
+      }
+    ]
+  }
+}

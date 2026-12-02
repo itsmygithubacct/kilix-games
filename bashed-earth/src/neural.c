@@ -70,7 +70,7 @@ void neural_aim(int shooter, int target, const float *y)
 {
     Tank *me = &G.tanks[shooter];
     const Tank *tg = &G.tanks[target];
-    int best = 0;                                /* the Baby Missile never runs out */
+    int best = 0;                                /* the Pea Shell never runs out */
     for (int i = 1; i < NEURAL_WEAPON_COUNT; i++)
         if (game_player_ammo(shooter, NEURAL_WEAPONS[i]) > 0 && isfinite(y[i]) &&
             (!isfinite(y[best]) || y[i] > y[best]))
@@ -78,7 +78,11 @@ void neural_aim(int shooter, int target, const float *y)
     game_select_weapon(NEURAL_WEAPONS[best]);
     float a = 5.0f + 83.0f * squash(y[NEURAL_WEAPON_COUNT]);     /* 5..88 degrees */
     me->angle = tg->x >= me->x ? a : 180.0f - a;
-    me->power = clampf(10.0f + 90.0f * squash(y[NEURAL_WEAPON_COUNT + 1]), 10.0f, me->maxPower);
+    float power = 10.0f + 90.0f * squash(y[NEURAL_WEAPON_COUNT + 1]);
+    /* trained under classic gravity: on the Moon the same arc needs less
+     * muzzle speed (sqrt of the gravity ratio; there is no wind there) */
+    if (G.gravity > 0 && G.gravity != GRAVITY) power *= sqrtf(G.gravity / GRAVITY);
+    me->power = clampf(power, 10.0f, me->maxPower);
 }
 
 /* ---------- the shipped policy ---------- */
