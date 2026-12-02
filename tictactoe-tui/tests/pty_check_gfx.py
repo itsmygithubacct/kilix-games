@@ -11,10 +11,17 @@ alternate screen was left, and that the game wrote no error.
 KITTYFB_SKIP_PROBE=1 tells the SDK to assume Kitty graphics, since a bare
 pseudo-terminal cannot answer the graphics probe. Saved data goes to a
 temporary XDG_DATA_HOME.
+
+Frames sent as shared memory (t=s) wait for the terminal to read and remove
+each segment, so this script plays that part: it reads each named
+/dev/shm segment, checks its size and unlinks it. That lets it also check
+that the game keeps drawing, and that a key press produces new frames.
 """
+import base64
 import fcntl
 import os
 import pty
+import re
 import select
 import signal
 import struct
@@ -26,6 +33,48 @@ import time
 BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tictactoe-gfx")
 LEAVE = b"\x1b[?1049l"
 GRAPHICS = b"\x1b_G"
+
+
+COMMAND = re.compile(rb"\x1b_G([^;\x1b]*);([^\x1b]*)\x1b\\")
+
+
+class Frames:
+    """Plays the terminal's side of shared-memory frame transfer."""
+
+    def __init__(self):
+        self.count = 0
+        self.bad = 0
+        self.pending = b""
+
+    def feed(self, data):
+        self.pending += data
+        while True:
+            m = COMMAND.search(self.pending)
+            if not m:
+                break
+            self.pending = self.pending[m.end():]
+            keys = dict(kv.split(b"=", 1) for kv in m.group(1).split(b",") if b"=" in kv)
+            if keys.get(b"t") != b"s":
+                continue
+            try:
+                name = base64.b64decode(m.group(2)).decode()
+            except ValueError:
+                self.bad += 1
+                continue
+            path = "/dev/shm/" + name.lstrip("/")
+            try:
+                size = os.path.getsize(path)
+                os.unlink(path)
+            except OSError:
+                continue
+            need = int(keys.get(b"s", b"0")) * int(keys.get(b"v", b"0")) * 4
+            if size < need:
+                self.bad += 1
+            self.count += 1
+        self.pending = self.pending[-8192:]
+
+
+FRAMES = Frames()
 
 
 def read_for(fd, seconds):
@@ -40,6 +89,7 @@ def read_for(fd, seconds):
                 break
             if not chunk:
                 break
+            FRAMES.feed(chunk)
             out += chunk
     return out
 
@@ -77,11 +127,19 @@ def run(case, data_home):
         os.close(slave)
         return f"{case}: never drew a frame"
     out += read_for(master, 0.5)
+    problems = []
     if case == "menu-quit":
+        before_idle = FRAMES.count
+        out += read_for(master, 2.0)
+        if FRAMES.count - before_idle < 5:
+            problems.append(f"only {FRAMES.count - before_idle} frames in 2 s on the title")
         # Esc jumps to QUIT, Enter asks to confirm, Left picks YES, Enter.
         for keys in (b"\x1b", b"\r", b"\x1b[D", b"\r"):
+            before_key = FRAMES.count
             os.write(master, keys)
             out += read_for(master, 0.4)
+            if keys != b"\r" and FRAMES.count == before_key:
+                problems.append(f"no new frame after {keys!r}")
     elif case == "ctrl-c":
         os.write(master, b"\x03")
     else:
@@ -103,7 +161,8 @@ def run(case, data_home):
     after = termios.tcgetattr(slave)
     os.close(master)
     os.close(slave)
-    problems = []
+    if FRAMES.bad:
+        problems.append(f"{FRAMES.bad} malformed frame(s)")
     if after != before:
         problems.append("terminal settings not restored")
     if LEAVE not in out:

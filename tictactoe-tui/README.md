@@ -185,7 +185,7 @@ terminal is restored on every way out; and for the graphical edition:
 
 - `--rules-test`: the rules of all five games, take-back round trips, saving
   and loading, and the menus and match flow driven through the input layer
-  (677 checks);
+  (682 checks);
 - `--ai-test`: VESPER never loses classic from either side, every opponent
   takes wins and blocks threats, the ladder is ordered, search is
   deterministic and can be cancelled;
@@ -193,8 +193,10 @@ terminal is restored on every way out; and for the graphical edition:
   every game, so any nondeterminism fails the build;
 - `--render-test`: all 23 screens and overlays at several window sizes,
   written as PPM images and checked for content;
-- `tests/pty_check_gfx.py`: the terminal is restored after QUIT, Ctrl+C and
-  SIGINT/SIGQUIT/SIGTERM/SIGHUP, and settings are saved;
+- `tests/pty_check_gfx.py`: on a pseudo-terminal that plays the terminal's
+  side of shared-memory frame transfer, the game keeps drawing, redraws on
+  each key, restores the terminal after QUIT, Ctrl+C and
+  SIGINT/SIGQUIT/SIGTERM/SIGHUP, and saves its settings;
 - `make check-sfx`: the committed sound bank matches a fresh render of
   `tools/gen_sfx.py`.
 

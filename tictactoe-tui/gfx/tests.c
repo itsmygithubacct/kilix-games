@@ -745,7 +745,7 @@ int tests_render(const char *dir, const char *asset_root)
     a.screen = SCR_HELP;
     for (int pg = 0; pg < 4; pg++) {
         a.help_page = pg;
-        char name[16];
+        char name[24];
         snprintf(name, sizeof name, "help_%d", pg + 1);
         shot(&a, &art, 1280, 800, dir, name);
     }
