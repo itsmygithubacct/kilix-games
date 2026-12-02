@@ -164,6 +164,7 @@ static int run_interactive(void)
     atexit(term_shutdown);
 
     game_init(w, h, (uint32_t)time(NULL));
+    profile_load();
     render_init(w, h);
     char asset_error[192];
     if (!render_validate_assets(asset_error, sizeof asset_error)) {
@@ -176,6 +177,10 @@ static int run_interactive(void)
     sound_set_enabled(G.sound_on);
 
     const double frame_ms = 1000.0 / 30.0;
+    bool demo = false;
+    GameState desk = {0};
+    float idle = 0;
+    bool saved = true;
     double next_frame = now_ms();
     while (!G.quit) {
         kittykb_event event;
@@ -196,9 +201,35 @@ static int run_interactive(void)
             game_handle_key(key);
         }
         if (G.quit) break;
-        bool left = term_key_down('a') || term_key_down(KITTYKB_KEY_LEFT);
-        bool right = term_key_down('d') || term_key_down(KITTYKB_KEY_RIGHT);
-        bool flap_key = term_key_down('w') || term_key_down(' ') || term_key_down(KITTYKB_KEY_UP);
+        term_poll_pads((int64_t)now_ms());
+        if (term_take_activity()) {
+            idle = 0;
+            if (demo) {
+                desk.W = G.W;
+                desk.H = G.H;
+                G = desk;
+                G.quit = false;
+                sound_set_enabled(G.sound_on);
+                demo = false;
+            }
+        }
+        if (G.state == GS_TITLE && (idle += 1.0f / 30) >= 24) {
+            desk = G;
+            G.demo = true;
+            G.mode = SOLO;
+            G.pilot = PILOT_NEURAL;
+            G.sound_on = false;
+            sound_set_enabled(false);
+            game_start();
+            demo = true;
+            idle = 0;
+        }
+        bool arrows_left = term_key_down(KITTYKB_KEY_LEFT);
+        bool arrows_right = term_key_down(KITTYKB_KEY_RIGHT);
+        bool arrows_flap = term_key_down(KITTYKB_KEY_UP);
+        bool left = term_key_down('a') || (G.mode == SOLO && arrows_left);
+        bool right = term_key_down('d') || (G.mode == SOLO && arrows_right);
+        bool flap_key = term_key_down('w') || term_key_down(' ') || (G.mode == SOLO && arrows_flap);
         int nw, nh;
         if (term_check_resize(&nw, &nh) && (nw != G.W || nh != G.H)) {
             G.W = nw; G.H = nh;
@@ -207,9 +238,17 @@ static int run_interactive(void)
         /* Two simulation ticks per frame; a computer rider decides on each
            one, exactly as it was trained. */
         for (int tick = 0; tick < 2; tick++) {
-            if (!pilot_tick()) game_set_held_controls(held_input, left, right, flap_key);
+            bool device = term_flight_input(0, -1) || term_flight_input(0, 0) || term_flight_input(0, 1)
+                       || term_flight_input(1, -1) || term_flight_input(1, 0) || term_flight_input(1, 1);
+            G.partner_held_left = arrows_left || term_flight_input(1, -1);
+            G.partner_held_right = arrows_right || term_flight_input(1, 1);
+            G.partner_flap = arrows_flap || term_flight_input(1, 0);
+            if (!pilot_tick()) game_set_held_controls(held_input || device,
+                left || term_flight_input(0, -1), right || term_flight_input(0, 1),
+                flap_key || term_flight_input(0, 0));
             game_tick();
         }
+        if (!demo) saved = profile_save();
         render_frame();
         term_present(render_fb(), G.W, G.H);
         next_frame += frame_ms;
@@ -217,9 +256,12 @@ static int run_interactive(void)
         if (wait < -100.0) next_frame = now_ms();
         else sleep_ms(wait);
     }
+    if (demo) G = desk;
+    saved = profile_save();
     sound_shutdown();
     render_shutdown();
     term_shutdown();
+    if (!saved) fprintf(stderr, "joustix: could not save flight log\n");
     return 0;
 }
 
@@ -586,7 +628,7 @@ static int rules_test(void)
     G.state = GS_PLAYING;
     game_set_held_controls(false, false, false, false);
     G.left_input = G.right_input = 0;
-    G.player = (Rider){ .x = 130, .y = 85.5f, .prev_y = 85.5f, .vy = 35,
+    G.player = (Rider){ .x = G.platforms[4].x + 6, .y = G.platforms[4].y - 13.5f, .prev_y = G.platforms[4].y - 13.5f, .vy = 35,
                         .dir = 1, .active = true, .invuln = 10 };
     G.enemies[0] = (Enemy){
         .rider = { .x = 250, .y = 30, .prev_y = 30, .active = true,
@@ -769,7 +811,7 @@ int main(int argc, char **argv)
     asset_paths_init();
     if (argc == 1) return run_interactive();
     if (!strcmp(argv[1], "--help") || !strcmp(argv[1], "-h")) { usage(); return 0; }
-    if (!strcmp(argv[1], "--version")) { puts("joustix 0.1.0"); return 0; }
+    if (!strcmp(argv[1], "--version")) { puts("joustix 0.2.0"); return 0; }
     if (!strcmp(argv[1], "--rules-test")) return rules_test();
     if (!strcmp(argv[1], "--selftest")) {
         unsigned seed = 1337;

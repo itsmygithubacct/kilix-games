@@ -12,11 +12,12 @@ static sr_canvas canvas;
 static int W, H;
 static float scale_px, origin_x, origin_y, shake_x, shake_y;
 static int clip_x0, clip_y0, clip_x1, clip_y1;
-static Bitmap stage_img, gameover_img, rider_img[4], props_img, platform_img;
+static Bitmap cover_img, wings_img, specialists_img;
+static Bitmap stage_img, gameover_img, rider_img[3], props_img, platform_img;
 
 typedef struct { int x, y, w, h; bool ok; } SpriteBounds;
 enum { RIDER_ATLAS_COLS = 2, RIDER_ATLAS_ROWS = 4, RIDER_POSES = 8 };
-static SpriteBounds rider_bounds[4][RIDER_POSES], prop_bounds[4], platform_bounds;
+static SpriteBounds wing_bounds[4], specialist_bounds[2], rider_bounds[3][RIDER_POSES], prop_bounds[4], platform_bounds;
 
 typedef struct { char c; uint8_t row[7]; } Glyph;
 
@@ -195,7 +196,7 @@ static SpriteBounds find_bounds(const Bitmap *image, int cols, int rows,
 
 static void cache_sprite_bounds(void)
 {
-    for (int set = 0; set < 4; set++)
+    for (int set = 0; set < 3; set++)
         for (int cell = 0; cell < RIDER_POSES; cell++)
             rider_bounds[set][cell] = find_bounds(&rider_img[set],
                                                    RIDER_ATLAS_COLS,
@@ -203,6 +204,10 @@ static void cache_sprite_bounds(void)
                                                    cell & 1, cell >> 1);
     for (int cell = 0; cell < 4; cell++)
         prop_bounds[cell] = find_bounds(&props_img, 2, 2, cell & 1, cell >> 1);
+    for (int i = 0; i < 4; i++)
+        wing_bounds[i] = find_bounds(&wings_img, 2, 2, i % 2, i / 2);
+    for (int i = 0; i < 2; i++)
+        specialist_bounds[i] = find_bounds(&specialists_img, 2, 1, i, 0);
     platform_bounds = find_bounds(&platform_img, 1, 1, 0, 0);
 }
 
@@ -303,8 +308,6 @@ static void draw_rider(const Rider *r, bool player, int type)
             circle_l(r->x + 9, r->y + 7, 5 + i * 3 + t * 3,
                      player ? 0xb7f3ff : 0xc7f9b7, .10f);
     }
-    int enemy_set = type < 0 ? 0 : type >= EN_TYPE_COUNT ? EN_TYPE_COUNT - 1 : type;
-    int set = player ? 0 : enemy_set + 1;
     int pose;
     if (r->on_platform) {
         /* Frames 0-3 are a four-step ground cycle. Deriving the phase from
@@ -318,8 +321,20 @@ static void draw_rider(const Rider *r, bool player, int type)
         pose = r->flap_anim > .12f ? 5 : r->flap_anim > 0 ? 6
                                                     : r->vy > 35 ? 7 : 4;
     }
-    draw_sprite(&rider_img[set], rider_bounds[set][pose],
-                r->x + 9, r->y + 13.0f, 24.8f, 16.8f, 1, r->dir < 0, true);
+    const Bitmap *image;
+    SpriteBounds bounds;
+    if (player) {
+        int cell = (r == &G.partner ? 2 : 0) + (r->flap_anim <= .11f);
+        image = &wings_img;
+        bounds = wing_bounds[cell];
+    } else if (type >= EN_DART) {
+        image = &specialists_img;
+        bounds = specialist_bounds[type - EN_DART];
+    } else {
+        image = &rider_img[type];
+        bounds = rider_bounds[type][pose];
+    }
+    draw_sprite(image, bounds, r->x + 9, r->y + 13, 24.8f, 16.8f, 1, r->dir < 0, true);
     if (player && r->invuln > 0 && r->spawn_timer <= 0) {
         float a = .18f + .18f * sinf(G.scene_time * 15.0f);
         circle_l(r->x + 9, r->y + 6.5f, 10, 0x9ceeff, a * .35f);
@@ -351,17 +366,23 @@ static void draw_hud(void)
     char b[64];
     snprintf(b, sizeof b, "SCORE %06d", G.score);
     text_l(5, 4.2f, b, 0xf8fafc, 1, .70f);
-    snprintf(b, sizeof b, "WAVE %d", G.wave);
+    snprintf(b, sizeof b, "%02d / %s", G.wave, G.mode == DUEL ? "DUEL" : wave_name());
     text_center_l(160, 4.2f, b, 0xfacc15, 1, .70f);
     snprintf(b, sizeof b, "LIVES %d", G.lives);
+    if (G.mode != SOLO) snprintf(b, sizeof b, "P1 %d   P2 %d", G.lives, G.partner_lives);
     int size = (int)fmaxf(1.0f, floorf(scale_px * .70f + .25f));
     text_px((int)sx(315) - text_width_px(b, size), (int)sy(4.2f), b,
             G.lives > 1 ? 0xb9f6c7 : 0xff7770, 1, size);
+    if (G.mode != DUEL && G.bell_timer > 0 && G.bell_timer <= 10) {
+        snprintf(b, sizeof b, "BELL %02d", (int)ceilf(G.bell_timer));
+        text_l(5, 25, b, 0xffdf61, 1, .7f);
+    }
     if (!G.sound_on) text_l(5, 17, "SOUND OFF", 0x94a3b8, .85f, .55f);
-    if (G.flying != PILOT_YOU)
+    if (G.demo) text_center_l(160, 17, "DEMO   PRESS A KEY TO RETURN", 0xffe7a7, 1, .70f);
+    else if (G.flying != PILOT_YOU)
         text_center_l(160, 17, G.flying == PILOT_NEURAL ? "NEURAL RIDER   N TAKE OVER" : "AUTOPILOT   N TAKE OVER",
                       G.flying == PILOT_NEURAL ? 0xc084fc : 0x7dd3fc, .9f, .5f);
-    else if (G.pilot != PILOT_YOU)
+    else if (G.mode == SOLO && G.pilot != PILOT_YOU)
         text_center_l(160, 17, "N HAND BACK", 0x94a3b8, .8f, .5f);
 }
 
@@ -380,9 +401,19 @@ static void draw_game_scene(void)
     for (int i = 0; i < PLATFORM_COUNT; i++) draw_platform(&G.platforms[i]);
     draw_lava();
     draw_troll();
+    if (G.vent_clock >= 4.5f && G.vent_clock < 7) {
+        bool live = G.vent_clock >= 6;
+        rect_l(G.vent_x - 7, 100, 14, 64, 0xff902b, live ? .65f : .12f);
+        for (int i = 0; i < 5; i++) {
+            float y = 161 - fmodf(i * 13 + G.vent_clock * (live ? 92 : 28), 61);
+            line_l(G.vent_x - 4, y, G.vent_x, y - 4, 1, 0xffe99c, .95f);
+            line_l(G.vent_x, y - 4, G.vent_x + 4, y, 1, 0xffe99c, .95f);
+        }
+    }
     for (int i = 0; i < MAX_EGGS; i++) draw_egg(&G.eggs[i]);
     for (int i = 0; i < MAX_ENEMIES; i++)
         draw_rider(&G.enemies[i].rider, false, G.enemies[i].type);
+    draw_rider(&G.partner, true, 0);
     draw_rider(&G.player, true, 0);
     draw_particles();
     draw_hud();
@@ -393,43 +424,65 @@ static void draw_game_scene(void)
     }
 }
 
+static const char *const difficulty_names[] = { "CALM", "BRISK", "GALE" };
+
+static void desk_row(int row, int selected, const char *label, const char *value)
+{
+    float y = 57 + row * 12;
+    if (row == selected) {
+        rect_l(10, y - 2, 134, 11, 0xffd795, 1);
+        rect_l(10, y - 2, 2, 11, 0xf17c35, 1);
+    }
+    uint32_t ink = row == selected ? 0x123335 : 0xffe8c6;
+    text_l(16, y, label, ink, 1, .78f);
+    if (value) text_l(83, y, value, ink, 1, .66f);
+}
+
 static void draw_title(void)
 {
-    Platform p1 = { 18, 143, 84, 5 }, p2 = { 218, 143, 84, 5 };
-    draw_platform(&p1); draw_platform(&p2); draw_lava();
-    Rider a = { .x = 52 + sinf(G.scene_time * .8f) * 8, .y = 102 + sinf(G.scene_time * 1.4f) * 7,
-                .dir = 1, .active = true, .flap_anim = fmodf(G.scene_time, .5f) < .2f ? .18f : 0 };
-    Rider b = { .x = 245 - sinf(G.scene_time * .7f) * 10, .y = 89 + cosf(G.scene_time * 1.2f) * 8,
-                .dir = -1, .active = true, .flap_anim = fmodf(G.scene_time + .2f, .55f) < .2f ? .18f : 0 };
-    draw_rider(&a, true, 0); draw_rider(&b, false, EN_BOUNDER);
-    rect_l(42, 12, 236, 134, 0x030714, .74f);
-    text_center_l(160.8f, 18.8f, "JOUSTIX", 0x4b2808, .85f, 2.6f);
-    text_center_l(160, 17, "JOUSTIX", 0xffd84d, 1, 2.6f);
-    text_center_l(160, 41, "FLY HIGH. STRIKE HIGHER.", 0xc9d8f2, .92f, .64f);
-    static const char *diff[] = { "SQUIRE", "KNIGHT", "BLACK KNIGHT" };
-    static const char *labels[MENU_ROWS] = { "RIDE", "DIFFICULTY", "PLAYER", "SOUND", "QUIT" };
-    float blink = .6f + .4f * sinf(G.scene_time * 4.0f);
-    for (int row = 0; row < MENU_ROWS; row++) {
-        float y = 54 + row * 14 + (row == MENU_QUIT ? 3 : 0);
-        bool sel = row == G.menu_row;
-        if (sel) rect_l(72, y - 2.5f, 176, 11, 0x1b2a4a, .95f);
-        const char *value = row == MENU_DIFFICULTY ? diff[G.difficulty]
-                          : row == MENU_PILOT ? PILOT_NAMES[G.pilot]
-                          : row == MENU_SOUND ? (G.sound_on ? "ON" : "OFF") : NULL;
+    rect_l(0, 0, 151, 180, 0x09272b, .94f);
+    rect_l(10, 12, 22, 2, 0xffa955, 1);
+    text_l(10, 22, "JOUSTIX", 0xffdda0, 1, 2.6f);
+    text_l(11, 46, "THE BASALT CIRCUIT", 0x9bcebf, 1, .70f);
+    if (G.state == GS_TITLE) {
+        static const char *const names[] = {
+            "LAUNCH", "WIND", "PILOT", "FLIGHT", "SETTINGS", "RECORDS", "CONTROLS", "QUIT"
+        };
+        for (int i = 0; i < MENU_ROWS; i++) {
+            const char *value = NULL;
+            if (i == MENU_DIFFICULTY) value = difficulty_names[G.difficulty];
+            if (i == MENU_PILOT) value = G.mode == SOLO ? PILOT_NAMES[G.pilot] : "LOCAL";
+            if (i == MENU_MODE) value = mode_names[G.mode];
+            desk_row(i, G.menu_row, names[i], value);
+        }
+        text_l(11, 162, "ARROWS SELECT   ENTER LAUNCH", 0xaccac1, 1, .55f);
+    } else if (G.state == GS_SETTINGS) {
+        char volume[16];
+        snprintf(volume, sizeof volume, "%d PCT", G.log.volume * 25);
+        desk_row(0, G.settings_row, "VOLUME", volume);
+        desk_row(1, G.settings_row, "WIND", difficulty_names[G.difficulty]);
+        desk_row(2, G.settings_row, "RENDERER", G.log.simple ? "FLAT" : "ART");
+        desk_row(3, G.settings_row, "BACK", NULL);
+        text_l(11, 162, "LEFT / RIGHT TO ADJUST", 0xaccac1, 1, .55f);
+    } else if (G.state == GS_RECORDS) {
+        text_l(11, 60, "FLIGHT RECORDS", 0xffd795, 1, 1);
         char line[64];
-        if (value) snprintf(line, sizeof line, sel ? "%s  < %s >" : "%s  %s", labels[row], value);
-        else snprintf(line, sizeof line, "%s", labels[row]);
-        text_center_l(160, y, line, sel ? 0xffe888 : 0xcbd5e1, sel ? (row == MENU_START ? blink : 1) : .8f,
-                      row == MENU_START ? .78f : .62f);
+        for (int i = 0; i < 2; i++) {
+            text_l(11, 79 + i * 26, mode_names[i], 0x9bcebf, 1, .7f);
+            snprintf(line, sizeof line, "%06d PTS   WAVE %02d", G.log.best[i], G.log.furthest[i]);
+            text_l(11, 89 + i * 26, line, 0xffe8c6, 1, .7f);
+        }
+        snprintf(line, sizeof line, "DUELS WON   P1 %d   P2 %d", G.log.best[DUEL], G.log.furthest[DUEL]);
+        text_l(11, 138, line, 0xffd795, 1, .65f);
+        text_l(11, 162, "ENTER / CLICK  BACK", 0xaccac1, 1, .55f);
+    } else {
+        const char *lines[] = { "FLIGHT SCHOOL", "FLY ABOVE TO WIN A JOUST.", "CATCH EGGS BEFORE THEY HATCH.",
+            "P1   A/D STEER   W/SPACE FLAP", "P2   ARROWS STEER   UP FLAP",
+            "SOLO ALSO USES ARROW KEYS.", "CLICK TO STEER AND FLAP.", "P PAUSE   M MUTE   N HANDOVER",
+            "ENTER / CLICK  BACK" };
+        for (int i = 0; i < 9; i++)
+            text_l(11, 60 + i * 12, lines[i], i ? 0xffe8c6 : 0xffd795, 1, i ? .57f : 1);
     }
-    char best[32];
-    snprintf(best, sizeof best, "BEST %06d", G.high_score);
-    text_center_l(160, 128, best, 0x94a3b8, 1, .48f);
-    const char *note = G.pilot == PILOT_NEURAL
-        ? (pilot_neural_ready() ? "A TRAINED NETWORK RIDES   N TAKES OVER" : "NEURAL UNAVAILABLE: AUTOPILOT RIDES")
-        : G.pilot == PILOT_AUTOPILOT ? "THE AUTOPILOT RIDES   N TAKES OVER"
-        : "UP DOWN SELECT   LEFT RIGHT CHANGE   ENTER";
-    text_center_l(160, 138, note, 0x94a3b8, .9f, .44f);
 }
 
 static void draw_overlay(void)
@@ -447,7 +500,7 @@ static void draw_overlay(void)
     } else if (G.state == GS_GAMEOVER) {
         rect_l(0, 0, 320, 180, 0x280506, .18f);
         panel(74, 33, 172, 114);
-        text_center_l(160, 42, "GAME OVER", 0xff625b, 1, 1.55f);
+        text_center_l(160, 42, G.mode == DUEL ? (G.duel_winner == 1 ? "GOLD WINS" : "BLUE WINS") : "FLIGHT ENDED", 0xffad77, 1, 1.55f);
         char b[64];
         snprintf(b, sizeof b, "SCORE %06d", G.score);
         text_center_l(160, 68, b, 0xf8fafc, 1, .64f);
@@ -475,10 +528,12 @@ void render_init(int w, int h)
     W = H = 0;
     stage_img = load_ppm(asset_path("stage.ppm"));
     gameover_img = load_ppm(asset_path("gameover.ppm"));
-    rider_img[0] = load_ppm(asset_path("player.ppm"));
-    rider_img[1] = load_ppm(asset_path("bounder.ppm"));
-    rider_img[2] = load_ppm(asset_path("hunter.ppm"));
-    rider_img[3] = load_ppm(asset_path("shadow.ppm"));
+    cover_img = load_ppm(asset_path("cover.ppm"));
+    wings_img = load_ppm(asset_path("wings.ppm"));
+    specialists_img = load_ppm(asset_path("specialists.ppm"));
+    rider_img[0] = load_ppm(asset_path("bounder.ppm"));
+    rider_img[1] = load_ppm(asset_path("hunter.ppm"));
+    rider_img[2] = load_ppm(asset_path("shadow.ppm"));
     props_img = load_ppm(asset_path("props.ppm"));
     platform_img = load_ppm(asset_path("platform.ppm"));
     cache_sprite_bounds();
@@ -508,7 +563,10 @@ void render_shutdown(void)
 {
     free_bitmap(&stage_img);
     free_bitmap(&gameover_img);
-    for (int i = 0; i < 4; i++) free_bitmap(&rider_img[i]);
+    free_bitmap(&cover_img);
+    free_bitmap(&wings_img);
+    free_bitmap(&specialists_img);
+    for (int i = 0; i < 3; i++) free_bitmap(&rider_img[i]);
     free_bitmap(&props_img);
     free_bitmap(&platform_img);
     free(fb); fb = NULL; W = H = 0;
@@ -534,14 +592,16 @@ bool render_validate_assets(char *error, size_t error_len)
 {
     if (!expect_bitmap(&stage_img, "stage.ppm", 640, 360, error, error_len) ||
         !expect_bitmap(&gameover_img, "gameover.ppm", 640, 360, error, error_len) ||
-        !expect_bitmap(&rider_img[0], "player.ppm", 512, 768, error, error_len) ||
-        !expect_bitmap(&rider_img[1], "bounder.ppm", 512, 768, error, error_len) ||
-        !expect_bitmap(&rider_img[2], "hunter.ppm", 512, 768, error, error_len) ||
-        !expect_bitmap(&rider_img[3], "shadow.ppm", 512, 768, error, error_len) ||
+        !expect_bitmap(&cover_img, "cover.ppm", 640, 360, error, error_len) ||
+        !expect_bitmap(&wings_img, "wings.ppm", 384, 288, error, error_len) ||
+        !expect_bitmap(&specialists_img, "specialists.ppm", 320, 144, error, error_len) ||
+        !expect_bitmap(&rider_img[0], "bounder.ppm", 512, 768, error, error_len) ||
+        !expect_bitmap(&rider_img[1], "hunter.ppm", 512, 768, error, error_len) ||
+        !expect_bitmap(&rider_img[2], "shadow.ppm", 512, 768, error, error_len) ||
         !expect_bitmap(&props_img, "props.ppm", 512, 512, error, error_len) ||
         !expect_bitmap(&platform_img, "platform.ppm", 640, 128, error, error_len))
         return false;
-    for (int set = 0; set < 4; set++)
+    for (int set = 0; set < 3; set++)
         for (int cell = 0; cell < RIDER_POSES; cell++)
             if (!rider_bounds[set][cell].ok) {
                 snprintf(error, error_len, "rider atlas %d has an empty pose %d", set, cell);
@@ -580,9 +640,15 @@ void render_frame(void)
         draw_background(&gameover_img);
         draw_overlay();
     } else {
-        draw_background(&stage_img);
-        if (G.state == GS_TITLE) draw_title();
-        else { draw_game_scene(); draw_overlay(); }
+        if (G.state == GS_TITLE || G.state >= GS_SETTINGS) {
+            draw_background(&cover_img);
+            draw_title();
+        } else {
+            if (G.log.simple) rect_l(0, 0, 320, 180, 0x19404a, 1);
+            else draw_background(&stage_img);
+            draw_game_scene();
+            draw_overlay();
+        }
     }
     if (G.flash > 0) rect_l(0, 0, 320, 180, 0xffd27a, G.flash * 1.8f);
 }
