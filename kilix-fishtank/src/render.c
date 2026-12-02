@@ -3,6 +3,7 @@
 #include "embedded_assets.h"
 #include "soft_raster.h"
 #include <math.h>
+#include <zlib.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -49,6 +50,21 @@ static void build_sprites(void);
 static void free_sprites(void);
 static void build_backdrop(void);
 
+extern const uint8_t copperband[], copperband_end[], specimens_atlas[], specimens_atlas_end[];
+extern const uint8_t channel[], channel_end[];
+static uint8_t *cover, *specimens, *habitat;
+
+static uint8_t *unpack(const uint8_t *start, const uint8_t *end, int w, int h)
+{
+    uLongf size = (size_t)w*h*4;
+    uint8_t *pixels = malloc(size);
+    if (pixels && (uncompress(pixels, &size, start, (uintptr_t)end-(uintptr_t)start) != Z_OK ||
+                   size != (size_t)w*h*4)) {
+        free(pixels); pixels = NULL;
+    }
+    return pixels;
+}
+
 uint8_t *render_fb(void) { return fb; }
 
 static uint32_t mix_rgb(uint32_t a, uint32_t b, float t)
@@ -76,11 +92,15 @@ void render_init(int w, int h)
     backdrop = malloc((size_t)W * H * sizeof *backdrop);
     backdropVersion = -1;
     build_sprites();
+    habitat = unpack(channel, channel_end, 800, 480);
+    cover = unpack(copperband, copperband_end, 960, 640);
+    specimens = unpack(specimens_atlas, specimens_atlas_end, 384, 112);
 }
 
 void render_shutdown(void)
 {
     free_sprites();
+    free(cover); free(specimens); free(habitat);
     sr_canvas_free(&canvas);
     free(fb);
     free(backdrop);
@@ -948,6 +968,15 @@ static void draw_background(void)
                       sx + w * 2.4f, (float)ground, 0xb9f2ff, 0.030f);
     }
 
+    if (habitat) {
+        for (int y=water;y<ground;++y) {
+            int sy = (y-water)*480/(ground-water);
+            for (int x=0;x<W;++x) {
+                const uint8_t *p = habitat + 4*(sy*800+x*800/W);
+                px_blend(x,y,(p[0]<<16)|(p[1]<<8)|p[2],.86f);
+            }
+        }
+    }
     draw_sand_bed(ground);
 
     fill_rect(0, water - 4.0f * G.scale, W, 5.0f * G.scale, 0xb9f2ff, 0.08f);
@@ -1573,108 +1602,149 @@ static void panel(float w, float h, float *px, float *py)
     stroke_rect(*px, *py, w, h, fmaxf(1.0f, 1.6f * s), 0x8fdaf0, 0.42f);
 }
 
-static void hud_chip(float x, float y, const char *label, uint32_t col)
+#define IVORY 0xffefcf
+#define AQUA  0x88ddce
+#define GOLD  0xffbd72
+#define INK   0x081c20
+
+static void specimen(int id, int cx, int base, float scale)
 {
-    float s = G.scale;
-    float w = text_width(label, 1) + 18.0f * s;
-    float h = 18.0f * s;
-    fill_rect(x, y, w, h, 0x041827, 0.78f);
-    stroke_rect(x, y, w, h, fmaxf(1.0f, s), col, 0.42f);
-    fill_rect(x + 2.0f * s, y + 2.0f * s, 4.0f * s, h - 4.0f * s, col, 0.68f);
-    draw_text_shadow(x + 10.0f * s, y + 4.0f * s, label, 0xdffbff, 1.0f, 1);
+    if (!specimens) return;
+    int w = (int)(128 * scale), h = (int)(112 * scale);
+    for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
+        const uint8_t *p = specimens + 4*(384*(112*y/h) + 128*id + 128*x/w);
+        if (p[3]) px_blend(cx-w/2+x, base-h+y, (p[0]<<16)|(p[1]<<8)|p[2], p[3]/255.f);
+    }
 }
 
-static void hud_meter(float x, float y, float w, float h, float value,
-                      uint32_t fill, const char *label)
+static void menu_row(int x, int width, int i, const char *label)
 {
-    value = clampf(value, 0.0f, 1.0f);
-    fill_rect(x, y, w, h, 0x03131d, 0.92f);
-    stroke_rect(x, y, w, h, fmaxf(1.0f, G.scale), 0x7dd3fc, 0.28f);
-    fill_rect(x + 2.0f, y + 2.0f, (w - 4.0f) * value, h - 4.0f, fill, 0.88f);
-    fill_rect(x + 2.0f, y + 2.0f, (w - 4.0f) * value, fmaxf(1.0f, h * 0.32f),
-              0xffffff, 0.16f);
-    draw_text_shadow(x + 6.0f * G.scale, y + h * 0.5f - 7.0f * G.scale,
-                     label, 0xe0faff, 0.92f, 1);
+    int step = reef_menu_step(), y = reef_menu_top() + i*step;
+    bool selected = G.choice == i;
+    fill_rect(x, y, width, step-3, selected ? 0x345b58 : INK, selected ? 0.98f : 0.84f);
+    if (selected) fill_rect(x, y, 4, step-3, GOLD, 1);
+    draw_text(x+15, y+(step-16)/2-2, label, selected ? IVORY : AQUA, 1, 1);
+}
+
+static void draw_title(void)
+{
+    int left = W/16, width = W*38/100;
+    // The plate slowly dissolves to the live school and returns.
+    float phase = (G.frameCount % 1500)/60.f;
+    float alpha = clampf(fmaxf(12-phase, phase-21), 0, 1);
+    if (cover && alpha > 0) for (int y=0; y<H; ++y) {
+        const uint8_t *row = cover + (size_t)(640*y/H)*960*4;
+        for (int x=0; x<W; ++x) {
+            const uint8_t *p = row + 4*(960*x/W);
+            uint32_t rgb = (p[0]<<16)|(p[1]<<8)|p[2];
+            if (alpha == 1) canvas.px[y*W+x] = 0xff000000 | rgb;
+            else px_blend(x,y,rgb,alpha);
+        }
+    }
+    if (alpha < 1) fill_rect(0,0,W*0.49f,H,INK,0.79f*(1-alpha));
+    draw_text(left, H*.115f, "K I L I X", AQUA, 1, 2);
+    draw_text(left-2, H*.16f, "Fishtank", IVORY, 1, W >= 800 ? 5 : 4);
+    draw_line(left, H*.32f, left+width, H*.32f, 1, GOLD, .85f);
+    static const char *labels[] = {"Reef Rush", "Home aquarium", "Species logbook", "Settings"};
+    for (int i=0; i<4; ++i) menu_row(left,width,i,labels[i]);
+    const char *hint[] = {"Three dives against the tide", "Care for your fish and place specimens",
+                          "Fish recorded at feeding time", "Difficulty, volume and rendering"};
+    draw_text(left,H*.34f,hint[G.choice],IVORY,1,1);
+    draw_text_shadow(left,H*.90f,"Arrows select   Enter dives in",AQUA,1,1);
+}
+
+static void draw_card(void)
+{
+    float x, y;
+    float w = fminf(W-32, 584), h = fminf(H-28, 354);
+    fill_rect(0,0,W,H,INK,.50f);
+    panel(w,h,&x,&y);
+    int left = (int)x+24;
+    char line[96];
+    if (G.screen == OPTIONS) {
+        draw_text(left,y+16,"Settings",IVORY,1,2);
+        const char *format = P.simple ? "Still water" : "Full detail";
+        snprintf(line,sizeof line,"Difficulty      %s",difficulty_names[P.difficulty]);
+        menu_row(left,w-48,0,line);
+        snprintf(line,sizeof line,"Volume          %d",P.volume);
+        menu_row(left,w-48,1,line);
+        snprintf(line,sizeof line,"Renderer        %s",format);
+        menu_row(left,w-48,2,line); menu_row(left,w-48,3,"Back");
+    } else if (G.screen == LOGBOOK) {
+        draw_text(left,y+14,"Species logbook",IVORY,1,2);
+        snprintf(line,sizeof line,"%d / 8 recorded     %d / 3 specimens",reef_count(P.species),P.awards);
+        draw_text(left,y+52,line,AQUA,1,1);
+        for (int i=0; i<8; ++i) {
+            int cx = left + (i%2)*(w-48)/2, cy = y+90+(i/2)*42;
+            bool seen = (P.species & (1<<i)) != 0;
+            blit_sprite_scaled(&fishSprites[i][1][0][0],cx+28,cy+9,false,seen ? 1 : .25f,.8f,.8f);
+            draw_text(cx+60,cy,seen ? species_names[i] : "Unrecorded",seen ? IVORY : 0x899ca0,1,1);
+        }
+        for (int i=0;i<P.awards;++i) specimen(i,left+30+i*64,y+h-30,.41f);
+        draw_text(left,y+h-24,"Feed a species to record it.   Enter returns",AQUA,1,1);
+    } else {
+        draw_text(left,y+25,"Reef Rush",AQUA,1,1);
+        draw_text(left,y+50,G.completed == 3 ? "Reef restored" : "Tide has turned",IVORY,1,2);
+        snprintf(line,sizeof line,"%d of 3 dives complete     %s",G.completed,difficulty_names[P.difficulty]);
+        draw_text(left,y+100,line,AQUA,1,1);
+        snprintf(line,sizeof line,"%06d",G.score); draw_text(left,y+133,line,GOLD,1,3);
+        snprintf(line,sizeof line,"Record %06d   Best chain %d",P.record[P.difficulty],G.bestCombo);
+        draw_text(left,y+192,line,IVORY,1,1);
+        for (int i=0;i<G.completed;++i) specimen(i,left+34+i*95,y+h-34,.58f);
+        draw_text(left,y+h-26,"Enter returns to the aquarium menu",AQUA,1,1);
+    }
 }
 
 static void draw_hud(void)
 {
-    float s = G.scale;
-    if (G.showInfo) {
-        char buf[160];
-        float topH = 48.0f * s;
-        uint32_t topCol = G.dangerPulse > 0.0f ? 0x2b0810 : 0x03131d;
-        fill_rect(0, 0, W, topH, topCol, 0.84f);
-        fill_rect(0, topH - 3.0f * s, W, 3.0f * s,
-                  G.frenzyTimer > 0.0f ? 0xfff1a8 : 0x38bdf8, 0.75f);
-        if (G.scorePulse > 0.0f)
-            fill_rect(0, 0, W, topH, 0xfff1a8, 0.10f * clampf(G.scorePulse / 0.38f, 0.0f, 1.0f));
-        if (G.dangerPulse > 0.0f)
-            fill_rect(0, 0, W, topH, 0xff1f3d, 0.16f * clampf(G.dangerPulse / 0.72f, 0.0f, 1.0f));
-
-        draw_text_shadow(13.0f * s, 8.0f * s, "REEF RUSH", 0xb9f2ff, 1.0f, 2);
-        snprintf(buf, sizeof buf, "SCORE %06d", G.score);
-        draw_text_shadow(190.0f * s, 10.0f * s, buf, 0xfff1a8, 1.0f, 1);
-        snprintf(buf, sizeof buf, "LV %02d", G.level);
-        draw_text_shadow(322.0f * s, 10.0f * s, buf, 0xa7f3d0, 1.0f, 1);
-        snprintf(buf, sizeof buf, "FISH %02d  SHARK %d  BOAT %d  FOOD %03d",
-                 game_count_fish(), game_count_sharks(), game_count_ships(), game_count_food());
-        draw_text_shadow(392.0f * s, 10.0f * s, buf, 0xe0faff, 1.0f, 1);
-
-        if (G.combo > 1) {
-            snprintf(buf, sizeof buf, "COMBO x%d", G.combo);
-            draw_text_shadow(W - 292.0f * s, 10.0f * s, buf, 0xf9a8d4, 1.0f, 1);
-        }
-        const char *meterLabel = G.frenzyTimer > 0.0f ? "FRENZY" : "FEVER";
-        hud_meter(W - 176.0f * s, 8.0f * s, 150.0f * s, 17.0f * s,
-                  G.frenzyTimer > 0.0f ? G.frenzyTimer / 7.5f : G.frenzyMeter / 100.0f,
-                  G.frenzyTimer > 0.0f ? 0xffd166 : 0x22d3ee, meterLabel);
-        if (G.paused)
-            draw_text_shadow(W - 96.0f * s, 29.0f * s, "PAUSED", 0xfef08a, 1.0f, 1);
+    if (!G.showInfo || G.screen != WATER) return;
+    bool rush = G.mode == RUSH;
+    int left = W/35, top = 8;
+    char line[120];
+    fill_rect(0,0,W,rush ? 82 : 59,INK,.96f);
+    fill_rect(0,0,5,rush ? 82 : 59,GOLD,1);
+    if (rush) snprintf(line,sizeof line,"DIVE %d / 3   %s",G.dive+1,dive_names[G.dive]);
+    else snprintf(line,sizeof line,"HOME AQUARIUM   %d fish",game_count_fish());
+    draw_text(left,top,line,AQUA,1,1);
+    snprintf(line,sizeof line,"%06d   x%d",G.score,G.combo);
+    draw_text(W-left-text_width(line,1),top,line,GOLD,1,1);
+    if (rush) {
+        const char *goal = G.dive == 0 ? "Feed the shoal" : G.dive == 1 ? "Feed distinct species" : species_names[G.target];
+        snprintf(line,sizeof line,"%s   %d/%d",goal,G.progress,reef_goal());
+        draw_text(left,29,line,IVORY,1,W>=790 ? 2 : 1);
+        snprintf(line,sizeof line,"%02ds    FEED %d/5",(G.ticksLeft+59)/60,(int)G.rations);
+        draw_text(W-left-text_width(line,1),35,line,G.ticksLeft<600 ? GOLD : IVORY,1,1);
+        fill_rect(left,70,W-2*left,3,0x345454,1);
+        fill_rect(left,70,(W-2*left)*clampf((float)G.progress/reef_goal(),0,1),3,GOLD,1);
+    } else {
+        snprintf(line,sizeof line,"J Logbook %d/8     D Arrange     H Help     T Menu",reef_count(P.species));
+        draw_text(left,33,line,IVORY,1,1);
     }
-
-    if (G.showHelp) {
-        fill_rect(0, H - 32.0f * s, W, 32.0f * s, 0x03131d, 0.76f);
-        fill_rect(0, H - 32.0f * s, W, 2.0f * s, 0x38bdf8, 0.42f);
-        if (W < 900) {
-            hud_chip(12.0f * s, H - 25.0f * s, "CLICK FEED", 0xfacc15);
-            hud_chip(126.0f * s, H - 25.0f * s, "F FISH", 0x22c55e);
-            hud_chip(210.0f * s, H - 25.0f * s, "B BOAT", 0x7dd3fc);
-            hud_chip(306.0f * s, H - 25.0f * s, "M FISH", 0xfff1a8);
-            hud_chip(400.0f * s, H - 25.0f * s, "H HELP", 0x7dd3fc);
-            hud_chip(492.0f * s, H - 25.0f * s, "Q QUIT", 0x94a3b8);
-        } else {
-            hud_chip(12.0f * s, H - 25.0f * s, "CLICK FEED", 0xfacc15);
-            hud_chip(124.0f * s, H - 25.0f * s, "SPACE SPRINKLE", 0xf59e0b);
-            hud_chip(266.0f * s, H - 25.0f * s, "F FISH", 0x22c55e);
-            hud_chip(344.0f * s, H - 25.0f * s, "S SHARK", 0xfb7185);
-            hud_chip(438.0f * s, H - 25.0f * s, "B BOAT", 0x7dd3fc);
-            hud_chip(524.0f * s, H - 25.0f * s, "M FISH", 0xfff1a8);
-            hud_chip(628.0f * s, H - 25.0f * s, "C CLEAR", 0xc084fc);
-            hud_chip(718.0f * s, H - 25.0f * s, "P PAUSE", 0xfef08a);
-            hud_chip(812.0f * s, H - 25.0f * s, "H HELP", 0x93c5fd);
-            hud_chip(902.0f * s, H - 25.0f * s, "Q QUIT", 0x94a3b8);
-        }
+    const char *msg = G.placing ? "Aim at the bed   D cycles   Click places   Esc cancels" :
+                      G.toastTicks ? G.toast : rush ? "Aim + feed    H Help    T Menu" : NULL;
+    if (rush && !G.toastTicks && G.frenzyTimer > 0) msg = "Feeding frenzy   Bonus on every bite";
+    if (msg) {
+        fill_rect(left,H-37,text_width(msg,1)+20,27,INK,.90f);
+        draw_text(left+10,H-32,msg,IVORY,1,1);
     }
 }
 
 static void draw_help(void)
 {
-    float s = G.scale;
-    float pw = fminf(W - 72.0f * s, 640.0f * s);
-    float ph = 332.0f * s;
-    float px, py;
-    panel(pw, ph, &px, &py);
-    draw_text_center(W * 0.5f, py + 26.0f * s, "FISHTANK HELP", 0xb9f2ff, 1.0f, 2);
-    draw_text(px + 52.0f * s, py + 76.0f * s,  "MOUSE             aim cursor; click feeds or strikes", 0xf8fafc, 1.0f, 1);
-    draw_text(px + 52.0f * s, py + 104.0f * s, "SPACE / ENTER     sprinkle; in fishing, strike/reel", 0xf8fafc, 1.0f, 1);
-    draw_text(px + 52.0f * s, py + 132.0f * s, "F / S / B         add fish, shark, boat", 0xf8fafc, 1.0f, 1);
-    draw_text(px + 52.0f * s, py + 160.0f * s, "M                 fishing mode if one boat remains", 0xf8fafc, 1.0f, 1);
-    draw_text(px + 52.0f * s, py + 188.0f * s, "FISHING           strike on BITE, reel in green tension", 0xf8fafc, 1.0f, 1);
-    draw_text(px + 52.0f * s, py + 216.0f * s, "C / R / P / I     clear sharks, regenerate, pause, info", 0xf8fafc, 1.0f, 1);
-    draw_text(px + 52.0f * s, py + 244.0f * s, "A                 toggle quiet water ambience", 0xf8fafc, 1.0f, 1);
-    draw_text(px + 52.0f * s, py + 272.0f * s, "ESC / Q           close help, quit", 0xf8fafc, 1.0f, 1);
-    draw_text_center(W * 0.5f, py + 308.0f * s, "MULTIPLE BOATS FIRE UNTIL ONE IS LEFT", 0x93c5fd, 1.0f, 1);
+    float x,y,w=fminf(W-24,554),h=fminf(H-16,336);
+    panel(w,h,&x,&y);
+    draw_text(x+20,y+12,"Field controls",IVORY,1,2);
+    const char *lines[] = {"Mouse / arrows   Aim at a hungry fish",
+        "Click / Space    Feed, or strike and reel",
+        "Reef Rush        Rested fish eat again after 2s",
+        "Pearl tide       Feed in the light for bonus points",
+        "Home F / S / B   Add fish, shark, boat",
+        "M / C / R        Fish from sole boat, clear sharks, reset",
+        "D / J / O        Place specimen, logbook, home settings",
+        "P / I / A        Pause, HUD, audio",
+        "T / Q            Return to menu, quit",
+        "H or Enter       Close controls"};
+    for (int i=0;i<10;++i) draw_text(x+20,y+58+i*(h-75)/10,lines[i],i==9 ? GOLD : IVORY,1,1);
 }
 
 static void draw_pause(void)
@@ -1707,11 +1777,20 @@ void render_frame(void)
         memcpy(canvas.px, backdrop, (size_t)W * H * sizeof *backdrop);
     else
         draw_background();
-    draw_caustics();
+    if (!P.simple) draw_caustics();
+    if (G.screen == WATER && G.mode == RUSH && G.tideTicks) {
+        float x = reef_tide_x(), span = W*.13f;
+        fill_rect(x-span,G.waterY,span*2,G.groundY-G.waterY,0x9bffd9,.14f);
+        draw_line(x-span,G.waterY,x+span,G.waterY,3,GOLD,.8f);
+    }
     draw_water_surface();
     draw_rocks();
     draw_plants();
-    draw_bubbles();
+    for (int i=0;i<P.awards;++i) {
+        float x = G.placing && G.ornament == i ? G.mouseX : W*P.place[i]/100.f;
+        specimen(i,x,G.groundY+18*G.scale,G.scale*.76f);
+    }
+    if (!P.simple) draw_bubbles();
     draw_food();
     draw_ships();
     draw_cannonballs();
@@ -1719,10 +1798,19 @@ void render_frame(void)
     draw_sharks();
     draw_shark_bites();
     draw_particles();
-    draw_cursor_marker();
+    if (G.screen == WATER) draw_cursor_marker();
+    if (G.mode == RUSH && G.dive == 2 && G.screen == WATER) {
+        for (int i=0;i<MAX_FISH;++i) {
+            Fish *f = &G.fish[i];
+            if (f->active && f->species == G.target)
+                ring(f->x,f->y-21*G.scale,4*G.scale,2,GOLD,.9f);
+        }
+    }
     draw_hud();
     draw_pause();
     if (G.showHelp)
         draw_help();
+    if (G.screen == TITLE) draw_title();
+    else if (G.screen != WATER) draw_card();
     repack_frame();
 }

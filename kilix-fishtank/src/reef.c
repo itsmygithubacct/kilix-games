@@ -47,6 +47,10 @@ void reef_start(Mode mode)
 {
     game_reset_world();
     G.mode = mode;
+    if (mode == RUSH) {
+        for (int i=0;i<FISH_SPECIES_COUNT;++i) G.fish[i].species = i;
+        G.waterY = 86;
+    }
     G.screen = WATER;
     G.showInfo = true;
     G.showHelp = G.placing = false;
@@ -180,7 +184,7 @@ static bool menu_input(int key)
         int dir = key == KEY_LEFT ? -1 : 1;
         switch (G.choice) {
         case 0: P.difficulty = (P.difficulty + dir + 3) % 3; break;
-        case 1: P.volume = (P.volume / 10 * 10 + dir * 10 + 110) % 110; break;
+        case 1: P.volume = (P.volume / 10 * 10 + dir * 10 + 110) % 110; audio_refresh_volume(); break;
         case 2: P.simple ^= 1; break;
         case 3: toggle_panel(OPTIONS); break;
         }

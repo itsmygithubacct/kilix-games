@@ -1,0 +1,14 @@
+[
+  {
+    "file": "plates/copperband.png",
+    "prompt": "Original natural history aquarium game plate, wide landscape 3:2. Detailed vintage marine field-guide engraving with fine stipple on deep midnight petrol blue water. One large elegant real copperband butterflyfish swimming left, entirely on the RIGHT half, ivory and burnt orange bands and black eye spot, fan fins, sea fan coral beneath on right corner, a few pearl bubbles; left half very dark and nearly empty for runtime typography. Restrained muted turquoise, ivory and ochre copper inks. Edge-to-edge art, no lettering, no numbers, no symbols, no borders."
+  },
+  {
+    "file": "plates/specimens_atlas.png",
+    "prompt": "A single horizontal game asset sprite strip of exactly three separate small underwater aquarium ornaments, evenly spaced, centered at x=1/6, 1/2, 5/6, their bases all on same baseline. Left: a single spreading salmon pink sea fan on a charcoal pebble. Center: gold tube sponges with hollow ochre mouths on a stone. Right: a giant open fluted blue clam with a luminous pale pearl. Side view. Natural history engraving, softly painted finely shaded forms, chunky silhouettes, hand painted 1990s aquarium pixel sprite feel, crisp edges, delicate warm highlights matching real painted fish. Generous transparent padding between each ornament and around outer edges. Transparent background. No words, letters, labels, scenery, water or shadows outside objects."
+  },
+  {
+    "file": "plates/channel.png",
+    "prompt": "Wide 3:2 underwater aquarium habitat background for a side-view game. Hand-painted natural-history illustration of a submerged rock arch with an opening on the far right, a distant small eroded pillar on left, long diagonal shafts through rich teal seawater, pale blue distant silhouettes of reef terraces. Open uninterrupted dark turquoise water in the central 70 percent for colorful small fish sprites. Subtle sandy floor along bottom tenth; coral silhouettes at far edges. Intricately etched but subdued environment, atmospheric depth, quiet silver-green light from overhead. Straight side elevation. No fish, no animals, no bubbles, no text, no interface, no lettering."
+  }
+]

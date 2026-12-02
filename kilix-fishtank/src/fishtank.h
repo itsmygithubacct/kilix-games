@@ -284,6 +284,7 @@ typedef enum {
     AUDIO_EVENT_COUNT
 } audio_event;
 
+void audio_refresh_volume(void);
 void audio_start(const char *argv0);
 void audio_toggle(const char *argv0);
 void audio_play(audio_event event, float volume, float pitch);
