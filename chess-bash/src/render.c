@@ -1,23 +1,23 @@
 #include "chess_bash.h"
-#include "soft_raster.h"
+#include "render_int.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 static uint8_t *fb;
-static sr_canvas canvas;
-static int W, H;
-static Bitmap title_img, board_bg_img, piece_atlas, piece_direction_atlas;
-static Bitmap fight_atlas, effect_atlas;
+sr_canvas canvas;
+int W, H;
+Bitmap title_img, board_bg_img, piece_atlas, piece_direction_atlas;
+Bitmap fight_atlas, effect_atlas, portrait_atlas, icon_atlas, icon2_atlas, crest_img;
 static int loaded_theme = -1;
 /* The battlefield and the empty board never change between frames, so they
  * are composed once per theme, size and view and copied back each frame. */
 static sr_canvas backdrop;
 static bool backdrop_valid;
 static bool backdrop_flipped;
-static float board_cx, board_top, tile_w, tile_h;
-static float shake_x, shake_y;   /* whole-scene impact shake, set per frame */
+float board_cx, board_top, tile_w, tile_h;
+float shake_x, shake_y;   /* whole-scene impact shake, set per frame */
 
 uint8_t *render_fb(void)
 {
@@ -44,38 +44,38 @@ const char *board_theme_name(int i)
 
 /* ---------- primitives ---------- */
 
-static uint32_t rgb_mix(uint32_t a, uint32_t b, float t)
+uint32_t rgb_mix(uint32_t a, uint32_t b, float t)
 {
     return sr_mix(a, b, t);
 }
 
-static void px_set(int x, int y, uint32_t rgb)
+void px_set(int x, int y, uint32_t rgb)
 {
     sr_px(&canvas, x, y, rgb);
 }
 
-static void px_blend(int x, int y, uint32_t rgb, float a)
+void px_blend(int x, int y, uint32_t rgb, float a)
 {
     sr_blend(&canvas, x, y, rgb, a);
 }
 
-static void fill_rect(int x0, int y0, int w, int h, uint32_t rgb, float a)
+void fill_rect(int x0, int y0, int w, int h, uint32_t rgb, float a)
 {
     sr_fill_rect(&canvas, (float)x0, (float)y0, (float)w, (float)h, rgb, a);
 }
 
-static void fill_circle(float cx, float cy, float r, uint32_t rgb, float a)
+void fill_circle(float cx, float cy, float r, uint32_t rgb, float a)
 {
     sr_fill_circle(&canvas, cx, cy, r, rgb, a);
 }
 
-static void draw_line(float x0, float y0, float x1, float y1, float width,
+void draw_line(float x0, float y0, float x1, float y1, float width,
                       uint32_t rgb, float a)
 {
     sr_line(&canvas, x0, y0, x1, y1, width, rgb, a, 0, 0);
 }
 
-static void fill_diamond(float cx, float cy, float tw, float th, uint32_t rgb, float a)
+void fill_diamond(float cx, float cy, float tw, float th, uint32_t rgb, float a)
 {
     float xs[4] = {cx, cx + tw * 0.5f, cx, cx - tw * 0.5f};
     float ys[4] = {cy - th * 0.5f, cy, cy + th * 0.5f, cy};
@@ -85,13 +85,13 @@ static void fill_diamond(float cx, float cy, float tw, float th, uint32_t rgb, f
     sr_fill_polygon(&canvas, xs, ys, 4u, rgb, a);
 }
 
-static void fill_triangle(float ax, float ay, float bx, float by, float cx, float cy,
+void fill_triangle(float ax, float ay, float bx, float by, float cx, float cy,
                           uint32_t rgb, float a)
 {
     sr_fill_triangle(&canvas, ax, ay, bx, by, cx, cy, rgb, a);
 }
 
-static void outline_diamond(float cx, float cy, float tw, float th, uint32_t rgb, float a)
+void outline_diamond(float cx, float cy, float tw, float th, uint32_t rgb, float a)
 {
     float x[4] = { cx, cx + tw * 0.5f, cx, cx - tw * 0.5f };
     float y[4] = { cy - th * 0.5f, cy, cy + th * 0.5f, cy };
@@ -99,31 +99,31 @@ static void outline_diamond(float cx, float cy, float tw, float th, uint32_t rgb
         draw_line(x[i], y[i], x[(i + 1) & 3], y[(i + 1) & 3], 2.0f, rgb, a);
 }
 
-static int text_width(const char *s, int scale)
+int text_width(const char *s, int scale)
 {
     return sr_text_width(s, scale);
 }
 
-static void draw_text(float fx, float fy, const char *s, uint32_t rgb, float a, int scale)
+void draw_text(float fx, float fy, const char *s, uint32_t rgb, float a, int scale)
 {
     sr_text(&canvas, fx, fy, s, rgb, a, scale);
 }
 
-static void draw_text_center(float cx, float y, const char *s,
+void draw_text_center(float cx, float y, const char *s,
                              uint32_t rgb, float a, int scale)
 {
     draw_text(cx - text_width(s, scale) / 2.0f, y, s, rgb, a, scale);
 }
 
 /* drop-shadowed display text for titles/banners */
-static void draw_text_banner(float cx, float y, const char *s,
+void draw_text_banner(float cx, float y, const char *s,
                              uint32_t rgb, float a, int scale)
 {
     draw_text_center(cx + scale, y + scale, s, 0x000000, a * 0.85f, scale);
     draw_text_center(cx, y, s, rgb, a, scale);
 }
 
-static Bitmap load_ppm(const char *path)
+Bitmap load_ppm(const char *path)
 {
     Bitmap b = {0};
     sr_canvas image;
@@ -139,7 +139,7 @@ static Bitmap load_ppm(const char *path)
     return b;
 }
 
-static void free_bitmap(Bitmap *b)
+void free_bitmap(Bitmap *b)
 {
     free(b->px);
     memset(b, 0, sizeof *b);
@@ -157,7 +157,7 @@ void render_set_theme(int i)
     backdrop_valid = false;
 }
 
-static void draw_bitmap_cover_zoom(const Bitmap *b, float zoom)
+void draw_bitmap_cover_zoom(const Bitmap *b, float zoom)
 {
     if (!b->ok) return;
     float scale = fmaxf((float)W / b->w, (float)H / b->h) * zoom;
@@ -176,14 +176,14 @@ static void draw_bitmap_cover_zoom(const Bitmap *b, float zoom)
     }
 }
 
-static void draw_bitmap_cover(const Bitmap *b)
+void draw_bitmap_cover(const Bitmap *b)
 {
     draw_bitmap_cover_zoom(b, 1.0f);
 }
 
 /* ---------- sprite sampling ---------- */
 
-static bool key_green(uint32_t rgb)
+bool key_green(uint32_t rgb)
 {
     int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
     return g > 95 && g > r * 13 / 8 && g > b * 13 / 8;
@@ -191,7 +191,7 @@ static bool key_green(uint32_t rgb)
 
 /* soften the chroma-key fringe: pixels that lean green (anti-aliased edges
  * against the key color) get their green pulled down to the other channels */
-static uint32_t degreen(uint32_t rgb)
+uint32_t degreen(uint32_t rgb)
 {
     int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
     int hi = r > b ? r : b;
@@ -202,7 +202,7 @@ static uint32_t degreen(uint32_t rgb)
     return rgb;
 }
 
-static void draw_atlas_cell(const Bitmap *b, int cols, int rows, int col, int row,
+void draw_atlas_cell(const Bitmap *b, int cols, int rows, int col, int row,
                             float cx, float by, float size, float alpha, bool flip)
 {
     if (!b->ok || col < 0 || row < 0 || col >= cols || row >= rows) return;
@@ -263,7 +263,7 @@ static void piece_draw_size(int bw, int bh, float size, float *dwf, float *dhf)
     }
 }
 
-static void draw_sprite_cell_pose(const Bitmap *b, int cols, int rows, int col, int row,
+void draw_sprite_cell_pose(const Bitmap *b, int cols, int rows, int col, int row,
                                   float cx, float by, float size,
                                   float alpha, bool flip, float angle)
 {
@@ -341,7 +341,7 @@ static int direction_row_for(int side, bool away)
     return away ? 3 : 2;
 }
 
-static void draw_piece_direction_pose(char piece, float cx, float by, float size,
+void draw_piece_direction_pose(char piece, float cx, float by, float size,
                                       float alpha, bool away, bool flip, float angle)
 {
     int type = piece_type(piece);
@@ -356,7 +356,7 @@ static void draw_piece_direction_pose(char piece, float cx, float by, float size
                           cx, by, size, alpha, flip, angle);
 }
 
-static bool motion_flip_for_piece(char piece, bool away)
+bool motion_flip_for_piece(char piece, bool away)
 {
     int side = piece_color(piece);
     if (side < 0) return false;
@@ -364,7 +364,7 @@ static bool motion_flip_for_piece(char piece, bool away)
     return !away;
 }
 
-static void draw_piece_static(char piece, float cx, float by, float size, float alpha)
+void draw_piece_static(char piece, float cx, float by, float size, float alpha)
 {
     int side = piece_color(piece);
     if (side < 0) return;
@@ -394,7 +394,7 @@ static bool motion_away_for_delta(char piece, float dy)
  * Cells are not horizontally facing-consistent, so each carries its native
  * facing from a visual audit: -1 left, +1 right, 0 front/neutral. */
 
-static const int8_t fight_facing[8][6] = {
+const int8_t fight_facing[8][6] = {
     {  0,  0,  0, 0, 0,  0 },
     { -1, -1,  0, 0, 0,  0 },
     { -1,  1,  1, 0, 1, -1 },
@@ -405,7 +405,7 @@ static const int8_t fight_facing[8][6] = {
     {  0,  0,  0, 0, 0,  0 },
 };
 
-static bool cell_flip(const int8_t table[8][6], int row, int type,
+bool cell_flip(const int8_t table[8][6], int row, int type,
                       int dirx, bool fallback_flip)
 {
     int8_t f = table[row & 7][type];
@@ -496,20 +496,20 @@ static void draw_effect(int effect, float cx, float cy, float size, float alpha)
                     alpha, false);
 }
 
-static float ease_smooth(float t)
+float ease_smooth(float t)
 {
     t = clampf(t, 0, 1);
     return t * t * (3.0f - 2.0f * t);
 }
 
-static float pulse_window(float t, float a, float b)
+float pulse_window(float t, float a, float b)
 {
     if (t <= a || t >= b) return 0.0f;
     float u = (t - a) / (b - a);
     return sinf(u * 3.14159265f);
 }
 
-static void draw_spark_burst(float cx, float cy, float r, uint32_t color, float a)
+void draw_spark_burst(float cx, float cy, float r, uint32_t color, float a)
 {
     for (int i = 0; i < 10; i++) {
         float ang = i * 0.6283185f + G.frame_count * 0.07f;
@@ -577,7 +577,7 @@ static void draw_piece_attack_trail(int attacker_type, float ax, float ay,
 
 /* ---------- board ---------- */
 
-static void clear_bg(uint32_t top, uint32_t bottom)
+void clear_bg(uint32_t top, uint32_t bottom)
 {
     for (int y = 0; y < H; y++) {
         float t = (float)y / (H - 1);
@@ -587,7 +587,7 @@ static void clear_bg(uint32_t top, uint32_t bottom)
     }
 }
 
-static int hud_top_height(void)
+int hud_top_height(void)
 {
     return H < 560 ? 44 : 66;
 }
@@ -603,7 +603,7 @@ static void setup_board_metrics(void)
     board_top = H * 0.50f - tile_h * 4.50f;
 }
 
-static void square_center(int sq, float *cx, float *cy)
+void square_center(int sq, float *cx, float *cy)
 {
     int f = sq_file(sq);
     int r = sq_rank(sq);
@@ -663,6 +663,7 @@ static void draw_board_base(void)
     }
 
     /* coordinates along the near edges */
+    if (!G.profile.show_coords) return;
     int near_rank = game_view_flipped() ? 7 : 0;
     int rank_edge_file = game_view_flipped() ? 7 : 0;
     for (int f = 0; f < 8; f++) {
@@ -682,6 +683,12 @@ static void draw_board_base(void)
 /* selection, last move and check: redrawn every frame over the base */
 static void draw_board_marks(void)
 {
+    if (G.hover_sq >= 0 && G.mouse_seen && G.state == GS_PLAYING &&
+        game_is_human_turn() && G.overlay == OV_NONE) {
+        float hx, hy;
+        square_center(G.hover_sq, &hx, &hy);
+        outline_diamond(hx, hy, tile_w * 0.98f, tile_h * 0.98f, 0xffffff, 0.35f);
+    }
     if (G.selected >= 0 && G.state == GS_PLAYING) {
         draw_square_overlay(G.selected, 0xfbbf24, 0.28f);
         float scx, scy;
@@ -710,6 +717,31 @@ static void draw_board_marks(void)
         outline_diamond(cx, cy, tile_w * 0.90f, tile_h * 0.90f,
                         0xfca5a5, 0.95f);
     }
+}
+
+/* the war council's suggestion: a glowing arrow from piece to square */
+static void draw_hint_arrow(void)
+{
+    if (G.hint_from < 0 || G.hint_to < 0 || G.state != GS_PLAYING) return;
+    float x0, y0, x1, y1;
+    square_center(G.hint_from, &x0, &y0);
+    square_center(G.hint_to, &x1, &y1);
+    float grow = clampf(G.hint_t / 0.35f, 0, 1);
+    float pulse = 0.75f + 0.25f * sinf(G.hint_t * 6.0f);
+    float ex = x0 + (x1 - x0) * grow, ey = y0 + (y1 - y0) * grow;
+    float dx = ex - x0, dy = ey - y0;
+    float len = sqrtf(dx * dx + dy * dy);
+    draw_square_overlay(G.hint_from, 0xfacc15, 0.25f * pulse);
+    draw_square_overlay(G.hint_to, 0xfacc15, 0.35f * pulse);
+    if (len < 4) return;
+    float nx = dx / len, ny = dy / len;
+    float head = fminf(tile_w * 0.32f, len * 0.5f);
+    float bx = ex - nx * head, by = ey - ny * head;
+    draw_line(x0, y0, bx, by, tile_w * 0.12f + 3, 0x1a1204, 0.7f);
+    draw_line(x0, y0, bx, by, tile_w * 0.12f, 0xfacc15, 0.85f * pulse);
+    float px = -ny, py = nx;
+    fill_triangle(ex, ey, bx + px * head * 0.6f, by + py * head * 0.6f,
+                  bx - px * head * 0.6f, by - py * head * 0.6f, 0xfacc15, 0.95f * pulse);
 }
 
 static void draw_legal_markers(void)
@@ -1152,390 +1184,6 @@ static void draw_board_cursor(void)
               2.0f, side_col, 1.0f);
 }
 
-/* ---------- HUD ---------- */
-
-static void draw_captured_tray(int side, float x, float y, bool align_right,
-                               float max_span)
-{
-    int n = G.captured_count[side];
-    if (n <= 0) return;
-    float cell = 22.0f;
-    if (cell * n > max_span)
-        cell = max_span / n;   /* squeeze rather than spill over the HUD */
-    for (int i = 0; i < n; i++) {
-        char p = G.captured[side][i];
-        int type = piece_type(p);
-        int col = piece_color(p);
-        if (type < 0 || col < 0) continue;
-        float cx = align_right ? x - i * cell : x + i * cell;
-        draw_sprite_cell_pose(&piece_atlas, 6, 2, type, col,
-                              cx, y, 30.0f, 0.95f, false, 0);
-    }
-}
-
-static void hud_move_list(char *buf, size_t len)
-{
-    /* last few moves off the end of the UCI history */
-    const char *h = G.uci_history;
-    size_t hl = strlen(h);
-    const char *p = h + hl;
-    int words = 0;
-    while (p > h && words < 4) {
-        p--;
-        if (*p == ' ') words++;
-    }
-    if (p > h) p++;
-    snprintf(buf, len, "%s", p);
-}
-
-static void draw_hud(void)
-{
-    int top_h = hud_top_height();
-    fill_rect(0, 0, W, top_h, 0x080a12, 0.88f);
-    fill_rect(0, H - 48, W, 48, 0x080a12, 0.88f);
-    char buf[256];
-    int main_y = top_h >= 60 ? 12 : 3;
-    int status_y = top_h >= 60 ? 36 : 24;
-
-    int hud_side = G.anim.active ? piece_color(G.anim.attacker) : G.side;
-    uint32_t side_col = hud_side == SIDE_WHITE ? 0xffb4a2 : 0xa5f3fc;
-    if (W < 720) {
-        const char *compact_mode = G.mode == MODE_HUMAN_HUMAN ? "2 Players"
-                                 : G.mode == MODE_HUMAN_AI ? "vs Computer"
-                                 : "Computer Match";
-        snprintf(buf, sizeof buf, "%s", compact_mode);
-    } else {
-        snprintf(buf, sizeof buf, "%s", mode_name(G.mode));
-    }
-    draw_text(18, main_y, buf, 0xf8fafc, 1, 1);
-
-    if (G.state == GS_GAMEOVER) {
-        snprintf(buf, sizeof buf, "the battle is over");
-        side_col = 0xcbd5e1;
-    } else if (G.ai_thinking) {
-        int dots = (G.frame_count / 18) % 4;
-        snprintf(buf, sizeof buf, "%s thinking%.*s", side_name(hud_side), dots, "...");
-    } else if (!G.anim.active && game_side_in_check(G.side)) {
-        snprintf(buf, sizeof buf, "%s - CHECK", side_name(G.side));
-        side_col = 0xfca5a5;
-    } else {
-        snprintf(buf, sizeof buf, "%s %s", side_name(hud_side),
-                 G.anim.active ? "acting" : "to move");
-    }
-    draw_text_center(W * 0.5f, main_y, buf, side_col, 1, 1);
-
-    char mvs[64];
-    hud_move_list(mvs, sizeof mvs);
-    if (mvs[0] && W >= 720) {
-        snprintf(buf, sizeof buf, "move %d  %s", G.fullmove_number, mvs);
-        int tw = text_width(buf, 1);
-        draw_text(W - tw - 18, main_y, buf, 0x94a3b8, 1, 1);
-    }
-
-    snprintf(buf, sizeof buf, "%s", G.status);
-    if (top_h >= 60)
-        draw_text(18, 36, buf, game_side_in_check(G.side) ? 0xfacc15 : 0xa1a1aa, 1, 1);
-    else
-        draw_text_center(W * 0.5f, status_y, buf,
-                         game_side_in_check(G.side) ? 0xfacc15 : 0xcbd5e1, 1, 1);
-    /* captured trays float in the empty corners under the top bar */
-    draw_captured_tray(SIDE_WHITE, 26.0f, top_h + 40.0f, false, W * 0.30f);
-    draw_captured_tray(SIDE_BLACK, W - 26.0f, top_h + 40.0f, true, W * 0.30f);
-
-    const char *help;
-    bool undo = game_can_take_back();
-    if (G.state == GS_GAMEOVER) {
-        if (G.over_hidden)
-            help = undo ? "V show result   U undo   ENTER menu   R rematch   Q quit"
-                        : "V show result   ENTER menu   R rematch   Q quit";
-        else
-            help = undo ? "ENTER menu   R rematch   V board   U undo   Q quit"
-                        : "ENTER menu   R rematch   V board   Q quit";
-        if (text_width(help, 1) > W - 24)
-            help = "ENTER menu  R rematch  V board";
-    } else if (G.anim.active) {
-        help = W >= 900
-            ? "S / ENTER skip battle   F fast battles   M music   Q quit"
-            : "S/ENTER skip  F fast  M music  Q quit";
-    } else if (G.selected >= 0) {
-        help = W >= 900
-            ? "ARROWS/WASD target   ENTER move   ESC cancel   R resign   N leave   Q quit"
-            : "WASD target  ENTER move  ESC cancel  N leave";
-    } else if (G.state == GS_PLAYING && !game_is_human_turn()) {
-        help = undo ? "Computer thinking   U undo   R resign   N leave   M music   Q quit"
-                    : "Computer thinking   R resign   N leave   M music   Q quit";
-    } else if (undo) {
-        help = W >= 900
-            ? "ARROWS/WASD move   ENTER select   U undo   R resign   M music   F fast battles   N leave   Q quit"
-            : "WASD move  ENTER select  U undo  R resign  N leave  Q quit";
-    } else {
-        help = W >= 900
-            ? "ARROWS/WASD move   ENTER select   R resign   M music   F fast battles   N leave   Q quit"
-            : "WASD move  ENTER select  R resign  N leave  Q quit";
-    }
-    if (text_width(help, 1) > W - 24)
-        help = "WASD ENTER U R M N Q";
-    draw_text(16, H - 31, help, 0x94a3b8, 1, 1);
-
-    if (G.anim.active && G.anim.caption[0]) {
-        /* The large caption box covers the near ranks of a compact board,
-         * so a short terminal gets the small one, just above the key bar. */
-        bool compact = H < 560;
-        int scale = G.anim.move.capture && !compact ? 2 : 1;
-        int tw = text_width(G.anim.caption, scale) + 36;
-        int x = (W - tw) / 2;
-        int y = compact ? H - 82 : H - (scale == 2 ? 112 : 92);
-        fill_rect(x, y, tw, scale == 2 ? 44 : 32, 0x12080a, 0.82f);
-        draw_text_center(W / 2.0f, y + (scale == 2 ? 10 : 8), G.anim.caption,
-                         piece_color(G.anim.attacker) == SIDE_WHITE ? 0xffd0a2 : 0xa5f3fc,
-                         1, scale);
-    }
-
-    if (G.check_flash > 0.4f && G.state == GS_PLAYING) {
-        float a = clampf((G.check_flash - 0.4f) / 0.6f, 0, 1);
-        draw_text_banner(W * 0.5f, top_h + 16, "CHECK!", 0xef4444, a, 2);
-    }
-}
-
-/* ---------- promotion chooser ---------- */
-
-static void draw_promotion_overlay(void)
-{
-    static const int promo_types[4] = { PT_QUEEN, PT_ROOK, PT_BISHOP, PT_KNIGHT };
-    static const char *promo_names[4] = { "Queen", "Rook", "Bishop", "Knight" };
-
-    fill_rect(0, 0, W, H, 0x02040a, 0.45f);
-    int pw = 420, ph = 190;
-    int x = (W - pw) / 2, y = (H - ph) / 2;
-    fill_rect(x, y, pw, ph, 0x0b0e18, 0.94f);
-    fill_rect(x, y, pw, 3, 0xfacc15, 0.9f);
-    draw_text_center(W * 0.5f, y + 14, "A pawn earns its crown", 0xf8fafc, 1, 1);
-
-    float cell = pw / 4.0f;
-    int side = G.side;
-    for (int i = 0; i < 4; i++) {
-        float cx = x + cell * (i + 0.5f);
-        float cy = y + 128;
-        if (i == G.promo_cursor) {
-            fill_rect((int)(cx - cell * 0.42f), y + 40, (int)(cell * 0.84f), 116,
-                      0x334155, 0.6f);
-            fill_circle(cx, cy + 6, cell * 0.34f, 0xfacc15, 0.18f);
-        }
-        char piece = "QRBN"[i];
-        if (side == SIDE_BLACK) piece = (char)(piece + 32);
-        bool away = side == (game_view_flipped() ? SIDE_BLACK : SIDE_WHITE);
-        draw_piece_direction_pose(piece, cx, cy, cell * 0.72f, 1.0f,
-                                  away, motion_flip_for_piece(piece, away), 0);
-        draw_text_center(cx, y + 148, promo_names[i],
-                         i == G.promo_cursor ? 0xfacc15 : 0xcbd5e1, 1, 1);
-        (void)promo_types;
-    }
-    draw_text_center(W * 0.5f, y + ph - 20, "LEFT/RIGHT choose   ENTER confirm   ESC cancel",
-                     0x94a3b8, 1, 1);
-}
-
-/* ---------- gameover ---------- */
-
-static void draw_fireworks(void)
-{
-    if (G.winner_side < 0) return;
-    uint32_t cols[3] = { 0xfacc15, G.winner_side == SIDE_WHITE ? 0xff6b4a : 0x38d9ff, 0xf8fafc };
-    for (int burst = 0; burst < 3; burst++) {
-        float bt = fmodf(G.over_t * 0.8f + burst * 0.37f, 1.1f);
-        if (bt > 1.0f) continue;
-        float bx = W * (0.22f + 0.56f * ((burst * 47 + (int)(G.over_t / 1.4f) * 31) % 100) / 100.0f);
-        float by = H * (0.18f + 0.24f * ((burst * 83 + (int)(G.over_t / 1.4f) * 17) % 100) / 100.0f);
-        float r = bt * W * 0.06f;
-        float a = (1.0f - bt) * 0.9f;
-        for (int i = 0; i < 12; i++) {
-            float ang = i * 0.5235988f;
-            fill_circle(bx + cosf(ang) * r, by + sinf(ang) * r * 0.7f,
-                        2.5f + (1.0f - bt) * 2.0f, cols[burst % 3], a);
-        }
-    }
-}
-
-static void draw_gameover_overlay(void)
-{
-    float slide = ease_smooth(clampf(G.over_t / 0.7f, 0, 1));
-    if (slide <= 0.01f || G.over_hidden) return;
-
-    draw_fireworks();
-
-    int pw = 560, ph = 150;
-    if (pw > W - 40) pw = W - 40;
-    int x = (W - pw) / 2;
-    int y = (int)((H / 2 - 75) * slide + (float)H * (1.0f - slide));
-    uint32_t band = G.winner_side < 0 ? 0x64748b
-                  : G.winner_side == SIDE_WHITE ? 0xff4d3d : 0x38d9ff;
-    fill_rect(x, y, pw, ph, 0x09090b, 0.92f);
-    fill_rect(x, y, pw, 4, band, 0.95f);
-    fill_rect(x, y + ph - 4, pw, 4, band, 0.95f);
-
-    int scale = text_width(G.result[0] ? G.result : "Game over", 2) < pw - 30 ? 2 : 1;
-    draw_text_banner(W / 2.0f, y + 30, G.result[0] ? G.result : "Game over",
-                     0xf8fafc, 1, scale);
-    draw_text_center(W / 2.0f, y + 78, "ENTER menu    R rematch    V view board    Q quit",
-                     0x94a3b8, 1, 1);
-    if (G.winner_side >= 0) {
-        char buf[64];
-        snprintf(buf, sizeof buf, "the %s army is victorious", side_name(G.winner_side));
-        draw_text_center(W / 2.0f, y + 108, buf,
-                         G.winner_side == SIDE_WHITE ? 0xffd0a2 : 0xa5f3fc, 1, 1);
-    }
-}
-
-/* ---------- intro ---------- */
-
-static void draw_intro(void)
-{
-    float t = G.intro_t;
-    clear_bg(0x000000, 0x02040a);
-
-    /* backdrop fades in with a slow zoom */
-    float img_a = ease_smooth(clampf((t - 0.4f) / 1.2f, 0, 1));
-    if (img_a > 0.01f && title_img.ok) {
-        draw_bitmap_cover_zoom(&title_img, 1.0f + 0.05f * t);
-        fill_rect(0, 0, W, H, 0x000000, 1.0f - img_a * 0.75f);
-    }
-
-    /* title slams down with a little overshoot */
-    if (t > 1.1f) {
-        float tt = clampf((t - 1.1f) / 0.55f, 0, 1);
-        float over = tt < 0.8f ? tt / 0.8f : 1.0f + 0.18f * sinf((tt - 0.8f) / 0.2f * 3.14159f);
-        float ty = H * 0.30f * over - 80.0f * (1.0f - over);
-        int scale = W >= 820 ? 5 : 3;
-        draw_text_banner(W * 0.5f, ty, "CHESS BASH", 0xfacc15, ease_smooth(tt), scale);
-    }
-    if (t > 1.9f) {
-        float a = ease_smooth(clampf((t - 1.9f) / 0.7f, 0, 1));
-        draw_text_banner(W * 0.5f, H * 0.30f + (W >= 820 ? 96 : 64),
-                         "the armies take the field", 0x93c5fd, a, 1);
-    }
-    if (t > 2.8f) {
-        float pulse = 0.55f + 0.45f * sinf(t * 4.0f);
-        draw_text_center(W * 0.5f, H * 0.78f, "press any key",
-                         0xf8fafc, pulse, W >= 820 ? 2 : 1);
-    }
-    /* letterbox bars for a cinematic open */
-    float bar = (1.0f - ease_smooth(clampf(t / 1.6f, 0, 1))) * H * 0.5f
-              + ease_smooth(clampf(t / 1.6f, 0, 1)) * H * 0.06f;
-    fill_rect(0, 0, W, (int)bar, 0x000000, 0.92f);
-    fill_rect(0, H - (int)bar, W, (int)bar, 0x000000, 0.92f);
-}
-
-/* ---------- title menu ---------- */
-
-static void title_attract_battle(float x, float y, float size)
-{
-    /* two pawns endlessly trading blows under the menu */
-    float cyc = fmodf(G.title_t, 3.2f);
-    int red_pose = cyc < 0.9f ? 0 : cyc < 1.25f ? 1 : cyc < 1.6f ? 2 : 0;
-    int blue_pose = cyc < 1.7f ? 0 : cyc < 2.5f ? 0 : cyc < 2.85f ? 1 : 2;
-    if (!fight_atlas.ok) return;
-    draw_sprite_cell_pose(&fight_atlas, 6, 8, PT_PAWN, red_pose,
-                          x - size * 0.62f, y, size,
-                          0.95f, cell_flip(fight_facing, red_pose, PT_PAWN, 1, false), 0);
-    draw_sprite_cell_pose(&fight_atlas, 6, 8, PT_PAWN, 4 + blue_pose,
-                          x + size * 0.62f, y, size,
-                          0.95f, cell_flip(fight_facing, 4 + blue_pose, PT_PAWN, -1, false), 0);
-    if ((red_pose == 2 && cyc > 1.3f && cyc < 1.55f) ||
-        (blue_pose == 2 && cyc > 2.9f && cyc < 3.15f))
-        draw_spark_burst(x, y - size * 0.5f, size * 0.3f, 0xfacc15, 0.8f);
-}
-
-static void draw_title(void)
-{
-    float zoom = 1.02f + 0.045f * sinf(G.title_t * 0.11f);
-    draw_bitmap_cover_zoom(&title_img, zoom);
-    fill_rect(0, 0, W, H, 0x02040a, 0.42f);
-    fill_rect(0, 0, W, 92, 0x02040a, 0.48f);
-    draw_text_banner(W / 2.0f, 20, "CHESS BASH", 0xfacc15, 1, W >= 820 ? 4 : 3);
-    draw_text_center(W / 2.0f, W >= 820 ? 84 : 72,
-                     "animated terminal chess for Kitty / kilix", 0x93c5fd, 1, 1);
-
-    int pw = 560, ph = 320;
-    if (pw > W - 30) pw = W - 30;
-    /* A short terminal gives the menu the margins instead: at 80x24 the
-     * seven rows otherwise sit closer together than the font is tall. */
-    bool compact = H < 480;
-    if (ph > H - (compact ? 110 : 160)) ph = H - (compact ? 110 : 160);
-    int px = (W - pw) / 2;
-    int py = H - ph - (compact ? 10 : 40);
-    if (py < 100) py = 100;
-    fill_rect(px, py, pw, ph, 0x070a12, 0.88f);
-    fill_rect(px, py, pw, 3, 0xfacc15, 0.75f);
-
-    char val[80];
-    int row_h = (ph - 66) / MENU_COUNT;
-    if (row_h > 38) row_h = 38;
-    for (int i = 0; i < MENU_COUNT; i++) {
-        int ry = py + 22 + i * row_h;
-        bool enabled = !(i == MENU_SIDE && G.mode != MODE_HUMAN_AI) &&
-                       !(i == MENU_DIFF && G.mode == MODE_HUMAN_HUMAN);
-        bool sel = i == G.page_row[PAGE_SETUP];
-        uint32_t col = !enabled ? 0x475569 : sel ? 0xfacc15 : 0xe5e7eb;
-        if (sel)
-            fill_rect(px + 14, ry - 5, pw - 28, row_h - 4, 0x334155, 0.62f);
-
-        const char *label = "";
-        val[0] = '\0';
-        switch (i) {
-        case MENU_MODE:
-            label = "Mode";
-            snprintf(val, sizeof val, "%s", mode_name(G.mode));
-            break;
-        case MENU_SIDE:
-            label = "Play as";
-            snprintf(val, sizeof val, "%s",
-                     G.human_white ? "Red (first)" : "Blue (rotated)");
-            break;
-        case MENU_DIFF:
-            label = "Difficulty";
-            snprintf(val, sizeof val, "%s", difficulty_name(G.difficulty));
-            break;
-        case MENU_BOARD:
-            label = "Battlefield";
-            snprintf(val, sizeof val, "%s", board_theme_name(G.board_theme));
-            break;
-        case MENU_CLOCK:
-            label = "Clock";
-            snprintf(val, sizeof val, "%s", clock_kind_name(G.clock_kind));
-            break;
-        case MENU_SPEED:
-            label = "Battles";
-            snprintf(val, sizeof val, "%s", G.fast_anim ? "Fast" : "Full");
-            break;
-        case MENU_START:
-            label = sel ? "> Begin battle <" : "Begin battle";
-            break;
-        }
-        if (i == MENU_START) {
-            draw_text_center(px + pw / 2.0f, ry, label, col, 1, 1);
-        } else {
-            draw_text(px + 34, ry, label, col, 1, 1);
-            if (val[0]) {
-                char shown[96];
-                if (sel && enabled)
-                    snprintf(shown, sizeof shown, "< %s >", val);
-                else
-                    snprintf(shown, sizeof shown, "%s", val);
-                int tw = text_width(shown, 1);
-                draw_text(px + pw - 34 - tw, ry, shown, col, 1, 1);
-            }
-        }
-    }
-    draw_text_center(px + pw / 2.0f, py + ph - 26,
-                     W >= 700
-                         ? "UP/DOWN choose   LEFT/RIGHT change   ENTER select   Q quit"
-                         : "ARROWS choose/change   ENTER select   Q quit",
-                     0x94a3b8, 1, 1);
-
-    /* the duelling pawns need clear space between the subtitle and the menu */
-    if (py - 12 - 64 >= (W >= 820 ? 84 : 72) + 20)
-        title_attract_battle(px + pw / 2.0f, (float)py - 12.0f, 64.0f);
-}
-
 /* ---------- top level ---------- */
 
 void render_init(int w, int h)
@@ -1549,7 +1197,77 @@ void render_init(int w, int h)
     piece_direction_atlas = load_ppm(asset_path("pieces_direction.ppm"));
     fight_atlas = load_ppm(asset_path("pieces_fight.ppm"));
     effect_atlas = load_ppm(asset_path("effects.ppm"));
+    portrait_atlas = load_ppm(asset_path("portraits.ppm"));
+    icon_atlas = load_ppm(asset_path("icons.ppm"));
+    icon2_atlas = load_ppm(asset_path("icons2.ppm"));
+    crest_img = load_ppm(asset_path("crest.ppm"));
     render_set_theme(G.board_theme);
+}
+
+/* ---------- images ---------- */
+
+void draw_image(const Bitmap *b, int sx, int sy, int sw, int sh,
+                float dx, float dy, float dw, float dh, float alpha, bool keyed)
+{
+    if (!b->ok || sw <= 0 || sh <= 0 || dw < 1 || dh < 1) return;
+    int x0 = (int)floorf(dx), y0 = (int)floorf(dy);
+    int x1 = (int)ceilf(dx + dw), y1 = (int)ceilf(dy + dh);
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > W) x1 = W;
+    if (y1 > H) y1 = H;
+    for (int y = y0; y < y1; y++) {
+        int ty = sy + (int)((y + 0.5f - dy) * sh / dh);
+        if (ty < sy) ty = sy;
+        if (ty >= sy + sh) ty = sy + sh - 1;
+        if (ty < 0 || ty >= b->h) continue;
+        for (int x = x0; x < x1; x++) {
+            int tx = sx + (int)((x + 0.5f - dx) * sw / dw);
+            if (tx < sx) tx = sx;
+            if (tx >= sx + sw) tx = sx + sw - 1;
+            if (tx < 0 || tx >= b->w) continue;
+            uint32_t rgb = b->px[ty * b->w + tx];
+            if (keyed) {
+                if (key_green(rgb)) continue;
+                rgb = degreen(rgb);
+            }
+            if (alpha >= 0.999f) px_set(x, y, rgb);
+            else px_blend(x, y, rgb, alpha);
+        }
+    }
+}
+
+void draw_icon(int icon, float cx, float cy, float size, float alpha)
+{
+    const Bitmap *b = icon < 8 ? &icon_atlas : &icon2_atlas;
+    int cell = icon & 7;
+    if (!b->ok) return;
+    int cw = b->w / 8;
+    draw_image(b, cell * cw, 0, cw, b->h, cx - size * 0.5f, cy - size * 0.5f,
+               size, size, alpha, true);
+}
+
+void draw_portrait(int stage, float x, float y, float size, float alpha, bool gray)
+{
+    if (!portrait_atlas.ok || stage < 0 || stage >= CAMPAIGN_STAGES) return;
+    int cw = portrait_atlas.w / CAMPAIGN_STAGES;
+    draw_image(&portrait_atlas, stage * cw, 0, cw, portrait_atlas.h,
+               x, y, size, size, alpha, false);
+    if (gray) {
+        /* locked generals are shadows of themselves */
+        int x0 = (int)x, y0 = (int)y, n = (int)size;
+        for (int yy = y0; yy < y0 + n; yy++) {
+            if (yy < 0 || yy >= H) continue;
+            for (int xx = x0; xx < x0 + n; xx++) {
+                if (xx < 0 || xx >= W) continue;
+                uint32_t c = canvas.px[yy * canvas.w + xx];
+                int r = (c >> 16) & 255, g = (c >> 8) & 255, bl = c & 255;
+                int l = (r * 3 + g * 6 + bl) / 10 / 3;
+                canvas.px[yy * canvas.w + xx] =
+                    ((uint32_t)(l + 8) << 16) | ((uint32_t)(l + 10) << 8) | (uint32_t)(l + 18);
+            }
+        }
+    }
 }
 
 static bool expect_bitmap(const Bitmap *b, const char *name, int w, int h,
@@ -1582,7 +1300,10 @@ bool render_validate_assets(char *error, size_t error_len)
         !expect_bitmap(&fight_atlas, "pieces_fight.ppm", 768, 1024,
                        error, error_len) ||
         !expect_bitmap(&effect_atlas, "effects.ppm", 640, 384,
-                       error, error_len))
+                       error, error_len) ||
+        !expect_bitmap(&portrait_atlas, "portraits.ppm", 960, 160,
+                       error, error_len) ||
+        !expect_bitmap(&icon_atlas, "icons.ppm", 512, 64, error, error_len))
         return false;
 
     for (int i = 0; i < BOARD_THEME_COUNT; i++) {
@@ -1622,6 +1343,10 @@ void render_shutdown(void)
     free_bitmap(&piece_direction_atlas);
     free_bitmap(&fight_atlas);
     free_bitmap(&effect_atlas);
+    free_bitmap(&portrait_atlas);
+    free_bitmap(&icon_atlas);
+    free_bitmap(&icon2_atlas);
+    free_bitmap(&crest_img);
     loaded_theme = -1;
 }
 
@@ -1650,8 +1375,11 @@ static void draw_backdrop(void)
         return;
     }
     bool flipped = game_view_flipped();
+    static bool backdrop_coords;
     if (!backdrop_valid || backdrop_flipped != flipped ||
+        backdrop_coords != G.profile.show_coords ||
         backdrop.w != W || backdrop.h != H) {
+        backdrop_coords = G.profile.show_coords;
         draw_battlefield();
         draw_board_base();
         backdrop_valid = false;
@@ -1671,31 +1399,49 @@ static void draw_backdrop(void)
 void render_frame(void)
 {
     if (!fb || !canvas.px) return;
+    hit_reset();
     if (G.state == GS_INTRO) {
-        draw_intro();
+        ui_draw_intro();
+        ui_draw_overlay();
+        ui_draw_post();
         return;
     }
     if (G.state == GS_TITLE) {
-        draw_title();
+        ui_draw_title();
+        ui_draw_overlay();
+        ui_draw_post();
         return;
     }
 
     setup_board_metrics();
     compute_animation();
+    if (G.shake_t > 0 && G.profile.shake) {
+        float k = G.shake_t / 0.45f * G.shake_amp * tile_w * 0.06f;
+        shake_x += k * sinf(G.frame_count * 2.7f);
+        shake_y += k * 0.6f * sinf(G.frame_count * 3.3f + 1.0f);
+    } else if (!G.profile.shake) {
+        shake_x = shake_y = 0;
+    }
 
     draw_backdrop();
     draw_board_marks();
     draw_scene_pieces();
     if (G.anim.active)
         draw_battle_fx();
-    draw_legal_markers();
-    if (G.state == GS_PLAYING && game_is_human_turn())
+    fx_draw(false);
+    draw_hint_arrow();
+    if (G.profile.show_legal || G.kind == KIND_PUZZLE)
+        draw_legal_markers();
+    if (G.state == GS_PLAYING && game_is_human_turn() && G.overlay == OV_NONE)
         draw_board_cursor();
-    draw_hud();
+    ui_draw_hud();
     if (G.state == GS_PROMOTING)
-        draw_promotion_overlay();
+        ui_draw_promotion();
     if (G.state == GS_GAMEOVER)
-        draw_gameover_overlay();
+        ui_draw_gameover();
+    fx_draw(true);
+    ui_draw_overlay();
+    ui_draw_post();
 }
 
 bool render_dump_ppm(const char *path)

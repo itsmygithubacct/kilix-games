@@ -1284,6 +1284,7 @@ static void start_game(int mode, int kind, const char *fen)
     G.puzzle_fails = 0;
     G.puzzle_msg_t = 0;
     G.shake_t = 0;
+    G.toast_t = 0;
     fx_clear();
     resume_play();
     sound_play(SND_START_TRUMPET, 0.85f, 1.0f);
@@ -1494,6 +1495,7 @@ void game_init(int w, int h, uint32_t seed)
     snprintf(G.start_fen, sizeof G.start_fen, "%s", AI_START_FEN);
     profile_defaults(&G.profile);
     G.profile.fast_anim = false;
+    G.headless = true;   /* run_interactive clears this: no demo in tests */
     rng_state = seed ? seed : 0x5eed1234u;
     game_reset_to_title();
     G.state = GS_INTRO;
