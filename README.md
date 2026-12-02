@@ -18,7 +18,7 @@ self-test argument parsing and the command-line tests.
 | [kilix-brokeout](kilix-brokeout/) | Breakout/Arkanoid-style brick breaker with a trained neural player | C |
 | [bashed-earth](bashed-earth/) | Turn-based artillery combat | C |
 | [kilix-lights](kilix-lights/) | Full-colour Lights Out puzzle | C |
-| [kilix-jpak](kilix-jpak/) | Clean-room action-puzzle game | C |
+| [kilix-jpak](kilix-jpak/) | Side-scrolling jetpack platformer with four worlds, guardian fights and secret vaults | C |
 | [kilix-pong](kilix-pong/) | Paddle-ball with three beatable CPU levels and a trained neural player | C |
 | [chess-bash](chess-bash/) | Animated isometric chess | C |
 | [kilix-rancher](kilix-rancher/) | Creature-raising game | C |

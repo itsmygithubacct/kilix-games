@@ -81,7 +81,7 @@ void ui_draw_hud(void)
     level_code(G.level_index, code, sizeof code);
     int t = (int)G.level_time;
     snprintf(buf, sizeof buf, "%s %d:%02d", code, t / 60, t % 60);
-    if (W >= 380) text_small(W - text_width(buf) - 70, 3, buf, MUTED, 1);
+    if (W >= 380) text(W - text_width(buf) - 74, 1, buf, MUTED, 1);
     /* fuel */
     float fuel = G.player.fuel / (G.player.max_fuel > 0 ? G.player.max_fuel : 1);
     rect(4, 15, 40, 3, 0x1e293b, 1);
