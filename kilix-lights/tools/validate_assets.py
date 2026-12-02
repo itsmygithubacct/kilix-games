@@ -20,8 +20,10 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     args = parser.parse_args()
     root = args.root.resolve()
-    checks = (
-        (root / "assets/art/room.ppm", (640, 400), "RGB"),
+    rooms = ("title", "room", "greenhouse", "observatory", "theatre", "power-station")
+    checks = tuple(
+        (root / f"assets/art/{name}.ppm", (640, 400), "RGB") for name in rooms
+    ) + (
         (root / "assets/art/switch.ppm", (96, 96), "RGB"),
         (root / "assets/art/switch-mask.ppm", (96, 96), "RGB"),
     )
@@ -31,8 +33,8 @@ def main() -> int:
             if image.size != size or image.mode != mode:
                 raise SystemExit(f"invalid {path.name}: {image.size} {image.mode}")
             colors = image.getcolors(maxcolors=size[0] * size[1])
-            if path.name == "room.ppm" and (colors is None or len(colors) < 256):
-                raise SystemExit("room.ppm is unexpectedly flat")
+            if size == (640, 400) and (colors is None or len(colors) < 256):
+                raise SystemExit(f"{path.name} is unexpectedly flat")
         print(f"visual: {path.name} {size[0]}x{size[1]} sha256={digest(path)[:16]}")
 
     mask_path = root / "assets/art/switch-mask.ppm"
@@ -55,6 +57,26 @@ def main() -> int:
         if payload == bytes(len(payload)):
             raise SystemExit("light-switch.wav is silent")
     print(f"audio: {wav_path.name} {frames} frames sha256={digest(wav_path)[:16]}")
+
+    cues = {
+        "sfx/ui-move.wav": (0.01, 0.2), "sfx/ui-select.wav": (0.05, 0.5),
+        "sfx/ui-back.wav": (0.05, 0.5), "sfx/deny.wav": (0.05, 0.5),
+        "sfx/hint.wav": (0.2, 1.5), "sfx/star.wav": (0.1, 1.0),
+        "sfx/spark.wav": (0.03, 0.5), "sfx/unlock.wav": (0.3, 2.0),
+        "sfx/solve.wav": (0.5, 3.0), "music/workshop-loop.wav": (10.0, 60.0),
+    }
+    for relative, (shortest, longest) in cues.items():
+        path = root / "assets" / relative
+        with wave.open(str(path), "rb") as wav:
+            if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) != (1, 2, 44_100):
+                raise SystemExit(f"{relative} must be mono PCM16 at 44.1kHz")
+            seconds = wav.getnframes() / 44_100
+            payload = wav.readframes(wav.getnframes())
+        if not shortest <= seconds <= longest:
+            raise SystemExit(f"{relative} has unexpected length {seconds:.3f}s")
+        if payload == bytes(len(payload)):
+            raise SystemExit(f"{relative} is silent")
+        print(f"audio: {relative} {seconds:.3f}s sha256={digest(path)[:16]}")
     print("asset validation: ok")
     return 0
 

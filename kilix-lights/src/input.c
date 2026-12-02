@@ -159,6 +159,8 @@ void input_push_focus(bool focused)
     event.in_view = false;
     in.last_in_view = false;
     push(&event);
+    event.kind = IN_FOCUS_LOST;
+    push(&event);
 }
 
 void input_set_geometry(int term_cols, int term_rows,

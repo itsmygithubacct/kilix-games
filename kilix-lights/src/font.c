@@ -169,3 +169,26 @@ void font_draw(Canvas *c, int x, int y, const char *text, uint32_t rgb)
         pen_x += FONT_ADVANCE;
     }
 }
+
+const uint8_t *font_glyph_rows(unsigned char ch)
+{
+    return glyph_for(ch);
+}
+
+void font_draw_scaled(Canvas *c, int x, int y, const char *text, uint32_t rgb,
+                      int scale)
+{
+    int pen_x = x;
+    if (c == NULL || c->px == NULL || text == NULL) return;
+    if (scale < 1) scale = 1;
+    for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
+        const uint8_t *rows = glyph_for(*p);
+        for (int gy = 0; gy < 7; gy++)
+            for (int gx = 0; gx < FONT_GLYPH_W; gx++) {
+                if ((rows[gy] & (uint8_t)(1u << (6 - gx))) == 0) continue;
+                draw_rect(c, pen_x + gx * scale, y + gy * 2 * scale, scale,
+                          2 * scale, rgb);
+            }
+        pen_x += FONT_ADVANCE * scale;
+    }
+}

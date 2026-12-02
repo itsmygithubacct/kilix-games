@@ -1,53 +1,74 @@
-/* game.h - deterministic Lights Out rules and state. */
+/* game.h - one play session: board, moves, undo, hints, timer, ripple. */
 #ifndef KILIX_LIGHTS_GAME_H
 #define KILIX_LIGHTS_GAME_H
 
-#include "types.h"
+#include "levels.h"
 
 typedef struct GameRect {
     int x, y, w, h;
 } GameRect;
 
+typedef enum PlayMode {
+    MODE_CAMPAIGN = 0,
+    MODE_QUICK,
+    MODE_DAILY,
+    MODE_RUSH,
+    MODE_DEMO
+} PlayMode;
+
+enum { HISTORY_CAP = 256 };
+
 typedef struct Game {
-    int size;
+    PlayMode mode;
+    int level;                  /* campaign level, or rush index */
+    Puzzle puzzle;
+    Board board;
     int moves;
-    int puzzle_number;
+    int hints;
+    double elapsed;             /* seconds of unpaused play */
+    int history_len;
+    Board history[HISTORY_CAP];
     int focus_cell;
     int hover_cell;
     int pressed_cell;
-    int history_len;
-    int best[3];
-    uint32_t seed;
-    uint64_t board;
-    uint64_t initial;
-    uint64_t generation_mask;
-    uint64_t history[128];
-    double pulse;
-    double win_time;
-    double cell_anim[MAX_CELLS];
-    bool won;
-    bool help;
+    int hint_cell;
+    double hint_time;
     bool keyboard_focus;
+    bool won;
+    double win_time;
+    double pulse;
+    /* Presentation: each cell shows `visual` once its ripple delay has run
+     * out; `glow` eases towards it so lights fade instead of popping. */
+    uint8_t visual[MAX_CELLS];
+    float delay[MAX_CELLS];
+    float glow[MAX_CELLS];
+    float bounce[MAX_CELLS];
 } Game;
 
-void game_init(Game *game);
-void game_new(Game *game);
-void game_reset(Game *game);
+void game_start(Game *game, PlayMode mode, int level, const Puzzle *puzzle);
+void game_restart(Game *game);
+/* Press a cell. ended_on reports whether the pressed cell is now lit. */
+bool game_press(Game *game, int cell, bool *ended_on);
 bool game_undo(Game *game);
-void game_set_size(Game *game, int size);
+/* Next press of a minimum solution from the current board, preferring the
+ * cell nearest the focus; -1 when already dark. Counts a hint. */
+int game_hint(Game *game);
+bool game_cell_present(const Game *game, int cell);
+int game_lit(const Game *game);
+int game_cells(const Game *game);
+void game_move_focus(Game *game, int dx, int dy);
 
-uint64_t game_toggle_mask(int size, int cell);
-bool game_activate(Game *game, int cell, bool *ended_on);
-bool game_cell_on(const Game *game, int cell);
-int game_lit_count(const Game *game);
-int game_mode_index(int size);
-const char *game_mode_name(int size);
+/* Advance timers and the ripple. Returns cells whose shown state changed
+ * this step; *went_dark receives those that turned off. */
+uint64_t game_update(Game *game, double dt, bool reduced_motion,
+                     uint64_t *went_dark);
+/* Snap all presentation state to the board (no animation). */
+void game_settle(Game *game);
 
-GameRect game_cell_rect(const Game *game, int cell);
-int game_cell_from_rect(const Game *game, int x, int y);
-void game_update(Game *game, double dt);
+/* Board geometry: cell size and gap that fit `area`, centred. */
+GameRect board_cell_rect(const PuzzleRules *rules, GameRect area, int cell);
+int board_cell_at(const PuzzleRules *rules, GameRect area, int x, int y);
 
-/* Headless invariants used by the shipped binary's self-test. */
-bool game_rules_selftest(void);
+bool game_selftest(void);
 
 #endif

@@ -18,6 +18,88 @@ static uint32_t color_mix(uint32_t a, uint32_t b, unsigned t)
            channel_mix((uint8_t)a, (uint8_t)b, t);
 }
 
+uint32_t draw_mix(uint32_t a, uint32_t b, unsigned t)
+{
+    return color_mix(a, b, t > 255u ? 255u : t);
+}
+
+void draw_glow(Canvas *c, int cx, int cy, int r, uint32_t rgb,
+               unsigned strength)
+{
+    if (c == NULL || c->px == NULL || r <= 0) return;
+    int x0 = imaxi(0, cx - r), x1 = imini(c->w - 1, cx + r);
+    int y0 = imaxi(0, cy - r), y1 = imini(c->h - 1, cy + r);
+    unsigned sr = (rgb >> 16) & 0xffu, sg = (rgb >> 8) & 0xffu, sb = rgb & 0xffu;
+    int r2 = r * r;
+    for (int y = y0; y <= y1; y++) {
+        uint32_t *row = c->px + (size_t)y * (size_t)c->w;
+        for (int x = x0; x <= x1; x++) {
+            int dx = x - cx, dy = y - cy;
+            int d2 = dx * dx + dy * dy;
+            unsigned f;
+            if (d2 >= r2) continue;
+            /* (1 - d^2/r^2)^2 is close to a soft gaussian and cheap. */
+            f = (unsigned)(255 - d2 * 255 / r2);
+            f = f * f / 255u * strength / 255u;
+            {
+                uint32_t p = row[x];
+                unsigned pr = ((p >> 16) & 0xffu) + sr * f / 255u;
+                unsigned pg = ((p >> 8) & 0xffu) + sg * f / 255u;
+                unsigned pb = (p & 0xffu) + sb * f / 255u;
+                row[x] = 0xff000000u | ((pr > 255u ? 255u : pr) << 16) |
+                         ((pg > 255u ? 255u : pg) << 8) | (pb > 255u ? 255u : pb);
+            }
+        }
+    }
+}
+
+void draw_darken(Canvas *c, int x, int y, int w, int h, unsigned keep)
+{
+    if (c == NULL || c->px == NULL || w <= 0 || h <= 0) return;
+    if (keep > 255u) keep = 255u;
+    int x0 = imaxi(0, x), y0 = imaxi(0, y);
+    int x1 = imini(c->w, x + w), y1 = imini(c->h, y + h);
+    for (int yy = y0; yy < y1; yy++) {
+        uint32_t *row = c->px + (size_t)yy * (size_t)c->w;
+        for (int xx = x0; xx < x1; xx++) {
+            uint32_t p = row[xx];
+            row[xx] = 0xff000000u |
+                ((((p >> 16) & 0xffu) * keep / 255u) << 16) |
+                ((((p >> 8) & 0xffu) * keep / 255u) << 8) |
+                ((p & 0xffu) * keep / 255u);
+        }
+    }
+}
+
+void draw_polygon(Canvas *c, const int *xy, int points, uint32_t rgb)
+{
+    int minx = 1 << 30, maxx = -(1 << 30), miny = 1 << 30, maxy = -(1 << 30);
+    if (c == NULL || xy == NULL || points < 3) return;
+    for (int i = 0; i < points; i++) {
+        minx = imini(minx, xy[2 * i]);
+        maxx = imaxi(maxx, xy[2 * i]);
+        miny = imini(miny, xy[2 * i + 1]);
+        maxy = imaxi(maxy, xy[2 * i + 1]);
+    }
+    for (int y = miny; y <= maxy; y++) {
+        for (int x = minx; x <= maxx; x++) {
+            bool inside = false;
+            /* Sample the pixel centre (x+0.5, y+0.5) in doubled units. */
+            int px = 2 * x + 1, py = 2 * y + 1;
+            for (int i = 0, j = points - 1; i < points; j = i++) {
+                int xi = 2 * xy[2 * i], yi = 2 * xy[2 * i + 1];
+                int xj = 2 * xy[2 * j], yj = 2 * xy[2 * j + 1];
+                if ((yi > py) != (yj > py)) {
+                    long lhs = (long)(px - xi) * (long)(yj - yi);
+                    long rhs = (long)(xj - xi) * (long)(py - yi);
+                    if (yj > yi ? lhs < rhs : lhs > rhs) inside = !inside;
+                }
+            }
+            if (inside) draw_px(c, x, y, rgb);
+        }
+    }
+}
+
 void draw_blend_disc(Canvas *c, int cx, int cy, int r, uint32_t rgb,
                      unsigned alpha)
 {

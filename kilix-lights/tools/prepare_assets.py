@@ -11,6 +11,15 @@ from PIL import Image, ImageOps
 
 CANVAS = (640, 400)
 SWITCH = (96, 96)
+# Generated source -> runtime backdrop. room.ppm keeps its original name.
+ROOMS = (
+    ("title-town.png", "title.ppm"),
+    ("electrical-workshop.png", "room.ppm"),
+    ("greenhouse.png", "greenhouse.ppm"),
+    ("observatory.png", "observatory.ppm"),
+    ("theatre.png", "theatre.ppm"),
+    ("power-station.png", "power-station.ppm"),
+)
 
 
 def save_ppm(image: Image.Image, path: Path) -> None:
@@ -55,13 +64,14 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     args = parser.parse_args()
     root = args.root.resolve()
-    prepare_room(root / "assets/source/electrical-workshop.png", root / "assets/art/room.ppm")
+    for source, output in ROOMS:
+        prepare_room(root / "assets/source" / source, root / "assets/art" / output)
     prepare_switch(
         root / "assets/source/vintage-switch-alpha.png",
         root / "assets/art/switch.ppm",
         root / "assets/art/switch-mask.ppm",
     )
-    print("prepared room.ppm (640x400) and switch layers (96x96)")
+    print(f"prepared {len(ROOMS)} rooms (640x400) and switch layers (96x96)")
     return 0
 
 
