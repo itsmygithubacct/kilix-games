@@ -363,7 +363,7 @@ void draw_journal(void)
         text(134, y + 5, PAGES[i].title, on ? CREAM : (book ? 0x3A2616 : MUTED), 1.0f, FONT_BODY);
         hot_add(118, y - 4, 280, 34, HOT_MENU(i));
     }
-    float px = book ? 512 : 440, pw = book ? 340 : 440;
+    float px = book ? 512 : 440, pw = book ? 312 : 440;
     float th = display_fit(PAGES[sel].title, 34, pw);
     display(px, 92 + (34 - th) * 0.5f, PAGES[sel].title, head, 1.0f, th);
     fill_rect(px, 134, pw, 2, book ? 0x9A6B3A : ORANGE, 0.65f);

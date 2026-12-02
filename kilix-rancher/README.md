@@ -1,124 +1,162 @@
 # Kilix Rancher
 
-An original graphical creature-raising game for Linux terminals that implement
-the Kitty graphics protocol. Raise a **Kilix**—a tiny fire-kitten with a very
-large spark—one week at a time, then take your partner into real-time festival
-battles and climb from Kindling League to the Crown.
+An original creature-raising game for terminals that speak the Kitty graphics
+protocol. Raise a **Kilix**, a small fire-kitten with a very large spark, one
+week at a time. Train it, feed it and keep it happy, then take it into
+real-time festival battles and climb six leagues to the Crown. When your Kilix
+grows old, it retires to the Hall of Embers and its kit carries the legacy on.
 
-Kilix Rancher is a native C11 game with a custom software framebuffer. It has
-no GUI toolkit or game-engine dependency and displays full-color animation
-directly inside Kilix, Kitty, WezTerm, Konsole, or another compatible terminal.
+It is a native C11 program with its own software renderer. There is no GUI
+toolkit and no game engine: the game draws full-colour, animated frames straight
+into Kilix, Kitty, WezTerm, Konsole or any other compatible terminal.
 
-![Kilix at Hearthside Ranch](docs/media/kilix-rancher-ranch.png)
+![Title screen](docs/media/kilix-rancher-title.png)
 
-![Kilix facing Pip in the Festival Arena](docs/media/kilix-rancher-battle.png)
+| | |
+|---|---|
+| ![The ranch](docs/media/kilix-rancher-ranch.png) | ![A rival winds up a strike](docs/media/kilix-rancher-battle.png) |
+| ![Festival Arena](docs/media/kilix-rancher-arena.png) | ![Firefly Dash drill](docs/media/kilix-rancher-drill.png) |
+| ![Seasonal cup](docs/media/kilix-rancher-cup.png) | ![Hall of Embers](docs/media/kilix-rancher-hall.png) |
 
-## Features
+## What you do
 
-- One expressive fire-kitten companion with animated idle, tired, happy,
-  training, lunge, impact, victory, and defeat states
-- 48-week years, four seasons, age, autosaving, money, fatigue, stress, bond,
-  form, and six trainable gifts
-- Six short drills, weekly catnaps, and four care items
-- Six original league rivals with distinct silhouettes and stat profiles
-- Real-time arena combat with regenerating Will, manual distance control,
-  move ranges, accuracy, evasion, defense, knockouts, and timed decisions
-- Responsive 960×540 logical presentation, full-screen illustrated scenes,
-  particles, squash-and-stretch motion, flashes, and visual snapshots
-- Six cue-specific, no-immediate-repeat sound banks with 23 bundled warm UI,
-  training, battle-hit, victory, and setback variations, plus silent fallback
-- Deterministic simulation and headless render checks
+- **Raise.** Each ranch action takes one week. The six gifts are Heart, Claw,
+  Flame, Guard, Agility and Focus. You also watch fatigue, stress, hunger, bond
+  and form, and your Kilix shows how it feels in its pose and speech.
+- **Drill.** Six drills, each a short skill game: a timing bar, a reaction
+  cue, a memory sequence, a mash meter, a hold-and-release and a rhythm track.
+  Better play means bigger gains. Each drill has five mastery levels, and a
+  brilliant session can inspire a new move.
+- **Fight.** Battles run in real time over 60 seconds:
+  - Will refills as you fight, and every move has a cost and a range band.
+  - Step in and out to control the gap.
+  - Rivals wind up before they strike, shown by a red ring. Step out of its
+    band to dodge it, guard just before it lands to parry it, or hit hard
+    during the wind-up to break it.
+  - A Kilix with a low bond may sulk and ignore an order.
+- **Climb.** There are 18 original rivals in six leagues: Kindling, Ember,
+  Flame, Blaze, Wildfire and Crown. Each rival has a style: Brawler, Kiter,
+  Wall or Trickster.
+  - Beat a league's two challengers to unlock its warden, then beat the warden
+    to earn promotion.
+  - Beaten rivals stay open for half-purse rematches.
+- **Compete in cups.** The last week of each season hosts that season's cup:
+  three bouts in a row with no healing in between. Win to put the season's
+  trophy on your shelf.
+- **Live.** Your Kilix passes through four life stages: Kit, Prime, Seasoned
+  and Elder.
+  - Good care lengthens its life; overwork and hunger shorten it.
+  - At retirement it enters the Hall of Embers, a top-ten list of legends. Its
+    heir inherits part of its growth and one learned move.
+- **Manage the ranch.** Rent is due every four weeks. The Academy and Dojo
+  teach skills, the care basket holds four treats, catnaps restore your Kilix,
+  and you can keep rent money safe in the vault. About one week in five
+  brings a happening, some of which ask you to choose.
+- **Choose a difficulty.** Cozy, Standard or Fierce set the rent, hunger and
+  rival strength.
+
+There is also a nine-page field guide, a pause menu, settings (volume, sound,
+screen shake, impact flashes, hints and difficulty), a controls screen,
+credits, and an attract-mode exhibition match that starts if the title screen
+sits idle.
+
+## Requirements
+
+- Linux or another POSIX system with a C11 compiler, `make`, pthreads and the
+  zlib development headers.
+- A terminal that supports the Kitty graphics protocol, such as Kilix, Kitty,
+  WezTerm or Konsole.
+- Optional audio: the mixer uses `pacat`, `pw-play`, `aplay` or SoX `play`,
+  whichever it finds first. The game is fully playable without sound.
+- Optional gamepad: any Linux joystick device under `/dev/input/js*`.
 
 ## Build and play
 
-Requirements are a C11 compiler, `make`, pthreads, zlib development headers,
-and a Kitty-graphics terminal.
-
-On Debian or Ubuntu:
+Kilix Rancher lives in the kilix-games monorepo and builds against the bundled
+SDK submodule, so clone recursively:
 
 ```sh
-sudo apt install build-essential zlib1g-dev
+sudo apt install build-essential zlib1g-dev     # Debian / Ubuntu
+git clone --recursive https://github.com/itsmygithubacct/kilix-games.git
+cd kilix-games/kilix-rancher
 make
 ./kilix-rancher
 ```
 
-Audio is optional. The shared mixer probes `pacat`, `pw-play`, `aplay`, and
-SoX `play`; the game remains fully playable without one.
+From the monorepo root, `kilix games play kilix-rancher` also works.
+`make install PREFIX=~/.local` installs the binary and its assets.
 
-The interactive session runs on the shared `kilix-game-kit` host under
-`third_party/`: fixed-step simulation timing, the Kitty terminal session,
-orderly Ctrl-C/SIGTERM shutdown, terminal-safe Ctrl-Z suspension, and
-crash-time terminal restore all come from the kit, as do the audio cue bank
-and asset-root discovery. The illustrated ranch renderer remains
-game-specific.
+The window adapts to the terminal. The game is laid out on a 960×540 canvas,
+scaled smoothly to fit, and letterboxed when the shape differs. It stays
+readable from 640×360 up to 1440×900 pixels and follows live resizes.
 
 ## Controls
 
-| Key | Action |
+| Input | Action |
 |---|---|
-| Arrows / W,S | Move the menu cursor; up/down select a battle move |
-| Left / Right | Change range during a live battle (not before it starts) |
-| Enter / Space | Choose; call the selected battle move |
-| 1–4 | Call a battle move directly |
-| Esc | Go back; matches and drills cancel freely before they begin (the Ready prompt, the get-ready countdown) but are forfeited once underway |
-| J | Open the field journal (from the ranch or champion screen) |
-| M | Toggle sound |
-| Q | Quit from the title, ranch, or champion screen |
+| Arrows / WASD | Move the cursor; in battle Left/Right step out/in and Up/Down pick a move |
+| Enter / Space | Confirm; use the picked battle move |
+| 1–6 | Call a battle move directly |
+| G / X / Tab | Guard in battle (guard early to parry) |
+| V | Auto-battle in a match; save now on the ranch |
+| Esc / P | Back, or the pause menu while a match or drill is running |
+| F1 / ? | Controls screen |
+| J / H | Field guide / Hall of Embers |
+| M | Sound on/off |
+| Q | Quit from the title or ranch |
+| Mouse | Hover picks a row, click confirms, click any keycap in the footer, wheel scrolls, right-click goes back |
+| Gamepad | D-pad or stick to move, A confirm, B back, X guard, Y auto-battle, Start pause, Back for controls |
 
-On the ranch and menus, some letters are also direct shortcuts rather than
-navigation — for example on the ranch `a` jumps straight into the Arena and `d`
-into Drills. Prefer the arrow keys (or `w`/`s`) if you only mean to move the
-cursor.
+On the ranch, letters are shortcuts: D Drills, T Academy, O Dojo, C Care,
+R Catnap, B Bank, A Arena.
 
-Battle is about timing and position. Will begins partially charged and recovers
-in real time. Every move has a different cost and valid range; use left and
-right to close or open the distance, then spend Will with `1`–`4`. If the bell
-rings before a knockout, the greater remaining Heart percentage wins.
+## Saves
 
-## Raising loop
+Progress is saved automatically at the end of every week, and V saves on
+demand. Files live in `$XDG_DATA_HOME/kilix-rancher/`, which defaults to
+`~/.local/share/kilix-rancher/`:
 
-Each meaningful ranch action advances one week. Drills improve two gifts but
-add fatigue and stress. Catnaps recover both. Care costs money but can improve
-bond, form, or recovery. Arena wins are the main source of money and unlock the
-next league; cleared rivals remain available for half-purse exhibition
-rematches, so rent money is never permanently out of reach. Kilix visibly
-reacts to poor condition, so the UI never requires hidden-number memorization.
+- `ranch.save`: the current ranch.
+- `hall.dat`: the Hall of Embers.
+- `settings.dat`: your settings.
 
-The six gifts are Heart, Claw, Flame, Guard, Agility, and Focus. They map to
-health, physical force, special force, damage reduction, evasion/range motion,
-and accuracy.
+Saves from earlier versions are migrated forward, including the old
+`~/.kilix-rancher.save`.
 
-## Verification
+| Variable | Effect |
+|---|---|
+| `KILIX_RANCHER_DATA=/path` | Keep saves, hall and settings in this directory |
+| `KILIX_RANCHER_SAVE=/path` | Override only the ranch save file |
+| `KILIX_RANCHER_ASSETS=/path` | Load assets from another directory |
+| `KILIX_RANCHER_SKIP_PROBE=1` | Skip the Kitty graphics probe |
+
+## Tests
 
 ```sh
-make validate-assets
 make test
-./kilix-rancher --selftest 1337 480
-./kilix-rancher --render-test .render-test 1337
 ```
 
-`make test` runs two deterministic long simulations, validates every runtime
-image and WAV, renders twelve gameplay states headlessly, and verifies that
-every snapshot exists.
+`make test` runs these checks:
 
-Useful overrides:
+- It validates every image and sound asset.
+- It runs two long deterministic simulations (`--selftest 1337 480` and
+  `--selftest 42 240`), which check the rules, rival AI, cups, life and
+  legacy, happenings, drills, economy, save round-trips and migrations,
+  menus, mouse input and the attract mode.
+- It renders 47 headless snapshots of every screen at three framebuffer
+  sizes (`--render-test`).
+- It checks how the command line handles bad arguments.
 
-```sh
-KILIX_RANCHER_ASSETS=/path/to/assets ./kilix-rancher
-KILIX_RANCHER_SAVE=/path/to/save.dat ./kilix-rancher
-KILIX_RANCHER_SKIP_PROBE=1 ./kilix-rancher
-```
+See [tests/README.md](tests/README.md).
 
-## Originality and provenance
+## Originality and licence
 
-This is an original game inspired by the decision rhythm of 1990s
-creature-raising simulations. It does not ship characters, monsters, art,
-audio, text, data, or interface assets from *Monster Rancher* or another game.
+Every creature, character, place, name, line of text, image and sound in Kilix
+Rancher is original to this project. [assets/PROVENANCE.md](assets/PROVENANCE.md)
+records how each asset was made, with exact prompts in
+[assets/prompts.json](assets/prompts.json).
 
-See [asset sources](docs/asset-sources.md) for the exact art prompts, processing
-pipeline, audio generation and mastering record, and code provenance.
-
-The code and project-specific visual assets are MIT licensed to the extent
-applicable. The ElevenLabs-generated WAVs have a separate bundled-game asset
-exception and are not standalone MIT samples. The terminal transport is
-adapted from the MIT-licensed `chess-bash` architecture.
+The code and visual assets are MIT licensed (see [LICENSE](LICENSE)). The
+generated sound effects carry a separate bundled-game exception described in
+the provenance record: they ship as part of the game, not as a standalone
+sample library.

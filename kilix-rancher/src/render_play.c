@@ -11,7 +11,7 @@
 
 static float fighter_gap(void)
 {
-    return 150.0f + clampf(G.battle.distance, 0.0f, 1.0f) * 430.0f;
+    return 220.0f + clampf(G.battle.distance, 0.0f, 1.0f) * 390.0f;
 }
 
 static float kilix_x(void) { return 480.0f - fighter_gap() * 0.5f; }
