@@ -192,13 +192,19 @@ static void procedural_backdrop(sr_canvas *c, int idx)
     }
 }
 
+static bool use_art(void)
+{
+    int b = G.settings.backdrop;
+    return b == BACKDROP_ART || (b == BACKDROP_AUTO && !G.inlineFrames);
+}
+
 static void build_backdrop(int idx)
 {
     sr_canvas *c = &backdrops[idx];
     if (!c->px && !sr_canvas_init(c, W, H)) return;
     int aw = 0, ah = 0;
     static const int artId[4] = { ART_TITLE, ART_ZONE1, ART_ZONE2, ART_ZONE3 };
-    const uint8_t *px = art_pixels(artId[idx], &aw, &ah);
+    const uint8_t *px = use_art() ? art_pixels(artId[idx], &aw, &ah) : NULL;
     if (px && aw > 0 && ah > 0) {
         /* cover: crop the art to the frame's aspect ratio, centred */
         float k = fmaxf((float)W / aw, (float)H / ah);
@@ -949,14 +955,15 @@ static void draw_settings(void)
     center_panel(pw, ph, &px, &py, accent());
     glow_text(W * 0.5f, py + 16 * s, "SETTINGS", TS + 1, 0xf0f9ff, accent(), accent(), 1.0f);
     static const char *labels[SET_ROWS] = { "VOLUME", "SOUND", "DIFFICULTY", "SCREEN SHAKE",
-                                            "PARTICLES", "MOUSE CONTROL", "BACK" };
+                                            "PARTICLES", "MOUSE CONTROL", "BACKDROP", "BACK" };
+    static const char *backdropNames[BACKDROP_COUNT] = { "AUTO", "ART", "PLAIN" };
     char vol[24];
     int v = G.settings.volume;
     snprintf(vol, sizeof vol, "%d", v);
     const char *values[SET_ROWS] = {
         vol, G.settings.muted ? "OFF" : "ON", DIFF_NAMES[G.settings.difficulty],
         G.settings.shake ? "ON" : "OFF", G.settings.fullParticles ? "FULL" : "LOW",
-        G.settings.mouse ? "ON" : "OFF", NULL
+        G.settings.mouse ? "ON" : "OFF", backdropNames[G.settings.backdrop % BACKDROP_COUNT], NULL
     };
     float y0 = py + 40 * s + 16 * (TS + 1);
     for (int r = 0; r < SET_ROWS; r++)
@@ -977,6 +984,8 @@ static void draw_settings(void)
            : G.settings.difficulty == DIFF_HARD ? "2 lives, a faster ball, more bad capsules"
            : "3 lives - the game as designed")
         : G.setRow == SET_MOUSE ? "the paddle follows the pointer; click launches"
+        : G.setRow == SET_BACKDROP ? (G.inlineFrames ? "AUTO: plain here, frames travel inline"
+                                                     : "AUTO: art, unless frames travel inline")
         : "LEFT RIGHT change   ESC back   saved automatically";
     sr_text_center_in(SR_FONT_COMPACT_7X14, &canvas, W * 0.5f, py + ph - 26 * s, note, C_DIM, 1.0f, 1);
 }
@@ -1367,6 +1376,11 @@ void render_frame(void)
     TS = H >= 820 ? 2 : 1;
     G.uiCount = 0;
     int bi = world_visible() ? zone_index() : 0;
+    static int builtArt = -1;
+    if (builtArt != (int)use_art()) {
+        for (int i = 0; i < 4; i++) backdropReady[i] = false;
+        builtArt = use_art();
+    }
     if (!backdropReady[bi]) build_backdrop(bi);
     if (backdropReady[bi]) memcpy(canvas.px, backdrops[bi].px, (size_t)W * H * 4);
     else sr_clear(&canvas, 0x050713);
@@ -1375,7 +1389,7 @@ void render_frame(void)
     OX = (int)(sinf(G.frameCount * 12.989f) * shake);
     OY = (int)(cosf(G.frameCount * 9.173f) * shake);
 
-    draw_stars(!art_ready(ART_ZONE1));
+    draw_stars(!use_art() || !art_ready(ART_ZONE1));
     if (world_visible()) {
         draw_playfield_frame();
         draw_bricks();

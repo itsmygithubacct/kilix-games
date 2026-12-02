@@ -235,6 +235,20 @@ static int render_test(unsigned seed)
     dump_ppm("render_large_title.ppm");
     render_shutdown();
     game_shutdown();
+
+    /* plain backdrops, as AUTO draws them when frames travel inline */
+    render_setup(1000, 640, seed);
+    G.inlineFrames = true;
+    G.settings.mode = MODE_CAMPAIGN;
+    G.records.campaignReached = 9;
+    G.startZone = 1;
+    game_start_run();
+    G.player = G.controller = PLAYER_NEURAL;
+    play_ticks(200);
+    render_frame();
+    dump_ppm("render_plain.ppm");
+    render_shutdown();
+    game_shutdown();
     return 0;
 }
 
@@ -326,6 +340,7 @@ static int run_interactive(void)
         fprintf(stderr, "or run --selftest / --render-test.\n");
         return 1;
     }
+    G.inlineFrames = term_inline_frames();
     /* Restore the terminal on every signal whose default action ends the
        process, not only Ctrl+C and SIGTERM. */
     static const int fatal[] = { SIGINT, SIGQUIT, SIGTERM, SIGHUP, SIGSEGV, SIGBUS,

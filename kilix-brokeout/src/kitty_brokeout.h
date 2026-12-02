@@ -60,7 +60,10 @@ enum { PAUSE_RESUME, PAUSE_RESTART, PAUSE_SETTINGS, PAUSE_HELP, PAUSE_MENU,
        PAUSE_QUIT, PAUSE_ROWS };
 enum { OVER_AGAIN, OVER_MENU, OVER_QUIT, OVER_ROWS };
 enum { SET_VOLUME, SET_MUTE, SET_DIFFICULTY, SET_SHAKE, SET_PARTICLES, SET_MOUSE,
-       SET_BACK, SET_ROWS };
+       SET_BACKDROP, SET_BACK, SET_ROWS };
+/* Backdrops: the art, or plain gradients that keep frames small where they
+   travel inline through the terminal (tmux, no shared memory). AUTO picks. */
+enum { BACKDROP_AUTO, BACKDROP_ART, BACKDROP_PLAIN, BACKDROP_COUNT };
 #define HELP_PAGES 3
 
 enum {
@@ -192,6 +195,7 @@ typedef struct {
     bool shake;
     bool fullParticles;
     bool mouse;
+    int backdrop;           /* BACKDROP_* */
     int player;
     int mode;
 } Settings;
@@ -221,6 +225,7 @@ typedef struct {
     int W, H;
     bool quit, headless;
     bool renderTest;        /* headless, but draw the cosmetic effects */
+    bool inlineFrames;      /* frames are sent inline: AUTO backdrops are plain */
 
     float scale;
     float playX, playY, playW, playH;
@@ -418,6 +423,7 @@ const char *art_root(void);
 /* ---------- term.c ---------- */
 bool term_init(int *outW, int *outH);
 bool term_check_resize(int *outW, int *outH);
+bool term_inline_frames(void);
 void term_present(const uint8_t *rgba, int w, int h);
 int term_read_input(void);
 /* Next decoded input. Returns 1 for a key (in *key), 2 for a mouse event,

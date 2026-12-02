@@ -141,6 +141,7 @@ static void settings_change(int row, int dir)
     case SET_SHAKE: s->shake = !s->shake; break;
     case SET_PARTICLES: s->fullParticles = !s->fullParticles; break;
     case SET_MOUSE: s->mouse = !s->mouse; break;
+    case SET_BACKDROP: s->backdrop = (s->backdrop + BACKDROP_COUNT + dir) % BACKDROP_COUNT; break;
     default: return;
     }
     game_settings_changed();

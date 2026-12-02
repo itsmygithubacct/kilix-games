@@ -22,6 +22,7 @@ void profile_defaults(Settings *s, Records *r)
         s->shake = true;
         s->fullParticles = true;
         s->mouse = true;
+        s->backdrop = BACKDROP_AUTO;
         s->player = PLAYER_YOU;
         s->mode = MODE_CAMPAIGN;
     }
@@ -48,7 +49,7 @@ size_t profile_encode(const Settings *s, const Records *r, char *out, size_t cap
     PUT("volume %d\nmuted %d\ndifficulty %d\nshake %d\nparticles %d\nmouse %d\n",
         s->volume, s->muted ? 1 : 0, s->difficulty, s->shake ? 1 : 0,
         s->fullParticles ? 1 : 0, s->mouse ? 1 : 0);
-    PUT("player %d\nmode %d\n", s->player, s->mode);
+    PUT("backdrop %d\nplayer %d\nmode %d\n", s->backdrop, s->player, s->mode);
     PUT("games %u\nbricks %u\nlevels %u\ncapsules %u\nbestcombo %u\nseconds %u\nvictories %u\n",
         r->games, r->bricks, r->levels, r->capsules, r->bestCombo, r->seconds, r->victories);
     PUT("campaign %d\n", r->campaignReached);
@@ -88,6 +89,7 @@ bool profile_decode(const char *text, size_t len, Settings *s, Records *r)
         else if (!strcmp(key, "shake")) ns.shake = a != 0;
         else if (!strcmp(key, "particles")) ns.fullParticles = a != 0;
         else if (!strcmp(key, "mouse")) ns.mouse = a != 0;
+        else if (!strcmp(key, "backdrop")) ns.backdrop = clampi((int)a, 0, BACKDROP_COUNT - 1);
         else if (!strcmp(key, "player")) ns.player = clampi((int)a, 0, PLAYER_COUNT - 1);
         else if (!strcmp(key, "mode")) ns.mode = clampi((int)a, 0, MODE_COUNT - 1);
         else if (!strcmp(key, "games")) nr.games = ua;

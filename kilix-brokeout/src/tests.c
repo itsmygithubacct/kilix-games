@@ -700,6 +700,7 @@ static void test_records(void)
     s.shake = false;
     s.fullParticles = false;
     s.mouse = false;
+    s.backdrop = BACKDROP_PLAIN;
     s.player = PLAYER_AUTOPILOT;
     s.mode = MODE_RUSH;
     r.games = 12;

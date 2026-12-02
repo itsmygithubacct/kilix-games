@@ -44,6 +44,11 @@ bool term_init(int *outW, int *outH)
     return true;
 }
 
+bool term_inline_frames(void)
+{
+    return sessionActive && kittyts_active_transport(&session) != KITTYFB_TRANSPORT_SHM;
+}
+
 bool term_check_resize(int *outW, int *outH)
 {
     return sessionActive && kittyts_check_resize(&session, outW, outH);
