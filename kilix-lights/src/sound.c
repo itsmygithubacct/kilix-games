@@ -1,213 +1,172 @@
-/* sound.c - strict WAV loading with graceful pcm-mixer playback. */
+/* sound.c - cue table, buses and graceful fallback. Contract: src/sound.h. */
 #include "sound.h"
 
-#include "pcmmix_bank.h"
+#include "paths.h"
+
+#include "kilix_game_audio.h"
 
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <unistd.h>
 
 #ifndef PATH_MAX
 #define PATH_MAX 4096
 #endif
 
-enum { SOUND_RATE = 44100, SOUND_MAX_FRAMES = SOUND_RATE };
+enum { SCENE_MUSIC = 1 };
 
-static pcmmix mixer;
-static pcmmix_bank sound_bank;
+static const kilix_game_audio_cue_spec cue_specs[] = {
+    {CUE_SWITCH, 0u, "sfx/light-switch.wav", 1.0f, 1.0f, true},
+    {CUE_UI_MOVE, 0u, "sfx/ui-move.wav", 1.0f, 1.0f, false},
+    {CUE_UI_SELECT, 0u, "sfx/ui-select.wav", 1.0f, 1.0f, false},
+    {CUE_UI_BACK, 0u, "sfx/ui-back.wav", 1.0f, 1.0f, false},
+    {CUE_DENY, 0u, "sfx/deny.wav", 1.0f, 1.0f, false},
+    {CUE_HINT, 0u, "sfx/hint.wav", 1.0f, 1.0f, false},
+    {CUE_STAR, 0u, "sfx/star.wav", 1.0f, 1.0f, false},
+    {CUE_SPARK, 0u, "sfx/spark.wav", 1.0f, 1.0f, false},
+    {CUE_UNLOCK, 0u, "sfx/unlock.wav", 1.0f, 1.0f, false},
+    {CUE_SOLVE, 0u, "sfx/solve.wav", 1.0f, 1.0f, false},
+    {CUE_MUSIC, 0u, "music/workshop-loop.wav", 1.0f, 1.0f, false},
+};
+
+static const kilix_game_music_scene_spec scenes[] = {
+    {SCENE_MUSIC, CUE_MUSIC, 0u, 0.55f, true},
+};
+
+static kilix_game_audio audio;
+static char root[PATH_MAX];
 static bool logical_enabled = true;
-static bool loaded;
-static bool started;
-static bool offline_mode;
 static bool hard_disabled;
-static uint64_t trace_count;
-
-static bool string_copy(char *dst, size_t size, const char *src)
-{
-    int n;
-    if (dst == NULL || size == 0 || src == NULL) return false;
-    n = snprintf(dst, size, "%s", src);
-    return n >= 0 && (size_t)n < size;
-}
-
-static bool path_join(char *dst, size_t size, const char *a, const char *b)
-{
-    size_t length;
-    int n;
-    if (dst == NULL || a == NULL || b == NULL) return false;
-    length = strlen(a);
-    n = snprintf(dst, size, "%s%s%s", a,
-                 length > 0 && a[length - 1] == '/' ? "" : "/", b);
-    return n >= 0 && (size_t)n < size;
-}
-
-static bool dirname_of(const char *path, char *dst, size_t size)
-{
-    const char *slash = path != NULL ? strrchr(path, '/') : NULL;
-    size_t length;
-    if (path == NULL || path[0] == '\0') return false;
-    if (slash == NULL) return string_copy(dst, size, ".");
-    if (slash == path) return string_copy(dst, size, "/");
-    length = (size_t)(slash - path);
-    if (length + 1u > size) return false;
-    memcpy(dst, path, length);
-    dst[length] = '\0';
-    return true;
-}
-
-static bool executable_path(const char *argv0, char *dst, size_t size)
-{
-    char resolved[PATH_MAX];
-#if defined(__linux__)
-    ssize_t n = readlink("/proc/self/exe", resolved, sizeof resolved - 1u);
-    if (n > 0 && (size_t)n < sizeof resolved) {
-        resolved[n] = '\0';
-        return string_copy(dst, size, resolved);
-    }
-#endif
-    if (argv0 != NULL && strchr(argv0, '/') != NULL &&
-        realpath(argv0, resolved) != NULL)
-        return string_copy(dst, size, resolved);
-    return false;
-}
-
-static bool readable_wav(const char *directory)
-{
-    char path[PATH_MAX];
-    return path_join(path, sizeof path, directory, "light-switch.wav") &&
-           access(path, R_OK) == 0;
-}
-
-static bool resolve_directory(const char *argv0, char *dst, size_t size)
-{
-    const char *override = getenv("KILIX_LIGHTS_ASSETS");
-    char executable[PATH_MAX];
-    char directory[PATH_MAX];
-    char candidate[PATH_MAX];
-
-    if (override != NULL && override[0] != '\0') {
-        if (readable_wav(override)) return string_copy(dst, size, override);
-        if (path_join(candidate, sizeof candidate, override, "sfx") &&
-            readable_wav(candidate))
-            return string_copy(dst, size, candidate);
-    }
-    if (executable_path(argv0, executable, sizeof executable) &&
-        dirname_of(executable, directory, sizeof directory) &&
-        path_join(candidate, sizeof candidate, directory, "../assets/sfx") &&
-        readable_wav(candidate))
-        return string_copy(dst, size, candidate);
-    if (readable_wav("assets/sfx"))
-        return string_copy(dst, size, "assets/sfx");
-    return string_copy(dst, size, "assets/sfx");
-}
-
-static bool load_asset(const char *argv0, bool verbose, bool retain)
-{
-    char directory[PATH_MAX];
-    char path[PATH_MAX];
-    char error[256];
-    int16_t *frames;
-    size_t frame_count = 0;
-    bool nonzero = false;
-    bool clipped = false;
-
-    if (!resolve_directory(argv0, directory, sizeof directory) ||
-        !path_join(path, sizeof path, directory, "light-switch.wav"))
-        return false;
-    frames = pcmmix_wav_load(path, &frame_count, error, sizeof error);
-    if (frames == NULL) {
-        if (verbose) fprintf(stderr, "audio: %s\n", error);
-        return false;
-    }
-    if (frame_count < 1000u || frame_count > SOUND_MAX_FRAMES) {
-        if (verbose)
-            fprintf(stderr, "audio: invalid switch duration (%zu frames)\n",
-                    frame_count);
-        pcmmix_wav_free(frames);
-        return false;
-    }
-    for (size_t i = 0; i < frame_count; i++) {
-        if (frames[i] != 0) nonzero = true;
-        if (frames[i] == INT16_MIN || frames[i] == INT16_MAX) clipped = true;
-    }
-    if (!nonzero || clipped) {
-        if (verbose) fprintf(stderr, "audio: switch cue is silent or clipped\n");
-        pcmmix_wav_free(frames);
-        return false;
-    }
-    if (retain) {
-        pcmmix_bank_clear_cue(&sound_bank, 0u);
-        if (!pcmmix_bank_take(&sound_bank, 0u, 0u, frames, frame_count,
-                              1.0f, 1.0f)) {
-            pcmmix_wav_free(frames);
-            return false;
-        }
-    } else {
-        pcmmix_wav_free(frames);
-    }
-    if (verbose)
-        printf("audio: light-switch.wav %zu frames %.3fs OK\n", frame_count,
-               (double)frame_count / SOUND_RATE);
-    return true;
-}
+static bool offline_mode;
+static bool music_wanted;
+static float volume_master = 0.8f;
+static float volume_sfx = 0.8f;
+static float volume_music = 0.5f;
+static uint64_t trace_switch;
+static uint64_t trace[CUE_COUNT];
 
 static bool env_disables_audio(void)
 {
-    const char *audio = getenv("KILIX_LIGHTS_AUDIO");
+    const char *value = getenv("KILIX_LIGHTS_AUDIO");
     const char *no_audio = getenv("KILIX_LIGHTS_NO_AUDIO");
-    bool audio_off = audio != NULL &&
-        (strcmp(audio, "0") == 0 || strcasecmp(audio, "off") == 0 ||
-         strcasecmp(audio, "false") == 0 || strcasecmp(audio, "no") == 0);
+    bool audio_off = value != NULL &&
+        (strcmp(value, "0") == 0 || strcasecmp(value, "off") == 0 ||
+         strcasecmp(value, "false") == 0 || strcasecmp(value, "no") == 0);
     bool explicit_no = no_audio != NULL && no_audio[0] != '\0' &&
         strcmp(no_audio, "0") != 0 && strcasecmp(no_audio, "off") != 0 &&
         strcasecmp(no_audio, "false") != 0;
     return audio_off || explicit_no;
 }
 
+static void apply_buses(void)
+{
+    float master = logical_enabled ? volume_master : 0.0f;
+    if (!kilix_game_audio_is_ready(&audio)) return;
+    kilix_game_audio_set_bus(&audio, KILIX_GAME_AUDIO_BUS_MASTER, master);
+    kilix_game_audio_set_bus(&audio, KILIX_GAME_AUDIO_BUS_SFX, volume_sfx);
+    kilix_game_audio_set_bus(&audio, KILIX_GAME_AUDIO_BUS_UI, volume_sfx);
+    kilix_game_audio_set_bus(&audio, KILIX_GAME_AUDIO_BUS_MUSIC, volume_music);
+}
+
+static bool start(kilix_game_audio *target, const char *argv0, bool offline,
+                  bool start_mixer, char *error, size_t error_size)
+{
+    kilix_game_audio_options options;
+    if (!paths_assets_root(argv0, root, sizeof root)) return false;
+    kilix_game_audio_options_init(&options);
+    options.cue_count = CUE_COUNT;
+    options.random_seed = 0x11a675u;
+    options.data.environment_variable = NULL;
+    options.data.local_root = root;
+    options.data.installed_root = NULL;
+    options.cues = cue_specs;
+    options.cue_spec_count = sizeof cue_specs / sizeof cue_specs[0];
+    options.scenes = scenes;
+    options.scene_count = sizeof scenes / sizeof scenes[0];
+    options.mixer.offline = offline;
+    options.mixer.latency_ms = 18;
+    options.mixer.max_voices = 24;
+    options.start_mixer = start_mixer;
+    options.require_mixer = offline;
+    memset(target, 0, sizeof *target);
+    return kilix_game_audio_init(target, &options, error, error_size);
+}
+
 bool sound_init(const char *argv0, bool offline)
 {
-    pcmmix_options options;
+    char error[256];
     sound_shutdown();
-    (void)pcmmix_bank_init(&sound_bank, 1u, 0x11a675u);
     hard_disabled = !offline && env_disables_audio();
     if (hard_disabled) logical_enabled = false;
-    loaded = load_asset(argv0, false, true);
-    if (!loaded) return false;
+    if (!start(&audio, argv0, offline, !hard_disabled, error,
+               sizeof error)) {
+        if (offline) fprintf(stderr, "audio: %s\n", error);
+        return false;
+    }
+    offline_mode = offline && audio.mixer_started;
+    apply_buses();
+    if (music_wanted) sound_music(true);
     if (hard_disabled) return true;
-    pcmmix_options_init(&options);
-    options.offline = offline;
-    options.latency_ms = 18;
-    started = pcmmix_start(&mixer, &options);
-    offline_mode = started && offline;
-    if (started) pcmmix_set_enabled(&mixer, logical_enabled);
-    return offline ? started : true;
+    return offline ? audio.mixer_started : true;
 }
 
 void sound_shutdown(void)
 {
-    if (started) pcmmix_stop(&mixer);
-    started = false;
+    kilix_game_audio_shutdown(&audio);
+    memset(&audio, 0, sizeof audio);
     offline_mode = false;
     hard_disabled = false;
-    pcmmix_bank_clear(&sound_bank);
-    loaded = false;
+}
+
+void sound_play(SoundCue cue, float gain, float pitch, float pan)
+{
+    kilix_game_audio_bus bus = KILIX_GAME_AUDIO_BUS_SFX;
+    if ((int)cue < 0 || cue >= CUE_COUNT || cue == CUE_MUSIC) return;
+    trace[cue]++;
+    if (cue == CUE_UI_MOVE || cue == CUE_UI_SELECT || cue == CUE_UI_BACK ||
+        cue == CUE_DENY)
+        bus = KILIX_GAME_AUDIO_BUS_UI;
+    if (!logical_enabled || !kilix_game_audio_is_ready(&audio)) return;
+    (void)kilix_game_audio_play_pan(&audio, cue, bus, gain, pitch, pan);
 }
 
 void sound_play_switch(bool ended_on)
 {
-    trace_count++;
-    if (!logical_enabled || !started || !pcmmix_is_running(&mixer)) return;
-    (void)pcmmix_bank_play(&mixer, &sound_bank, 0u, 0.78f,
-                           ended_on ? 1.04f : 0.94f);
+    trace_switch++;
+    sound_play(CUE_SWITCH, 0.78f, ended_on ? 1.04f : 0.94f, 0.0f);
+}
+
+void sound_music(bool playing)
+{
+    music_wanted = playing;
+    if (!kilix_game_audio_is_ready(&audio)) return;
+    if (playing) {
+        if (audio.current_scene != SCENE_MUSIC)
+            (void)kilix_game_audio_set_scene(&audio, SCENE_MUSIC);
+    } else {
+        kilix_game_audio_stop_music(&audio, 0.8f);
+    }
+}
+
+void sound_update(double seconds)
+{
+    kilix_game_audio_update(&audio, (float)seconds);
+}
+
+void sound_set_volumes(int master, int sfx, int music)
+{
+    volume_master = (float)(master < 0 ? 0 : (master > 10 ? 10 : master)) / 10.0f;
+    volume_sfx = (float)(sfx < 0 ? 0 : (sfx > 10 ? 10 : sfx)) / 10.0f;
+    volume_music = (float)(music < 0 ? 0 : (music > 10 ? 10 : music)) / 10.0f;
+    apply_buses();
 }
 
 void sound_set_enabled(bool enabled)
 {
     logical_enabled = enabled && !hard_disabled;
-    if (started) pcmmix_set_enabled(&mixer, logical_enabled);
+    apply_buses();
 }
 
 bool sound_is_enabled(void)
@@ -215,38 +174,66 @@ bool sound_is_enabled(void)
     return logical_enabled;
 }
 
+bool sound_available(void)
+{
+    return kilix_game_audio_is_ready(&audio) && audio.mixer_started &&
+           !hard_disabled;
+}
+
 bool sound_validate(const char *argv0, bool verbose)
 {
-    return load_asset(argv0, verbose, false);
+    static kilix_game_audio probe;   /* never the live mixer */
+    char error[256] = "";
+    bool ok = start(&probe, argv0, false, false, error, sizeof error) &&
+              probe.loaded_cues == CUE_COUNT;
+    if (verbose) {
+        if (ok)
+            printf("audio: %zu cues loaded from %s/{sfx,music}\n",
+                   probe.loaded_cues, root);
+        else
+            fprintf(stderr, "audio: %s (%zu of %d cues)\n",
+                    error[0] != '\0' ? error : "cue missing",
+                    probe.loaded_cues, (int)CUE_COUNT);
+    }
+    kilix_game_audio_shutdown(&probe);
+    memset(&probe, 0, sizeof probe);
+    return ok;
 }
 
 void sound_reset_trace(void)
 {
-    trace_count = 0u;
+    trace_switch = 0u;
+    memset(trace, 0, sizeof trace);
 }
 
 uint64_t sound_trace_count(void)
 {
-    return trace_count;
+    return trace_switch;
+}
+
+uint64_t sound_trace_cue(SoundCue cue)
+{
+    return (int)cue >= 0 && cue < CUE_COUNT ? trace[cue] : 0u;
 }
 
 bool sound_mix_offline(int16_t *dst, size_t frames)
 {
     if (dst == NULL || frames == 0) return false;
-    if (!started || !offline_mode) {
+    if (!offline_mode || !audio.mixer_started) {
         memset(dst, 0, frames * sizeof *dst);
         return false;
     }
-    pcmmix_mix_block(&mixer, dst, frames);
+    pcmmix_mix_block(&audio.mixer, dst, frames);
     return true;
 }
 
 bool sound_asset_loaded(void)
 {
-    return loaded;
+    return kilix_game_audio_is_ready(&audio) && audio.loaded_cues > 0u;
 }
 
 bool sound_mixer_running(void)
 {
-    return started && pcmmix_is_running(&mixer);
+    return kilix_game_audio_is_ready(&audio) && audio.mixer_started &&
+           pcmmix_is_running(&audio.mixer);
 }
