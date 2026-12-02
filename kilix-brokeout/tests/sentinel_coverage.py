@@ -21,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REAL = ROOT / "kitty-brokeout"
 
-MODES = ("--input-test", "--menu-test", "--player-test", "--selftest", "--render-test",
+MODES = ("--input-test", "--rules-test", "--menu-test", "--player-test", "--selftest", "--render-test",
          "--sound-test")
 
 WRAPPER = """#!/bin/sh

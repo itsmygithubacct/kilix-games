@@ -16,6 +16,7 @@ static pcmmix_bank sound_bank;
 static pcmmix mixer;
 static bool mixerStarted = false;
 static bool enabled = true;
+static float masterVolume = 0.8f;
 static uint32_t srng = 0x5f3759dfu;
 
 static float srandf01(void)
@@ -164,8 +165,63 @@ static void gen_lose(void)
     free(s);
 }
 
+static void gen_laser(void)
+{
+    int n = (int)(0.14f * SR);
+    float *s = calloc((size_t)n, sizeof *s);
+    if (!s) return;
+    float ph = 0;
+    for (int i = 0; i < n; i++) {
+        float t = (float)i / SR;
+        float f = 1900.0f * expf(-t * 16.0f) + 380.0f;
+        ph += 6.2831853f * f / SR;
+        float sq = sinf(ph) > 0.0f ? 1.0f : -1.0f;
+        s[i] = (sq * 0.35f + sinf(ph) * 0.65f) * expf(-t / 0.05f);
+    }
+    bake(SND_LASER, s, n, 0.18f, true);
+    free(s);
+}
+
+static void gen_bad(void)
+{
+    int n = (int)(0.42f * SR);
+    float *s = calloc((size_t)n, sizeof *s);
+    if (!s) return;
+    float a = 0, b = 0;
+    for (int i = 0; i < n; i++) {
+        float t = (float)i / SR;
+        a += 6.2831853f * (330.0f - 160.0f * t / 0.42f) / SR;
+        b += 6.2831853f * (349.0f - 170.0f * t / 0.42f) / SR;
+        s[i] = (sinf(a) + sinf(b) * 0.8f) * expf(-t / 0.2f);
+    }
+    bake(SND_BAD, s, n, 0.28f, true);
+    free(s);
+}
+
+static void gen_life(void)
+{
+    int n = (int)(0.62f * SR);
+    float *s = calloc((size_t)n, sizeof *s);
+    if (!s) return;
+    static const float notes[5] = { 659.25f, 783.99f, 987.77f, 1318.51f, 1567.98f };
+    for (int k = 0; k < 5; k++) {
+        int start = (int)(k * 0.075f * SR);
+        for (int i = 0; i < (int)(0.24f * SR) && start + i < n; i++) {
+            float t = (float)i / SR;
+            float ph = 6.2831853f * notes[k] * t;
+            s[start + i] += (sinf(ph) * 0.8f + sinf(ph * 3.0f) * 0.1f) * expf(-t / 0.14f);
+        }
+    }
+    bake(SND_LIFE, s, n, 0.33f, true);
+    free(s);
+}
+
 static void synth_all(void)
 {
+    gen_laser();
+    gen_bad();
+    gen_life();
+    gen_sweep(SND_TICK, 1400.0f, 1500.0f, 0.03f, 0.12f);
     gen_sweep(SND_PADDLE, 360.0f, 520.0f, 0.075f, 0.24f);
     gen_sweep(SND_BRICK, 760.0f, 1180.0f, 0.085f, 0.25f);
     gen_metal();
@@ -189,40 +245,9 @@ static const char *const sound_files[SOUND_COUNT] = {
     [SND_MENU] = "sfx/menu.wav",
 };
 
-static char sound_asset_root[512] = "assets";
-
-static void sound_asset_paths_init(void)
-{
-    const char *override = getenv("KITTY_BROKEOUT_ASSETS");
-    char executable[400];
-    char candidate[512];
-    char *slash;
-    ssize_t length;
-
-    if (override && *override) {
-        snprintf(sound_asset_root, sizeof sound_asset_root, "%s", override);
-        return;
-    }
-    length = readlink("/proc/self/exe", executable, sizeof executable - 1);
-    if (length <= 0) return;
-    executable[length] = '\0';
-    slash = strrchr(executable, '/');
-    if (!slash) return;
-    *slash = '\0';
-    snprintf(candidate, sizeof candidate, "%s/assets", executable);
-    if (access(candidate, F_OK) == 0) {
-        snprintf(sound_asset_root, sizeof sound_asset_root, "%s", candidate);
-        return;
-    }
-    snprintf(candidate, sizeof candidate,
-             "%s/../share/kitty-brokeout/assets", executable);
-    if (access(candidate, F_OK) == 0)
-        snprintf(sound_asset_root, sizeof sound_asset_root, "%s", candidate);
-}
-
 static void load_external_sounds(void)
 {
-    sound_asset_paths_init();
+    const char *sound_asset_root = art_root();
     for (int id = 0; id < SOUND_COUNT; id++) {
         char full[768];
         char err[128];
@@ -269,9 +294,15 @@ void sound_set_enabled(bool on)
 
 bool sound_is_enabled(void) { return enabled; }
 
+void sound_set_volume(float volume)
+{
+    masterVolume = clampf(volume, 0.0f, 1.0f);
+}
+
 void sound_play(int id, float vol, float pitch)
 {
-    if (id < 0 || id >= SOUND_COUNT || !mixerStarted) return;
+    if (id < 0 || id >= SOUND_COUNT || !mixerStarted || G.demo) return;
+    vol *= masterVolume * 1.25f;
     /* the original mixer soft-clipped with tanh(mix * 0.85); pcm-mixer's
      * master bus is tanh(mix), so fold the 0.85 into the voice gain to
      * keep the same loudness curve */

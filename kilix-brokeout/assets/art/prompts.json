@@ -1,0 +1,62 @@
+{
+  "backdrop_title.png": {
+    "prompt": "Original cosmic arcade game art, deep near-black indigo, clean painterly digital illustration, soft luminous edges, fine gentle film grain, crisp selective detail. No text, letters, numbers, logos, watermark, UI, border, or imitation of existing game art. Wide 8:5 landscape title-screen key art, full bleed, final 1600x1000. Show a huge wall of luminous rectangular crystal bricks suspended in deep space across the lower half, breaking outward as a brilliant white-blue comet orb punches through it around the lower-right third. Depict an unmistakably spherical white core, fluid blue comet tail, fractured gold, amber and cyan glass, loose shards and fine sparks. Keep the action below the midpoint and leave the centre-upper third quiet, near-black indigo, open and low contrast for an overlaid title and menu. Add only a faint distant nebula around the outer edge of this negative space. Dramatic motion with a clear focal point and restrained peripheral glow.",
+    "tool": "OpenAI built-in image_gen.imagegen",
+    "date": "2026-12-01",
+    "final_size": [
+      1600,
+      1000
+    ],
+    "mode": "RGB"
+  },
+  "zone1.png": {
+    "prompt": "Original cosmic arcade game art, deep near-black indigo, clean painterly digital illustration, soft luminous edges, fine gentle film grain, crisp selective detail. No text, letters, numbers, logos, watermark, UI, border, or imitation of existing game art. Wide 8:5 landscape backdrop, full bleed, final 1600x1000. Keep the middle 60% of the image nearly black indigo, very low contrast and free of bright stars, so small game bricks and the ball remain legible. Confine visible detail, color and light to the outer edges, use subtle transitions. Outer Belt. Show a distant belt of rough rocky asteroids sweeping along the lower and left margins, and a pale blue ice-giant planet cropped by the far right edge, with a narrow blue-lit crescent and understated atmospheric bands. Cool midnight blue and teal. Make the planet and belt spatially distinct and use soft restrained lighting.",
+    "tool": "OpenAI built-in image_gen.imagegen",
+    "date": "2026-12-01",
+    "final_size": [
+      1600,
+      1000
+    ],
+    "mode": "RGB"
+  },
+  "zone2.png": {
+    "prompt": "Original cosmic arcade game art, deep near-black indigo, clean painterly digital illustration, soft luminous edges, fine gentle film grain, crisp selective detail. No text, letters, numbers, logos, watermark, UI, border, or imitation of existing game art. Wide 8:5 landscape backdrop, full bleed, final 1600x1000. Keep the middle 60% of the image nearly black indigo, very low contrast and free of bright stars, so small game bricks and the ball remain legible. Confine visible detail, color and light to the outer edges, use subtle transitions. Glass Nebula. A diffuse nebula of teal and magenta crystalline wisps curls around the left and right edges like thin vapor illuminated in deep space. Include faint faceted geometric glass shards at the edges, with sharp translucent silhouettes and a handful of tiny reflections. Make the wisps dissolve into the quiet deep indigo center. Keep highlights subdued.",
+    "tool": "OpenAI built-in image_gen.imagegen",
+    "date": "2026-12-01",
+    "final_size": [
+      1600,
+      1000
+    ],
+    "mode": "RGB"
+  },
+  "zone3.png": {
+    "prompt": "Original cosmic arcade game art, deep near-black indigo, clean painterly digital illustration, soft luminous edges, fine gentle film grain, crisp selective detail. No text, letters, numbers, logos, watermark, UI, border, or imitation of existing game art. Wide 8:5 landscape backdrop, full bleed, final 1600x1000. Keep the middle 60% of the image nearly black indigo, very low contrast and free of bright stars, so small game bricks and the ball remain legible. Confine visible detail, color and light to the outer edges, use subtle transitions. Core Foundry. A dim red-orange dying star peeks in at the very bottom edge. Include orbiting industrial ring structures silhouetted against its limb, elliptical in perspective, with tiny ribs and struts along the rings. A few soft drifting ember particles near the margins, with muted rust and burnt orange against the deep indigo. The upper and central field is quiet dark space.",
+    "tool": "OpenAI built-in image_gen.imagegen",
+    "date": "2026-12-01",
+    "final_size": [
+      1600,
+      1000
+    ],
+    "mode": "RGB"
+  },
+  "capsules.png": {
+    "prompt": "Original cosmic arcade power-up symbols for a tiny bitmap atlas. Generate a landscape sheet with exactly five columns by two rows of isolated, equally spaced symbols on a genuinely transparent alpha background. No tile backgrounds, frames, grid lines, plates, decorations, text, letters, numbers, labels, logos or watermarks. Each symbol is bold and simple with a bright readable silhouette, a touch of crystalline shading, a subtle compact colored glow, equal apparent scale, centered within its own cell with generous transparent separation. They must read at 20 pixels. The sprites will be cropped individually and reassembled as a horizontal strip. Top row left to right: green horizontal arrows pointing OUTWARD away from a small center bar, light blue hourglass, pink three orbs in a triangle, violet shield crest, red two parallel upward laser beams. Bottom row left to right: amber horseshoe magnet with two pole caps, orange flaming orb, white-gold single glowing orb with one plus-shaped sparkle beside it, dull red horizontal arrows pointing INWARD toward a small center bar, harsh yellow angular lightning bolt. Carefully follow the order, counts and color assignments. Never blend or connect adjacent symbols. Use thick strokes, few interior details, and crisp alpha edges.",
+    "tool": "OpenAI built-in image_gen.imagegen",
+    "date": "2026-12-01",
+    "final_size": [
+      640,
+      64
+    ],
+    "mode": "RGBA"
+  },
+  "emblem.png": {
+    "prompt": "Original cosmic arcade title emblem, square, genuinely transparent alpha background. A brilliant white-blue spherical orb with a sweeping comet tail smashes diagonally through exactly three stacked horizontal rectangular crystal bricks, gold on top, orange in the middle and cyan on the bottom. Show cracked faces and a small spray of angular glass shards, with a compact clean silhouette and bright white-blue focal light. Painterly digital illustration with clean crystalline facets, soft glow, gentle fine grain, and a deep indigo shadow palette. Center the entire isolated composition with clear transparent margins and room for all shards. No backdrop, floor, plate, border, text, letters, numbers, logos, watermark or UI.",
+    "tool": "OpenAI built-in image_gen.imagegen",
+    "date": "2026-12-01",
+    "final_size": [
+      512,
+      512
+    ],
+    "mode": "RGBA"
+  }
+}

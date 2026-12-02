@@ -1,124 +1,174 @@
-/* Terminal layer: kitty-framebuffer presenter + kitty-keyboard input glue.
- *
- * Presentation (raw mode, alternate screen, zlib/base64 kitty graphics
- * escapes, double-buffered image ids, the presenter thread and the
- * async-signal-safe restore) lives in the vendored kitty-framebuffer
- * library; this file only wires the game's term_* API onto it and keeps
- * the kitty-keyboard input decoding that was always separate.
+/* Terminal layer over the shared kitty-terminal-session: kitty graphics
+ * frames, keyboard with held-key state, SGR mouse (pixel coordinates where
+ * the terminal offers them), window resize, and Linux joysticks.
  */
 #include "kitty_brokeout.h"
-#include "kitty_framebuffer.h"
-#include "kitty_keyboard_posix.h"
+#include "kitty_terminal_session.h"
 
 #include <errno.h>
+#include <stdlib.h>
+#include <time.h>
 #include <unistd.h>
 
-static kittyfb_session session;
-static kittykb_terminal keyboard;
+static kittyts_session session;
 static bool sessionActive = false;
-static bool keyboardActive = false;
+static kittyin_gamepads pads;
+static bool padsActive = false;
 
-/* one-shot guard shared by the normal and signal-handler exit paths */
-static volatile int shutdownClaimed = 0;
-
-static bool claim_shutdown(void)
-{
-    if (!sessionActive) return false;
-    return !__sync_lock_test_and_set(&shutdownClaimed, 1);
-}
+/* gamepad state */
+static int padAxisX, padAxisY;          /* -32767..32767, stick or d-pad */
+static unsigned padHeld;
 
 bool term_init(int *outW, int *outH)
 {
-    kittyfb_options fbOptions;
-    kittykb_terminal_options keyboardOptions;
+    kittyts_options options;
 
-    kittyfb_options_init(&fbOptions);
-    /* The defaults reproduce the presenter this game shipped with: size
-     * clamped to 640x400..1600x1000, snapped to whole cells and even
-     * pixels, centered with one cell row left for the shell prompt.  The
-     * library additionally probes for graphics support, so terminals
-     * without the kitty graphics protocol now fail here (ENOTSUP)
-     * instead of running blind. */
-    fbOptions.install_winch_handler = false; /* fixed size; no resize path */
-
-    kittyfb_session_init(&session);
-    if (kittyfb_start(&session, STDIN_FILENO, STDOUT_FILENO, &fbOptions) != 0)
+    kittyts_session_init(&session);
+    kittyts_options_init(&options);
+    /* The framebuffer defaults clamp the frame to 640x400..1600x1000, snapped
+       to whole cells and centred, with one row left for the prompt. Window
+       changes are followed through SIGWINCH and term_check_resize(). */
+    options.mouse_tracking = KITTYIN_MOUSE_TRACKING_MOTION;
+    options.pixel_mouse = true;
+    options.focus_events = true;
+    if (getenv("KITTY_BROKEOUT_SKIP_PROBE")) options.framebuffer.probe_graphics = false;
+    if (kittyts_start(&session, STDIN_FILENO, STDOUT_FILENO, &options) != 0)
         return false;
     sessionActive = true;
-    shutdownClaimed = 0;
 
-    /* the library owns raw mode and its probe drained the query replies,
-     * so start the keyboard decoder without touching termios */
-    kittykb_terminal_init(&keyboard);
-    kittykb_terminal_options_init(&keyboardOptions);
-    keyboardOptions.flags = KITTYKB_FLAGS_KEY_STATE;
-    keyboardOptions.make_raw = false;
-    keyboardOptions.make_nonblocking = false;
-    if (kittykb_terminal_start(&keyboard, STDIN_FILENO, STDOUT_FILENO,
-                               &keyboardOptions) != 0) {
-        int error = errno;
-        kittyfb_stop(&session);
-        sessionActive = false;
-        errno = error;
-        return false;
-    }
-    keyboardActive = true;
+    kittyin_gamepads_init(&pads);
+    padsActive = true;
 
-    *outW = kittyfb_width(&session);
-    *outH = kittyfb_height(&session);
+    *outW = kittyts_width(&session);
+    *outH = kittyts_height(&session);
     return true;
+}
+
+bool term_check_resize(int *outW, int *outH)
+{
+    return sessionActive && kittyts_check_resize(&session, outW, outH);
 }
 
 void term_present(const uint8_t *rgba, int w, int h)
 {
     if (!sessionActive) return;
-    (void)kittyfb_present(&session, rgba, w, h);
+    (void)kittyts_present(&session, rgba, w, h);
 }
 
 void term_shutdown(void)
 {
-    if (!claim_shutdown()) return;
-    /* pop the keyboard mode first, inside the alternate screen it was
-     * pushed on, then let the library restore everything else */
-    if (keyboardActive) {
-        (void)kittykb_terminal_stop(&keyboard);
-        keyboardActive = false;
+    if (padsActive) {
+        kittyin_gamepads_close(&pads);
+        padsActive = false;
     }
-    kittyfb_stop(&session);
+    if (!sessionActive) return;
     sessionActive = false;
+    kittyts_stop(&session);
 }
 
-/* async-signal path: no locks, no pthread_join.  The keyboard pop is a
- * single best-effort write; kittyfb_emergency_restore() then fences the
- * presenter thread and writes one prebuilt restore sequence. */
+/* async-signal path: the session writes one prebuilt restore sequence */
 void term_emergency_restore(void)
 {
-    if (!claim_shutdown()) return;
-    if (keyboardActive)
-        (void)write(STDOUT_FILENO, "\x1b[<u", 4);
-    kittyfb_emergency_restore(&session);
+    if (!sessionActive) return;
+    kittyts_emergency_restore(&session);
 }
 
 int term_read_input(void)
 {
-    if (!keyboardActive) {
+    if (!sessionActive) {
         errno = EINVAL;
         return -1;
     }
-    return kittykb_terminal_read(&keyboard);
+    int r = kittyts_read_input(&session);
+    if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return 0;
+    return r;
 }
 
-bool term_next_key_event(kittykb_event *event)
+bool term_next_event(TermEvent *out)
 {
-    return keyboardActive && kittykb_input_next(&keyboard.input, event);
+    kittyin_event event;
+    while (sessionActive && kittyts_next_event(&session, &event)) {
+        if (event.kind == KITTYIN_EVENT_KEY) {
+            out->kind = 1;
+            out->key = event.data.key;
+            return true;
+        }
+        if (event.kind == KITTYIN_EVENT_MOUSE) {
+            const kittyin_mouse_event *m = &event.data.mouse;
+            float x, y;
+            if (m->pixel_coordinates) {
+                x = (float)m->x;
+                y = (float)m->y;
+            } else {
+                x = ((float)m->x + 0.5f) * (float)kittyts_cell_width(&session);
+                y = ((float)m->y + 0.5f) * (float)kittyts_cell_height(&session);
+            }
+            out->kind = 2;
+            out->mx = x - (float)kittyts_origin_x(&session);
+            out->my = y - (float)kittyts_origin_y(&session);
+            out->button = m->button <= 3 ? m->button : 0;
+            out->action = m->action;
+            out->wheel = m->wheel_y;
+            return true;
+        }
+        /* focus and paste events are not used */
+    }
+    return false;
 }
 
 bool term_key_down(uint32_t key)
 {
-    return keyboardActive && kittykb_input_key_down(&keyboard.input, key);
+    return sessionActive && kittyts_key_down(&session, key);
 }
 
 bool term_has_release_events(void)
 {
-    return keyboardActive && kittykb_input_has_release_events(&keyboard.input);
+    return sessionActive && kittyts_has_release_events(&session);
+}
+
+static int64_t mono_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/* Common Linux joystick layout: axis 0/1 the left stick, 6/7 the d-pad;
+   button 0 A, 1 B, 2 X, 7 Start (9 on some pads). */
+void term_poll_gamepads(int *axisX, int *axisY, unsigned *pressed, unsigned *held)
+{
+    unsigned edge = 0u;
+    if (padsActive) {
+        kittyin_gamepads_poll(&pads, mono_ms());
+        kittyin_gamepad_event ev;
+        while (kittyin_gamepads_next(&pads, &ev)) {
+            if (ev.kind == KITTYIN_GAMEPAD_DISCONNECTED) {
+                padAxisX = padAxisY = 0;
+                padHeld = 0u;
+            } else if (ev.kind == KITTYIN_GAMEPAD_AXIS) {
+                if (ev.control == 0 || ev.control == 6) padAxisX = ev.value;
+                else if (ev.control == 1 || ev.control == 7) padAxisY = ev.value;
+            } else if (ev.kind == KITTYIN_GAMEPAD_BUTTON && !ev.initial) {
+                unsigned bit = ev.control == 0 ? PAD_A : ev.control == 1 ? PAD_B
+                             : ev.control == 2 ? PAD_X
+                             : (ev.control == 7 || ev.control == 9) ? PAD_START : 0u;
+                if (ev.value) {
+                    if (!(padHeld & bit)) edge |= bit;
+                    padHeld |= bit;
+                } else {
+                    padHeld &= ~bit;
+                }
+            }
+        }
+    }
+    /* stick and d-pad directions become presses on their edges */
+    static unsigned dirHeld;
+    unsigned dirs = (padAxisY < -16000 ? PAD_UP : 0u) | (padAxisY > 16000 ? PAD_DOWN : 0u) |
+                    (padAxisX < -16000 ? PAD_LEFT : 0u) | (padAxisX > 16000 ? PAD_RIGHT : 0u);
+    edge |= dirs & ~dirHeld;
+    dirHeld = dirs;
+    *axisX = padAxisX;
+    *axisY = padAxisY;
+    *pressed = edge;
+    *held = padHeld | dirs;
 }
