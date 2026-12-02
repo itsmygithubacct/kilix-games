@@ -51,6 +51,44 @@ void reveal(Board *b,int i) {
     for(int j=0;j<count;j++) marked+=b->cover[adj[j]]==FLAG;
     if(marked==b->clues[i]) for(int j=0;j<count;j++) flood(b,adj[j]);
 }
+/* Subtract one visible clue equation from another when its hidden
+ * neighbors form a subset. Only the cells in the difference can change. */
+static int frontier(const Board *b,int i,int hidden[8],int *remaining) {
+    int adj[8],count=neighbors(b,i,adj),n=0;
+    *remaining=b->clues[i];
+    for(int j=0;j<count;j++) {
+        if(b->cover[adj[j]]==FLAG) (*remaining)--;
+        else if(b->cover[adj[j]]!=OPEN) hidden[n++]=adj[j];
+    }
+    return n;
+}
+static bool subtract_clues(Board *b) {
+    for(int i=0;i<b->w*b->h;i++) {
+        if(b->cover[i]!=OPEN || !b->clues[i]) continue;
+        int small[8],rs,ns=frontier(b,i,small,&rs);
+        if(!ns) continue;
+        for(int dy=-2;dy<=2;dy++) for(int dx=-2;dx<=2;dx++) {
+            int x=i%b->w+dx,y=i/b->w+dy;
+            if(x<0 || y<0 || x>=b->w || y>=b->h) continue;
+            int j=y*b->w+x;
+            if(b->cover[j]!=OPEN || !b->clues[j]) continue;
+            int big[8],rb,nb=frontier(b,j,big,&rb);
+            if(nb<=ns || (rb!=rs && rb-rs!=nb-ns)) continue;
+            int diff[8],nd=0;
+            for(int k=0;k<nb;k++) {
+                int t=0;
+                while(t<ns && big[k]!=small[t]) t++;
+                if(t==ns) diff[nd++]=big[k];
+            }
+            if(nd!=nb-ns) continue;
+            for(int k=0;k<nd;k++) {
+                if(rb==rs) flood(b,diff[k]); else b->cover[diff[k]]=FLAG;
+            }
+            return true;
+        }
+    }
+    return false;
+}
 bool deduce(Board *b) {
     int before=b->opened+flags(b),n=b->w*b->h;
     for(int i=0;i<n && b->phase==ACTIVE;i++) {
@@ -68,7 +106,7 @@ bool deduce(Board *b) {
     }
     if(b->phase==ACTIVE && flags(b)==b->mines)
         for(int i=0;i<n;i++) flood(b,i);
-    return b->opened+flags(b)>before;
+    return b->opened+flags(b)>before || (b->phase==ACTIVE && subtract_clues(b));
 }
 static uint32_t random32(uint32_t *state) {
     uint32_t x=*state;
@@ -80,12 +118,18 @@ bool generate(Board *b,int first,bool logic) {
        first<0 || first>=b->w*b->h || b->cover[first]==FLAG) return false;
     int n=b->w*b->h;
     uint32_t rng=b->seed ? b->seed : 1;
-    for(int attempt=0;attempt<128;attempt++) {
+    for(int attempt=0;attempt<160;attempt++) {
         int pool[CAP],count=0;
         Board trial;
         blank(&trial,b->w,b->h,b->mines,b->seed);
-        for(int i=0;i<n;i++)
+        /* Dense fields rarely pass a blind shuffle. Reserve alternating
+         * survey lanes on later candidates to give deductions a foothold. */
+        int axis=attempt%2,offset=(attempt/2)%2;
+        for(int i=0;i<n;i++) {
+            if(attempt>=40 && ((axis?i%b->w:i/b->w)+offset)%2) continue;
             if(abs(i%b->w-first%b->w)>1 || abs(i/b->w-first/b->w)>1) pool[count++]=i;
+        }
+        if(count<b->mines) continue;
         for(int m=0;m<b->mines;m++) {
             int j=m+(int)(random32(&rng)%(count-m)),cell=pool[j],adj[8];
             pool[j]=pool[m];
