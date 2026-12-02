@@ -18,13 +18,15 @@ CHESS_LIBS = $(KILIX_GAME_KIT_LDLIBS)
 PREFIX  ?= /usr/local
 DESTDIR ?=
 
-SRC = src/main.c src/game.c src/engine.c src/render.c src/term.c src/sound.c
+SRC = src/main.c src/game.c src/engine.c src/ai.c src/profile.c src/content.c src/ui.c \
+	src/render.c src/term.c src/sound.c
 OBJ = $(SRC:.c=.o)
 BIN = chess-bash
 ENGINE_LIFECYCLE_TEST = tests/engine-lifecycle
 
 ROOT_IMAGES = assets/title.ppm assets/pieces.ppm assets/pieces_direction.ppm \
-	assets/pieces_fight.ppm assets/effects.ppm
+	assets/pieces_fight.ppm assets/effects.ppm assets/portraits.ppm \
+	assets/icons.ppm assets/icons2.ppm assets/crest.ppm
 BOARD_IMAGES = assets/boards/ivy-courtyard.ppm \
 	assets/boards/marble-terminal.ppm assets/boards/desert-ruins.ppm \
 	assets/boards/ice-cathedral.ppm assets/boards/volcanic-forge.ppm \
@@ -55,6 +57,8 @@ $(BIN): $(OBJ) $(KILIX_GAME_KIT_LIB)
 src/%.o: src/%.c src/chess_bash.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(THREAD_FLAGS) -c -o $@ $<
 
+src/content.o: src/puzzles.inc
+
 src/render.o: $(SOFT_RASTER_DIR)/include/soft_raster.h
 src/sound.o: $(PCM_MIXER_DIR)/include/pcmmix_bank.h
 src/term.o: $(KITTY_KEYBOARD_DIR)/include/kitty_keyboard.h \
@@ -70,6 +74,9 @@ test: $(BIN) $(ENGINE_LIFECYCLE_TEST) validate-assets test-cli
 	./$(BIN) --rules-test
 	./$(BIN) --perft-test
 	./$(BIN) --fallback-test
+	./$(BIN) --ai-suite
+	./$(BIN) --puzzle-test
+	CHESS_BASH_NO_STOCKFISH=1 ./$(BIN) --ui-test
 	./$(BIN) --frame-test
 	./$(BIN) --selftest 1337 160
 	./$(BIN) --selftest 42 300
@@ -79,7 +86,7 @@ test: $(BIN) $(ENGINE_LIFECYCLE_TEST) validate-assets test-cli
 	(cd "$$render_dir" && CHESS_BASH_RENDER_DIR="$$render_dir" \
 		"$(CURDIR)/$(BIN)" --render-test 42); \
 	set -- "$$render_dir"/render_*.ppm; \
-	[ "$$#" -eq 21 ]; \
+	[ "$$#" -eq 34 ]; \
 	for image do [ -s "$$image" ]; done
 
 test-cli: $(BIN)
@@ -141,10 +148,17 @@ test-cli: $(BIN)
 	check --ai-test 20000x 1; \
 	check --ai-test 10000001 1; \
 	check --ai-test 20000 -1; \
-	check --ai-test 20000 3; \
+	check --ai-test 20000 6; \
 	check --ai-test 20000 ''; \
 	accept --ai-test 10000000 2; \
 	accept --ai-test 20000 0; \
+	accept --ai-test 1 5; \
+	check --ai-suite extra; \
+	check --ui-test extra; \
+	check --puzzle-test extra; \
+	check --puzzle-gen; \
+	check --puzzle-gen 1; \
+	check --puzzle-gen 1 0; \
 	check --ai-test 20000 1 extra; \
 	set +e; out=$$(CHESS_BASH_ASSETS="$$TMPDIR/no-assets" timeout 10 ./$(BIN) 2>&1 </dev/null); rc=$$?; set -e; \
 	case "$$rc:$$out" in \
@@ -191,6 +205,10 @@ validate-assets: $(ASSET_FILES)
 	check_ppm assets/pieces_direction.ppm 768 512; \
 	check_ppm assets/pieces_fight.ppm 768 1024; \
 	check_ppm assets/effects.ppm 640 384; \
+	check_ppm assets/portraits.ppm 960 160; \
+	check_ppm assets/icons.ppm 512 64; \
+	check_ppm assets/icons2.ppm 512 64; \
+	check_ppm assets/crest.ppm 256 256; \
 	for image in $(BOARD_IMAGES); do check_ppm "$$image" 640 360; done; \
 	for audio in $(SFX_ASSETS) $(MUSIC_ASSETS); do check_wav "$$audio"; done
 

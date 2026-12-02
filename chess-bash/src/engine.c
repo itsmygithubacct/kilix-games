@@ -26,6 +26,13 @@ static struct {
     .abort = ATOMIC_VAR_INIT(false),
 };
 static _Thread_local bool in_engine_worker;
+/* Stockfish Skill Level for the next searches; -1 derives it from movetime */
+static atomic_int engine_skill = ATOMIC_VAR_INIT(-1);
+
+void engine_set_skill(int skill)
+{
+    atomic_store(&engine_skill, skill < 0 ? -1 : skill > 20 ? 20 : skill);
+}
 
 static void engine_cancel(Engine *e);
 
@@ -291,7 +298,8 @@ bool engine_bestmove(Engine *e, const char *history, int movetime_ms,
     /* Stockfish accepts Skill Level; other UCI engines are required to
      * ignore options they do not recognize.  Movetime still controls pace,
      * while this keeps Squire from secretly playing at full strength. */
-    int skill = movetime_ms <= 150 ? 3 : movetime_ms <= 600 ? 10 : 18;
+    int skill = engine_skill >= 0 ? engine_skill
+              : movetime_ms <= 150 ? 3 : movetime_ms <= 600 ? 10 : 18;
     char skill_cmd[64];
     snprintf(skill_cmd, sizeof skill_cmd, "setoption name Skill Level value %d", skill);
     if (!send_cmd(e, skill_cmd)) {

@@ -1,4 +1,5 @@
 #include "chess_bash.h"
+#include "kitty_input.h"
 #include <errno.h>
 #include <limits.h>
 #include <math.h>
@@ -134,9 +135,12 @@ static bool render_output_init(void)
     return true;
 }
 
+static int render_dumped;
+
 static bool dump_render(const char *name)
 {
     if (!render_output_init()) return false;
+    render_dumped++;
     char path[1024];
     int n = snprintf(path, sizeof path, "%s/%s", render_output_dir, name);
     if (n < 0 || (size_t)n >= sizeof path) {
@@ -568,15 +572,18 @@ static int render_test(unsigned seed)
 
     G.state = GS_INTRO;
     G.intro_t = 3.1f;
+    G.fade_t = 0;
     render_frame();
     DUMP_RENDER("render_intro.ppm");
 
     game_reset_to_title();
     G.title_t = 1.4f;
+    G.fade_t = 0;
     render_frame();
     DUMP_RENDER("render_title.ppm");
 
     game_start(MODE_HUMAN_HUMAN);
+    G.fade_t = 0;
     render_frame();
     DUMP_RENDER("render_board.ppm");
 
@@ -593,6 +600,7 @@ static int render_test(unsigned seed)
     render_set_theme(0);
 
     game_handle_key(KEY_ENTER);   /* e2 selected: distinct move/capture cues */
+    G.fade_t = 0;
     render_frame();
     DUMP_RENDER("render_selected.ppm");
 
@@ -600,6 +608,7 @@ static int render_test(unsigned seed)
     G.H = 414;                    /* typical 80x24 terminal geometry */
     render_resize(G.W, G.H);
     game_handle_key('n');         /* confirmation must remain visible compact */
+    G.fade_t = 0;
     render_frame();
     DUMP_RENDER("render_compact.ppm");
     game_handle_key(KEY_ESC);
@@ -609,6 +618,7 @@ static int render_test(unsigned seed)
 
     APPLY_RENDER_MOVE("e2e4");
     anim_run_until(0.55f);
+    G.fade_t = 0;
     render_frame();
     DUMP_RENDER("render_move.ppm");
     anim_run_out();
@@ -617,17 +627,21 @@ static int render_test(unsigned seed)
     anim_run_out();
     G.cursor = make_sq(4, 3);
     game_handle_key(KEY_ENTER);
+    G.fade_t = 0;
     render_frame();
     DUMP_RENDER("render_capture_target.ppm");
     game_handle_key(KEY_ESC);
     APPLY_RENDER_MOVE("e4d5");
     anim_run_until(0.40f);
+    G.fade_t = 0;
     render_frame();
     DUMP_RENDER("render_battle_windup.ppm");
     anim_run_until(0.52f);
+    G.fade_t = 0;
     render_frame();
     DUMP_RENDER("render_battle_strike.ppm");
     anim_run_until(0.70f);
+    G.fade_t = 0;
     render_frame();
     DUMP_RENDER("render_battle_fall.ppm");
     anim_run_out();
@@ -645,6 +659,7 @@ static int render_test(unsigned seed)
     anim_run_out();
     APPLY_RENDER_MOVE("e1g1");
     anim_run_until(0.62f);
+    G.fade_t = 0;
     render_frame();
     DUMP_RENDER("render_castle.ppm");
     anim_run_out();
@@ -664,10 +679,12 @@ static int render_test(unsigned seed)
         fprintf(stderr, "render-test: promotion chooser move was rejected\n");
         goto done;
     }
+    G.fade_t = 0;
     render_frame();
     DUMP_RENDER("render_promo.ppm");
     game_handle_key(KEY_ENTER);
     anim_run_until(0.95f);
+    G.fade_t = 0;
     render_frame();
     DUMP_RENDER("render_promo_sparkle.ppm");
     anim_run_out();
@@ -677,6 +694,7 @@ static int render_test(unsigned seed)
     game_start(MODE_HUMAN_AI);
     APPLY_RENDER_MOVE("e2e4");
     anim_run_out();
+    G.fade_t = 0;
     render_frame();
     DUMP_RENDER("render_blue_side.ppm");
     G.human_white = true;
@@ -694,8 +712,115 @@ static int render_test(unsigned seed)
     }
     for (int i = 0; i < 70; i++)
         game_tick();
+    G.fade_t = 0;
     render_frame();
     DUMP_RENDER("render_gameover.ppm");
+
+    /* the menu pages */
+    game_reset_to_title();
+    G.title_t = 2.0f;
+    static const struct { int page; const char *name; } pages[] = {
+        { PAGE_SETUP, "render_page_setup.ppm" },
+        { PAGE_CAMPAIGN, "render_page_campaign.ppm" },
+        { PAGE_PUZZLES, "render_page_puzzles.ppm" },
+        { PAGE_RECORDS, "render_page_records.ppm" },
+    };
+    G.profile.campaign_unlocked = 3;
+    G.profile.campaign_cleared = 3;
+    G.profile.puzzles_solved = 5;
+    G.profile.wins = 9;
+    G.profile.losses = 4;
+    G.profile.draws = 2;
+    G.profile.level_wins[0] = 5;
+    G.profile.level_wins[2] = 4;
+    G.profile.best_streak = 5;
+    for (size_t i = 0; i < sizeof pages / sizeof pages[0]; i++) {
+        G.page = pages[i].page;
+        G.page_row[PAGE_CAMPAIGN] = 2;
+        G.fade_t = 0;
+        render_frame();
+        DUMP_RENDER(pages[i].name);
+    }
+    G.page = PAGE_MAIN;
+    G.overlay = OV_SETTINGS;
+    G.overlay_row = 1;
+    G.fade_t = 0;
+    render_frame();
+    DUMP_RENDER("render_settings.ppm");
+    G.overlay = OV_HELP;
+    G.help_page = 0;
+    G.fade_t = 0;
+    render_frame();
+    DUMP_RENDER("render_help.ppm");
+    G.overlay = OV_NONE;
+
+    /* a campaign battle under a clock, paused */
+    game_start_campaign(2);
+    G.clock_kind = 3;
+    for (int i = 0; i < 3; i++) game_tick();
+    G.overlay = OV_PAUSE;
+    G.overlay_row = 0;
+    G.fade_t = 0;
+    render_frame();
+    DUMP_RENDER("render_pause.ppm");
+    G.overlay = OV_NONE;
+    G.fade_t = 0;
+    render_frame();
+    DUMP_RENDER("render_campaign_board.ppm");
+
+    /* a blitz game: clocks, captures and the move list in a wide window */
+    G.W = 1280;
+    G.H = 760;
+    render_resize(G.W, G.H);
+    G.clock_kind = 2;
+    game_start(MODE_HUMAN_HUMAN);
+    {
+        const char *line[] = { "e2e4", "d7d5", "e4d5", "d8d5", "b1c3", "d5a5", "d2d4",
+                               "c7c6", "g1f3", "c8g4", "f1e2", "e7e6", "e1g1" };
+        for (size_t i = 0; i < sizeof line / sizeof line[0]; i++) {
+            APPLY_RENDER_MOVE(line[i]);
+            anim_run_out();
+        }
+    }
+    G.clock[0] = 97.0f;
+    G.clock[1] = 8.4f;
+    G.clock_running = true;
+    G.fade_t = 0;
+    G.toast_t = 0;
+    render_frame();
+    DUMP_RENDER("render_blitz_wide.ppm");
+    G.clock_kind = 0;
+    G.W = 1000;
+    G.H = 640;
+    render_resize(G.W, G.H);
+
+    /* a puzzle with the council's hint arrow showing */
+    game_start_puzzle(0);
+    G.hint_from = make_sq(0, 0);
+    G.hint_to = make_sq(0, 7);
+    G.hint_t = 1.0f;
+    G.fade_t = 0;
+    render_frame();
+    DUMP_RENDER("render_puzzle_hint.ppm");
+
+    /* the same screens squeezed into an 80x24 terminal */
+    G.W = 640;
+    G.H = 414;
+    render_resize(G.W, G.H);
+    G.fade_t = 0;
+    render_frame();
+    DUMP_RENDER("render_compact_puzzle.ppm");
+    game_reset_to_title();
+    G.fade_t = 0;
+    render_frame();
+    DUMP_RENDER("render_compact_title.ppm");
+    G.page = PAGE_CAMPAIGN;
+    G.fade_t = 0;
+    render_frame();
+    DUMP_RENDER("render_compact_campaign.ppm");
+    G.W = 1000;
+    G.H = 640;
+    render_resize(G.W, G.H);
 
     ok = true;
 
@@ -703,7 +828,7 @@ done:
     render_shutdown();
     game_shutdown();
     if (ok)
-        printf("wrote 21 render-test PPMs to %s\n", render_output_dir);
+        printf("wrote %d render-test PPMs to %s\n", render_dumped, render_output_dir);
 #undef APPLY_RENDER_MOVE
 #undef DUMP_RENDER
     return ok ? 0 : 1;
@@ -784,6 +909,552 @@ static int sound_test(void)
     return 0;
 }
 
+/* ---------- built-in engine tests ---------- */
+
+static int ai_suite(void)
+{
+    int failures = 0;
+#define AI_EXPECT(cond, ...) do { \
+    if (!(cond)) { printf("FAIL: " __VA_ARGS__); printf("\n"); failures++; } \
+} while (0)
+    static const struct { const char *fen; int depth; uint64_t nodes; } perfts[] = {
+        { AI_START_FEN, 4, 197281 },
+        { "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1", 3, 97862 },
+        { "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1", 4, 43238 },
+        { "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1", 3, 9467 },
+        { "rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8", 3, 62379 },
+    };
+    for (size_t i = 0; i < sizeof perfts / sizeof perfts[0]; i++) {
+        uint64_t n = ai_perft(perfts[i].fen, perfts[i].depth);
+        AI_EXPECT(n == perfts[i].nodes, "engine perft %zu depth %d = %llu, expected %llu",
+                  i, perfts[i].depth, (unsigned long long)n,
+                  (unsigned long long)perfts[i].nodes);
+    }
+
+    /* tactics every level from Captain up must find */
+    static const struct { const char *fen; const char *best; const char *what; } tactics[] = {
+        { "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "a1a8", "back-rank mate in one" },
+        { "6rk/6pp/8/6N1/8/8/8/6K1 w - - 0 1", "g5f7", "smothered mate in one" },
+        { "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4", "h5f7",
+          "scholar's mate" },
+        { "4k3/8/8/2q5/8/8/8/2Q1K3 w - - 0 1", "c1c5", "take the undefended queen" },
+        { "k7/8/1K6/8/8/8/8/7R w - - 0 1", "h1h8", "rook mate in one" },
+    };
+    for (size_t i = 0; i < sizeof tactics / sizeof tactics[0]; i++) {
+        for (int level = 3; level < AI_LEVELS; level++) {
+            char mv[8] = {0};
+            bool ok = ai_think(tactics[i].fen, "", level, 7, 400, mv, NULL);
+            AI_EXPECT(ok && !strcmp(mv, tactics[i].best), "%s at %s: played %s, wanted %s",
+                      tactics[i].what, ai_level_name(level), mv, tactics[i].best);
+        }
+    }
+
+    /* the queen, not the blocked rook, delivers the back-rank mate */
+    {
+        char mv[8] = {0};
+        bool ok = ai_think("6k1/5ppp/8/8/8/8/1Q6/1R4K1 w - - 0 1", "", 4, 9, 800, mv, NULL);
+        AI_EXPECT(ok && (!strcmp(mv, "b2b8") || !strcmp(mv, "b1b8")),
+                  "Warlord finds the back-rank mate, played %s", mv);
+    }
+
+    /* the solver behind the puzzles */
+    char sol[8][8];
+    AI_EXPECT(ai_mating_moves("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", 1, sol, 8) == 1 &&
+              !strcmp(sol[0], "a1a8"), "solver: one mate in one");
+    AI_EXPECT(ai_mating_moves(AI_START_FEN, 2, sol, 8) == 0, "solver: no mate from the start");
+    AI_EXPECT(ai_forced_mate(AI_START_FEN, "f2f3 e7e5 g2g4 d8h4", 1),
+              "solver: Fool's Mate is mate");
+    AI_EXPECT(!ai_forced_mate(AI_START_FEN, "f2f3 e7e5 g2g4", 1),
+              "solver: a position with replies is not mate");
+
+    /* time control and the asynchronous worker */
+    {
+        AiInfo info = {0};
+        char mv[8] = {0};
+        bool ok = ai_think(AI_START_FEN, "e2e4 e7e5 g1f3 b8c6", AI_LEVELS - 1, 3, 250, mv, &info);
+        AI_EXPECT(ok && info.ms < 1000 && info.depth >= 3,
+                  "a 250 ms search keeps its budget (%d ms, depth %d)", info.ms, info.depth);
+        AI_EXPECT(ai_start(AI_START_FEN, "", 2, 5, 0), "async request accepted");
+        AI_EXPECT(!ai_start(AI_START_FEN, "", 2, 5, 0), "a second request waits its turn");
+        int r = ENGINE_PENDING;
+        for (int i = 0; i < 4000 && r == ENGINE_PENDING; i++) {
+            r = ai_poll(mv, NULL);
+            if (r == ENGINE_PENDING) sleep_ms(1);
+        }
+        AI_EXPECT(r == ENGINE_DONE && strlen(mv) >= 4, "async reply arrives");
+        AI_EXPECT(ai_start(AI_START_FEN, "", AI_LEVELS - 1, 5, 5000), "long request accepted");
+        double t0 = now_ms();
+        ai_cancel();
+        AI_EXPECT(now_ms() - t0 < 500 && !ai_busy(), "cancel stops a long search promptly");
+    }
+
+    /* the levels are ordered: Warlord beats the Recruit */
+    {
+        int score2 = 0;   /* half points for the stronger side */
+        for (int g = 0; g < 2; g++) {
+            char moves[UCI_HISTORY_MAX] = "";
+            int strong = g & 1 ? SIDE_BLACK : SIDE_WHITE;
+            int result = 1;   /* 2 strong wins, 1 draw, 0 strong loses */
+            game_init(1000, 640, 77u + (unsigned)g);
+            game_start(MODE_HUMAN_HUMAN);
+            for (int ply = 0; ply < 200; ply++) {
+                int side = G.side;
+                int level = side == strong ? 4 : 0;
+                char mv[8];
+                if (!ai_think(AI_START_FEN, moves, level, 100u + (unsigned)ply, 40, mv, NULL)) break;
+                if (!game_apply_uci_move(mv)) break;
+                anim_run_out();
+                size_t len = strlen(moves);
+                snprintf(moves + len, sizeof moves - len, "%s%s", len ? " " : "", mv);
+                if (G.state == GS_GAMEOVER) break;
+            }
+            if (G.state == GS_GAMEOVER && G.winner_side >= 0)
+                result = G.winner_side == strong ? 2 : 0;
+            else if (G.state != GS_GAMEOVER) {
+                /* adjudicate long games on material */
+                int ev = ai_static_eval(AI_START_FEN, moves);
+                if (strong == SIDE_BLACK) ev = -ev;
+                result = ev > 200 ? 2 : ev < -200 ? 0 : 1;
+            }
+            score2 += result;
+            game_shutdown();
+        }
+        AI_EXPECT(score2 >= 3, "Warlord should beat the Recruit (scored %d of 4 half points)", score2);
+    }
+#undef AI_EXPECT
+    if (failures) {
+        printf("ai-suite: %d failure%s\n", failures, failures == 1 ? "" : "s");
+        return 1;
+    }
+    printf("PASS: engine perft, tactics at every strong level, solver, timing, async, level order\n");
+    return 0;
+}
+
+/* how deep and fast each level searches a few typical positions */
+static int ai_bench(void)
+{
+    static const char *fens[] = {
+        AI_START_FEN,
+        "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+        "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+        "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+    };
+    for (int level = 0; level < AI_LEVELS; level++) {
+        for (size_t i = 0; i < sizeof fens / sizeof fens[0]; i++) {
+            AiInfo info = {0};
+            char mv[8] = {0};
+            ai_think(fens[i], "", level, 1, 0, mv, &info);
+            printf("%-12s pos%zu %-6s depth %2d score %6d nodes %9llu %5d ms %6.0f knps\n",
+                   ai_level_name(level), i, mv, info.depth, info.score,
+                   (unsigned long long)info.nodes, info.ms,
+                   info.ms ? (double)info.nodes / info.ms : 0.0);
+        }
+    }
+    return 0;
+}
+
+/* ---------- interface, input and persistence tests ---------- */
+
+static bool click_square(int sq)
+{
+    float x, y;
+    if (!render_square_screen(sq, &x, &y)) return false;
+    game_handle_mouse(MOUSE_MOVE, (int)x, (int)y);
+    game_handle_mouse(MOUSE_PRESS, (int)x, (int)y);
+    game_handle_mouse(MOUSE_RELEASE, (int)x, (int)y);
+    return true;
+}
+
+/* find any pixel that the last frame registered for this hit id */
+static bool find_hit(int id, int *ox, int *oy)
+{
+    for (int y = 2; y < G.H; y += 3)
+        for (int x = 2; x < G.W; x += 3)
+            if (render_hit_test(x, y) == id) { *ox = x; *oy = y; return true; }
+    return false;
+}
+
+static bool click_hit(int id)
+{
+    int x, y;
+    if (!find_hit(id, &x, &y)) return false;
+    game_handle_mouse(MOUSE_MOVE, x, y);
+    game_handle_mouse(MOUSE_PRESS, x, y);
+    game_handle_mouse(MOUSE_RELEASE, x, y);
+    return true;
+}
+
+static int ui_test(void)
+{
+    int failures = 0;
+#define UI_EXPECT(cond, ...) do { \
+    if (!(cond)) { printf("FAIL: " __VA_ARGS__); printf("\n"); failures++; } \
+} while (0)
+
+    /* profile: encode/decode round trip and rejection of damaged records */
+    {
+        Profile a, b;
+        profile_defaults(&a);
+        a.music_vol = 3; a.sfx_vol = 10; a.show_coords = false; a.hints = false;
+        a.difficulty = 5; a.board_theme = 4; a.clock_kind = 2; a.human_white = false;
+        a.wins = 12; a.losses = 7; a.draws = 1; a.games = 25; a.level_wins[3] = 4;
+        a.best_streak = 6; a.fastest_mate = 9; a.campaign_unlocked = 4;
+        a.campaign_cleared = 7; a.puzzles_solved = 0x8000000000000005ull;
+        uint8_t buf[600];
+        size_t n = profile_encode(&a, buf, sizeof buf);
+        UI_EXPECT(n > 0 && profile_decode(&b, buf, n), "profile round trip decodes");
+        UI_EXPECT(b.music_vol == 3 && b.sfx_vol == 10 && !b.show_coords && !b.hints &&
+                  b.difficulty == 5 && b.board_theme == 4 && b.clock_kind == 2 &&
+                  !b.human_white && b.wins == 12 && b.losses == 7 && b.games == 25 &&
+                  b.level_wins[3] == 4 && b.best_streak == 6 && b.fastest_mate == 9 &&
+                  b.campaign_unlocked == 4 && b.campaign_cleared == 7 &&
+                  b.puzzles_solved == 0x8000000000000005ull,
+                  "profile round trip keeps every field");
+        UI_EXPECT(!profile_decode(&b, buf, n - 1), "a truncated profile is rejected");
+        uint8_t bad[600];
+        memcpy(bad, buf, n);
+        bad[0] ^= 0xff;
+        UI_EXPECT(!profile_decode(&b, bad, n), "a profile with a bad magic is rejected");
+        memcpy(bad, buf, n);
+        bad[11] = 99;   /* difficulty byte */
+        UI_EXPECT(!profile_decode(&b, bad, n), "an out-of-range difficulty is rejected");
+
+        /* on disk, in a private temporary data directory */
+        char dir[256];
+        const char *tmp = getenv("TMPDIR");
+        snprintf(dir, sizeof dir, "%s/chess-bash-profile-XXXXXX", tmp && *tmp ? tmp : "/tmp");
+        if (mkdtemp(dir)) {
+            char *old_home = getenv("CHESS_BASH_DATA_HOME");
+            char *old_off = getenv("CHESS_BASH_NO_PROFILE");
+            char saved_home[512] = "";
+            if (old_home) snprintf(saved_home, sizeof saved_home, "%s", old_home);
+            setenv("CHESS_BASH_DATA_HOME", dir, 1);
+            unsetenv("CHESS_BASH_NO_PROFILE");
+            Profile c;
+            UI_EXPECT(!profile_load(&c) && c.difficulty == 2, "no profile yet: defaults");
+            UI_EXPECT(profile_save(&a), "profile saves to %s", dir);
+            UI_EXPECT(profile_load(&c) && c.wins == 12 && c.board_theme == 4,
+                      "profile loads back from disk");
+            char path[512];
+            snprintf(path, sizeof path, "%s", profile_path_hint());
+            FILE *f = fopen(path, "r+b");
+            if (f) {
+                fseek(f, -3, SEEK_END);
+                int ch = fgetc(f);
+                fseek(f, -3, SEEK_END);
+                fputc(ch ^ 0x5a, f);
+                fclose(f);
+            }
+            UI_EXPECT(f && !profile_load(&c) && c.wins == 0,
+                      "a damaged profile file falls back to defaults");
+            setenv("CHESS_BASH_NO_PROFILE", "1", 1);
+            UI_EXPECT(!profile_save(&a), "CHESS_BASH_NO_PROFILE disables saving");
+            unlink(path);
+            /* kilix-state keeps the file in an app directory under the root */
+            char *slash = strrchr(path, '/');
+            if (slash) { *slash = '\0'; if (strcmp(path, dir)) rmdir(path); }
+            rmdir(dir);
+            if (saved_home[0]) setenv("CHESS_BASH_DATA_HOME", saved_home, 1);
+            else unsetenv("CHESS_BASH_DATA_HOME");
+            if (old_off) setenv("CHESS_BASH_NO_PROFILE", "1", 1);
+            else unsetenv("CHESS_BASH_NO_PROFILE");
+        } else {
+            printf("FAIL: cannot create a temporary data directory\n");
+            failures++;
+        }
+    }
+
+    /* gamepad mapping */
+    UI_EXPECT(term_key_from_gamepad(KITTYIN_GAMEPAD_BUTTON, 0, 1) == KEY_ENTER, "pad A selects");
+    UI_EXPECT(term_key_from_gamepad(KITTYIN_GAMEPAD_BUTTON, 1, 1) == KEY_ESC, "pad B cancels");
+    UI_EXPECT(term_key_from_gamepad(KITTYIN_GAMEPAD_BUTTON, 3, 1) == 'h', "pad Y hints");
+    UI_EXPECT(term_key_from_gamepad(KITTYIN_GAMEPAD_BUTTON, 7, 1) == 'p', "pad Start pauses");
+    UI_EXPECT(term_key_from_gamepad(KITTYIN_GAMEPAD_BUTTON, 0, 0) == -1, "pad release is silent");
+    UI_EXPECT(term_key_from_gamepad(KITTYIN_GAMEPAD_AXIS, 0, 32767) == KEY_RIGHT, "stick right");
+    UI_EXPECT(term_key_from_gamepad(KITTYIN_GAMEPAD_AXIS, 7, -32767) == KEY_UP, "d-pad up");
+    UI_EXPECT(term_key_from_gamepad(KITTYIN_GAMEPAD_AXIS, 1, 900) == -1, "dead zone ignored");
+
+    game_init(1000, 640, 5);
+    render_init(G.W, G.H);
+    char asset_error[256];
+    if (!render_validate_assets(asset_error, sizeof asset_error)) {
+        printf("FAIL: %s\n", asset_error);
+        render_shutdown();
+        game_shutdown();
+        return 1;
+    }
+
+    /* every square picks back to itself, at two window sizes */
+    game_start(MODE_HUMAN_HUMAN);
+    for (int pass = 0; pass < 2; pass++) {
+        render_frame();
+        int bad = 0;
+        for (int sq = 0; sq < 64; sq++) {
+            float x, y;
+            int got = render_square_screen(sq, &x, &y) ? render_pick_square((int)x, (int)y) : -2;
+            /* an empty square may sit behind a piece's body: that piece wins */
+            bool occluded = G.board[sq] == '.' && got >= 0 && G.board[got] != '.';
+            if (got != sq && !occluded) {
+                bad++;
+                if (getenv("CHESS_BASH_DEBUG_PICK"))
+                    printf("  sq %c%d at %.0f,%.0f picks %d\n", 'a' + sq % 8, sq / 8 + 1, x, y,
+                           render_pick_square((int)x, (int)y));
+            }
+        }
+        UI_EXPECT(bad == 0, "%d squares fail to pick back at %dx%d", bad, G.W, G.H);
+        G.W = 640; G.H = 414;
+        render_resize(G.W, G.H);
+    }
+    G.W = 1000; G.H = 640;
+    render_resize(G.W, G.H);
+    render_frame();
+    {
+        G.selected = make_sq(4, 1);
+        game_generate_legal();
+        float x, y;
+        render_square_screen(make_sq(4, 2), &x, &y);
+        UI_EXPECT(render_pick_square((int)x, (int)y) == make_sq(4, 2),
+                  "a legal target wins over the body of the piece in front");
+        G.selected = -1;
+    }
+
+    /* mouse play: click-click, then drag and drop */
+    UI_EXPECT(click_square(make_sq(4, 1)) && G.selected == make_sq(4, 1), "click selects e2");
+    click_square(make_sq(4, 3));
+    anim_run_out();
+    UI_EXPECT(G.board[make_sq(4, 3)] == 'P' && G.side == SIDE_BLACK, "click e4 moves the pawn");
+    render_frame();
+    {
+        float x0, y0, x1, y1;
+        render_square_screen(make_sq(3, 6), &x0, &y0);
+        render_square_screen(make_sq(3, 4), &x1, &y1);
+        game_handle_mouse(MOUSE_MOVE, (int)x0, (int)y0);
+        game_handle_mouse(MOUSE_PRESS, (int)x0, (int)y0);
+        game_handle_mouse(MOUSE_MOVE, (int)x1, (int)y1);
+        game_handle_mouse(MOUSE_RELEASE, (int)x1, (int)y1);
+        anim_run_out();
+        UI_EXPECT(G.board[make_sq(3, 4)] == 'p', "dragging d7 to d5 moves the pawn");
+    }
+    UI_EXPECT(G.san_count == 2 && !strcmp(G.san[0], "e4") && !strcmp(G.san[1], "d5"),
+              "SAN list reads e4 d5");
+
+    /* notation for captures, pieces, checks and mate */
+    game_start(MODE_HUMAN_HUMAN);
+    {
+        const char *line[] = { "e2e4", "d7d5", "e4d5", "d8d5", "g1f3", "d5e5", "f1e2",
+                               "e5e4" };
+        for (size_t i = 0; i < sizeof line / sizeof line[0]; i++) {
+            game_apply_uci_move(line[i]);
+            anim_run_out();
+        }
+        UI_EXPECT(!strcmp(G.san[2], "exd5") && !strcmp(G.san[3], "Qxd5") &&
+                  !strcmp(G.san[4], "Nf3") && !strcmp(G.san[5], "Qe5+") &&
+                  !strcmp(G.san[6], "Be2"), "SAN: %s %s %s %s %s", G.san[2], G.san[3],
+                  G.san[4], G.san[5], G.san[6]);
+        game_apply_uci_move("e1g1");
+        anim_run_out();
+        UI_EXPECT(!strcmp(G.san[8], "O-O"), "SAN castles as O-O (got %s)", G.san[8]);
+    }
+    game_start(MODE_HUMAN_HUMAN);
+    {
+        const char *fools[] = { "f2f3", "e7e5", "g2g4", "d8h4" };
+        for (int i = 0; i < 4; i++) { game_apply_uci_move(fools[i]); anim_run_out(); }
+        UI_EXPECT(!strcmp(G.san[3], "Qh4#"), "SAN marks mate (got %s)", G.san[3]);
+    }
+
+    /* pause freezes the clock; the flag falls when it runs out */
+    G.clock_kind = 1;
+    game_start(MODE_HUMAN_HUMAN);
+    for (int i = 0; i < 20; i++) game_tick();
+    UI_EXPECT(G.clock[0] > 0 && G.clock_inc > 0, "a bullet game has clocks");
+    G.clock_running = true;
+    game_handle_key(KEY_ESC);
+    UI_EXPECT(G.overlay == OV_PAUSE, "Esc pauses the game");
+    float before = G.clock[SIDE_WHITE];
+    for (int i = 0; i < 30; i++) game_tick();
+    UI_EXPECT(G.clock[SIDE_WHITE] == before, "the clock stops while paused");
+    game_handle_key(KEY_ESC);
+    UI_EXPECT(G.overlay == OV_NONE, "Esc resumes");
+    G.clock[SIDE_WHITE] = 0.05f;
+    for (int i = 0; i < 10; i++) game_tick();
+    UI_EXPECT(G.state == GS_GAMEOVER && G.result_kind == RESULT_TIMEOUT &&
+              G.winner_side == SIDE_BLACK, "Red's flag falls and Blue wins on time");
+    G.clock_kind = 0;
+
+    /* the title menu answers the mouse */
+    game_reset_to_title();
+    G.fade_t = 0;
+    render_frame();
+    UI_EXPECT(click_hit(HIT_MAIN + MAIN_CAMPAIGN) && G.page == PAGE_CAMPAIGN,
+              "clicking Campaign opens the campaign page");
+    render_frame();
+    UI_EXPECT(click_hit(HIT_BACK) && G.page == PAGE_MAIN, "Back returns to the main menu");
+    render_frame();
+    UI_EXPECT(click_hit(HIT_MAIN + MAIN_SETTINGS) && G.overlay == OV_SETTINGS,
+              "Settings opens over the title");
+    bool coords = G.profile.show_coords;
+    G.profile_dirty = false;
+    render_frame();
+    UI_EXPECT(click_hit(HIT_SETTINGS + SET_COORDS) && G.profile.show_coords != coords &&
+              G.profile_dirty, "a settings toggle flips and marks the profile for saving");
+    render_frame();
+    click_hit(HIT_SETTINGS + SET_BACK);
+    UI_EXPECT(G.overlay == OV_NONE, "Done closes settings");
+    render_frame();
+    UI_EXPECT(click_hit(HIT_MAIN + MAIN_PUZZLES) && G.page == PAGE_PUZZLES, "Puzzles page opens");
+    render_frame();
+    UI_EXPECT(click_hit(HIT_PUZZLE + 0) && G.kind == KIND_PUZZLE && G.state == GS_PLAYING,
+              "clicking a puzzle starts it");
+
+    /* a wrong puzzle move is taken back; the right one solves it */
+    {
+        const Puzzle *pz = puzzle_get(0);
+        char sol[2][8];
+        ai_mating_moves(pz->fen, pz->mate_in, sol, 2);
+        game_apply_uci_move("g1f1");
+        anim_run_out();
+        for (int i = 0; i < 120 && G.ply_count > 0; i++) game_tick();
+        UI_EXPECT(G.ply_count == 0 && G.puzzle_fails == 1, "a wrong puzzle move is undone");
+        game_apply_uci_move(sol[0]);
+        anim_run_out();
+        for (int i = 0; i < 10; i++) game_tick();
+        UI_EXPECT(G.state == GS_GAMEOVER && (G.profile.puzzles_solved & 1u),
+                  "the key move solves the puzzle and records it");
+    }
+
+    /* every puzzle hands the player the side to move, Blue ones turned round */
+    {
+        int bad = 0;
+        for (int i = 0; i < puzzle_count(); i++) {
+            game_start_puzzle(i);
+            bool blue = strstr(puzzle_get(i)->fen, " b ") != NULL;
+            if (G.side != game_human_side() || !game_is_human_turn() ||
+                game_view_flipped() != blue)
+                bad++;
+        }
+        UI_EXPECT(bad == 0, "%d puzzles start with the wrong side or view", bad);
+    }
+
+    /* the attract mode plays itself; a key brings the title back */
+    {
+        game_reset_to_title();
+        G.headless = false;
+        G.idle_t = 39.9f;
+        for (int i = 0; i < 10 && G.kind != KIND_DEMO; i++) game_tick();
+        UI_EXPECT(G.kind == KIND_DEMO && G.mode == MODE_AI_AI,
+                  "an idle title screen starts the demonstration");
+        G.fast_anim = true;
+        double t0 = now_ms();
+        while (G.ply_count < 4 && now_ms() - t0 < 8000) {
+            game_tick();
+            sleep_ms(2);
+        }
+        UI_EXPECT(G.ply_count >= 4, "the demonstration plays moves (%d)", G.ply_count);
+        game_handle_key('x');
+        UI_EXPECT(G.state == GS_TITLE && G.kind != KIND_DEMO, "any key leaves the demonstration");
+        G.headless = true;
+    }
+
+    /* campaign: beating a general unlocks the next */
+    game_start_campaign(0);
+    UI_EXPECT(G.kind == KIND_CAMPAIGN && G.mode == MODE_HUMAN_AI && G.campaign_stage == 0 &&
+              campaign_general(0)->level == 0, "campaign stage 1 is against the Recruit");
+    G.profile.campaign_unlocked = 1;
+    game_load_fen("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1");
+    G.kind = KIND_CAMPAIGN;
+    G.state = GS_PLAYING;
+    game_apply_uci_move("a1a8");
+    anim_run_out();
+    for (int i = 0; i < 5; i++) game_tick();
+    UI_EXPECT(G.state == GS_GAMEOVER && G.profile.campaign_unlocked == 2 &&
+              (G.profile.campaign_cleared & 1u), "victory unlocks the second general");
+
+    render_shutdown();
+    game_shutdown();
+#undef UI_EXPECT
+    if (failures) {
+        printf("ui-test: %d failure%s\n", failures, failures == 1 ? "" : "s");
+        return 1;
+    }
+    printf("PASS: profile, gamepad, picking, mouse play, SAN, clocks, pause, menus, puzzles, campaign\n");
+    return 0;
+}
+
+/* every shipped puzzle must be a proven mate with exactly one key move */
+static int puzzle_test(void)
+{
+    int failures = 0, n = puzzle_count();
+    for (int i = 0; i < n; i++) {
+        const Puzzle *p = puzzle_get(i);
+        char sol[8][8];
+        int found = ai_mating_moves(p->fen, p->mate_in, sol, 8);
+        int shorter = p->mate_in > 1 ? ai_mating_moves(p->fen, p->mate_in - 1, NULL, 0) : 0;
+        if (getenv("CHESS_BASH_PUZZLE_VERBOSE") && found >= 1) {
+            /* the piece letter on the key move's square */
+            int file = sol[0][0] - 'a', rank = sol[0][1] - '1', f = 0, r = 7;
+            char piece = '?';
+            for (const char *c = p->fen; *c && *c != ' '; c++) {
+                if (*c == '/') { r--; f = 0; continue; }
+                if (*c >= '1' && *c <= '8') { f += *c - '0'; continue; }
+                if (f == file && r == rank) piece = *c;
+                f++;
+            }
+            printf("%2d M%d %c %s %s\n", i + 1, p->mate_in, piece, sol[0], p->fen);
+        }
+        if (found != 1 || shorter != 0) {
+            printf("FAIL: puzzle %d \"%s\" has %d key moves for mate in %d (%d shorter)\n",
+                   i + 1, p->name, found, p->mate_in, shorter);
+            failures++;
+        }
+    }
+    if (n < 1) { printf("FAIL: no puzzles\n"); failures++; }
+    if (failures) return 1;
+    printf("PASS: %d puzzles, each a forced mate with one key move\n", n);
+    return 0;
+}
+
+/* Harvest puzzle candidates from engine self-play: positions where the side
+ * to move has exactly one move that forces mate in N and no shorter mate. */
+static int puzzle_gen(unsigned seed, int games)
+{
+    int found = 0;
+    for (int g = 0; g < games; g++) {
+        char moves[UCI_HISTORY_MAX] = "";
+        game_init(1000, 640, seed + (unsigned)g);
+        game_start(MODE_HUMAN_HUMAN);
+        for (int ply = 0; ply < 160 && G.state != GS_GAMEOVER; ply++) {
+            char fen[100];
+            game_current_fen(fen, sizeof fen);
+            if (ply >= 12) {
+                for (int n = 1; n <= 3; n++) {
+                    char sol[4][8];
+                    int c = ai_mating_moves(fen, n, sol, 4);
+                    if (c > 1) break;
+                    if (c == 1) {
+                        if (n >= 2 || (ply & 3) == 0) {
+                            printf("{ \"%s\", %d, \"game %u ply %d\" },\n", fen, n,
+                                   seed + (unsigned)g, ply);
+                            found++;
+                        }
+                        break;
+                    }
+                }
+            }
+            int level = (int)((seed + (unsigned)g + (unsigned)ply) % 3u) + 1;
+            char mv[8];
+            if (!ai_think(AI_START_FEN, moves, level, (seed + (unsigned)g) * 2654435761u + (unsigned)ply, 60, mv, NULL))
+                break;
+            if (!game_apply_uci_move(mv)) break;
+            anim_run_out();
+            size_t len = strlen(moves);
+            snprintf(moves + len, sizeof moves - len, "%s%s", len ? " " : "", mv);
+        }
+        game_shutdown();
+    }
+    fprintf(stderr, "puzzle-gen: %d candidates\n", found);
+    return 0;
+}
+
 /* Checked before the terminal is taken over: with an asset missing the game
  * would otherwise start and draw a board with no pieces on it. */
 static bool assets_ready(void)
@@ -819,11 +1490,18 @@ static int run_interactive(void)
     atexit(term_shutdown);
 
     game_init(w, h, (uint32_t)time(NULL));
+    G.headless = false;
+    (void)profile_load(&G.profile);
+    G.profile_dirty = true;
+    game_apply_settings();
     render_init(w, h);
+    render_set_theme(G.board_theme);
     sound_init();
+    sound_set_volumes(G.profile.music_vol, G.profile.sfx_vol);
     if (G.music_on)
         sound_music_play(MUS_BATTLE, 0.38f, true);
     sound_play(SND_START_TRUMPET, 0.7f, 1.0f);
+    double last_save = 0;
 
     const double frame_ms = 1000.0 / 30.0;
     double next = now_ms();
@@ -848,12 +1526,20 @@ static int run_interactive(void)
         render_frame();
         term_present(render_fb(), G.W, G.H);
 
+        /* records and settings reach the disk within a second or two */
+        if (G.profile_dirty && now - last_save > 1500.0) {
+            G.profile_dirty = false;
+            last_save = now;
+            (void)profile_save(&G.profile);
+        }
+
         next += frame_ms;
         double wait = next - now_ms();
         if (wait < -100) next = now_ms();
         sleep_ms(wait);
     }
 
+    if (G.profile_dirty) (void)profile_save(&G.profile);
     render_shutdown();
     sound_shutdown();
     game_shutdown();
@@ -862,7 +1548,7 @@ static int run_interactive(void)
 
 static void print_usage(void)
 {
-    printf("chess-bash - animated Battle-Chess-style chess for kitty terminals\n\n"
+    printf("chess-bash - animated battle chess for kitty terminals\n\n"
            "usage: chess-bash [option]\n"
            "  (no option)          play (needs a kitty-graphics terminal)\n"
            "  --selftest [seed] [plies]   headless rules exercise\n"
@@ -870,19 +1556,31 @@ static void print_usage(void)
            "  --perft-test                run standard move-generator perft cases\n"
            "  --perft depth [fen]         count legal move-tree nodes (quote FEN)\n"
            "  --fallback-test             smoke-test the built-in AI without an engine\n"
-           "  --render-test [seed]        dump screenshots of every game state\n"
+           "  --ai-suite                  test the built-in engine and its levels\n"
+           "  --ai-bench                  print each level's depth and speed\n"
+           "  --ai-test ms difficulty     ask the configured engine for one move\n"
+           "  --puzzle-test               prove every bundled puzzle\n"
+           "  --puzzle-gen seed games     print puzzle candidates from self-play\n"
+           "  --ui-test                   test menus, input, clocks and the profile\n"
+           "  --render-test [seed]        dump screenshots of every screen\n"
            "  --frame-test                check a board frame fits the frame budget\n"
            "  --sound-test                play every sound cue and exit\n"
            "  --version                   print version\n"
            "  --help                      this text\n\n"
            "environment:\n"
-           "  STOCKFISH=/path/to/engine   UCI engine for the AI modes\n"
+           "  STOCKFISH=/path/to/engine   UCI engine for Quick Battles\n"
+           "  CHESS_BASH_NO_STOCKFISH=1   always use the built-in engine\n"
+           "  CHESS_BASH_DATA_HOME=/dir   where settings and records are kept\n"
+           "  CHESS_BASH_NO_PROFILE=1     do not load or save settings and records\n"
+           "  CHESS_BASH_NO_MOUSE=1       do not enable mouse reporting\n"
+           "  CHESS_BASH_NO_GAMEPAD=1     do not look for joysticks\n"
            "  CHESS_BASH_ASSETS=/dir      override the asset directory\n"
            "  CHESS_BASH_RENDER_DIR=/dir  render/battle-test output directory\n"
            "  CHESS_BASH_SKIP_PROBE=1     skip the kitty-graphics probe\n\n"
-           "keys: arrows/WASD move - ENTER select - U take back - R resign -\n"
-           "      M music - F fast battles - S skip battle - N twice to menu -\n"
-           "      V view the board after the game - Q quit\n");
+           "keys: arrows/WASD move - ENTER select - ESC/P pause - H hint -\n"
+           "      U take back - R resign - F1 help - M music - F fast battles -\n"
+           "      S skip battle - N twice to menu - V view the board - Q quit\n"
+           "mouse: click or drag pieces; gamepad: D-pad, A, B, X undo, Y hint\n");
 }
 
 static bool parse_uint_arg(const char *text, unsigned max, unsigned *value)
@@ -1064,6 +1762,28 @@ int main(int argc, char **argv)
         }
         return ai_test(ticks, difficulty);
     }
+    if (argc == 2 && !strcmp(argv[1], "--ai-suite")) {
+        return ai_suite();
+    }
+    if (argc == 2 && !strcmp(argv[1], "--ai-bench")) {
+        return ai_bench();
+    }
+    if (argc == 2 && !strcmp(argv[1], "--ui-test")) {
+        return ui_test();
+    }
+    if (argc == 2 && !strcmp(argv[1], "--puzzle-test")) {
+        return puzzle_test();
+    }
+    if (argc == 4 && !strcmp(argv[1], "--puzzle-gen")) {
+        unsigned seed = 0;
+        int games = 0;
+        if (!parse_uint_arg(argv[2], UINT_MAX, &seed) ||
+            !parse_int_arg(argv[3], 1, 10000, &games)) {
+            fprintf(stderr, "chess-bash: invalid --puzzle-gen arguments\n");
+            return 2;
+        }
+        return puzzle_gen(seed, games);
+    }
     if (argc == 2 && !strcmp(argv[1], "--fallback-test")) {
         return fallback_test();
     }
@@ -1118,7 +1838,7 @@ int main(int argc, char **argv)
         return sound_test();
     }
     if (argc == 2 && !strcmp(argv[1], "--version")) {
-        printf("chess-bash 0.2.0\n");
+        printf("chess-bash 0.3.0\n");
         return 0;
     }
     if (argc > 1) {

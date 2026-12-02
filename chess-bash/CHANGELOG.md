@@ -2,15 +2,61 @@
 
 All notable user-facing changes are recorded here.
 
-## Unreleased
+## 0.3.0 - Unreleased
 
 ### Added
+
+- A main menu with a crest, icons and two royal guards, replacing the single
+  setup screen; Quick Battle setup shows the chosen battlefield and opponent
+- Campaign: six generals with portraits and their own battlefields, from Sir
+  Bramble (Recruit) to The Star Regent (Grandmaster); each victory unlocks the
+  next, and C continues straight to the next general
+- Puzzles: positions with a forced mate, proven by a built-in solver to have
+  exactly one key move; a move that lets the king escape is shown, then taken
+  back
+- Records: wins, draws and losses per opponent strength, streaks, fastest
+  mate, captures, and campaign and puzzle progress
+- A new built-in engine on its own thread with six strengths (Recruit, Squire,
+  Knight, Captain, Warlord, Grandmaster); Stockfish's skill follows the same
+  six steps when it is installed
+- Chess clocks: bullet 1+1, blitz 3+2 and 5+0, rapid 10+5, with loss on time
+- Hints (H): the war council draws an arrow for a good move
+- Pause menu (Esc or P), with the clock stopped; settings and help overlays
+  available from any screen
+- Settings for music and effect volume, battle speed, legal-move markers,
+  board coordinates, camera shake, particles and hints
+- Settings and records saved in the XDG data directory
+  (`~/.local/share/chess-bash/profile.v1`); `CHESS_BASH_DATA_HOME` and
+  `CHESS_BASH_NO_PROFILE` control it
+- Mouse: click or drag pieces, click buttons and menu rows, wheel through
+  lists, click to skip a battle
+- Gamepads: D-pad or stick, A select, B cancel, X take back, Y hint, Start
+  pause, Back help
+- HUD: move list in algebraic notation in wide windows, material balance bar,
+  clocks, Hint/Undo/Menu buttons and a check vignette
+- Particles: capture dust and sparks, victory confetti, and weather for each
+  battlefield (leaves, motes, sand, snow, embers, stars)
+- An attract mode: an idle title screen plays a demonstration game
+- New original art: six general portraits, sixteen icons and a title crest
+- `--ai-suite`, `--ai-bench`, `--puzzle-test`, `--puzzle-gen` and `--ui-test`;
+  the render test covers 34 screens
+
+### Changed
+
+- Difficulty has six levels instead of three; `--ai-test` accepts 0 to 5
+- The computer no longer freezes the screen while it thinks
+- The terminal layer uses the SDK terminal session for keyboard, mouse and
+  gamepad input
+
+### Earlier in this release
+
+#### Added
 
 - Take back a move with U or Backspace, including after checkmate or a draw;
   against the computer its reply goes back too
 - After the game, V hides the result banner so the final position can be seen
 
-### Fixed
+#### Fixed
 
 - A board frame cost about twice its 30 Hz budget at 1000x640, and game time
   advanced per frame, so play ran in slow motion; a frame now costs about an
@@ -23,7 +69,7 @@ All notable user-facing changes are recorded here.
   starting a game with an empty board
 - `--perft` rejects a FEN whose en-passant square cannot be real
 
-### Changed
+#### Changed
 
 - Replaced every gameplay SFX cue with locally-generated CC0-derived audio,
   removing the ElevenLabs bank: procedural footsteps, sword contacts and falls
@@ -37,7 +83,7 @@ All notable user-facing changes are recorded here.
 - Added shipped check-warning audio instead of relying only on the fallback synth
 - Avoided immediate sound repeats and strengthened WAV format validation
 
-### Documentation
+#### Documentation
 
 - Added artifact-level audio generation, selection, mastering, paid-plan terms,
   and license provenance

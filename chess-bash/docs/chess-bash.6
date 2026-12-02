@@ -1,6 +1,6 @@
-.TH CHESS-BASH 6 "July 2026" "chess-bash 0.2.0" "Games"
+.TH CHESS-BASH 6 "December 2026" "chess-bash 0.3.0" "Games"
 .SH NAME
-chess-bash \- animated Battle-Chess-style chess for kitty-graphics terminals
+chess-bash \- animated battle chess for kitty-graphics terminals
 .SH SYNOPSIS
 .B chess-bash
 .RI [ option ]
@@ -8,20 +8,38 @@ chess-bash \- animated Battle-Chess-style chess for kitty-graphics terminals
 .B chess-bash
 is a full chess game rendered as pixel-art armies on an isometric
 battlefield, streamed to the terminal over the kitty graphics protocol.
-Pieces march to their squares and captures play out as small battles,
-in the spirit of the classic Battle Chess.
+Pieces march to their squares and every capture plays out as a short duel.
 .PP
-It supports Human vs Human, Human vs Computer and Computer vs Computer play.
-Stockfish is used when available, with its skill adjusted for the selected
-difficulty; otherwise a built-in AI searches one, two or three plies.
-In Human vs Computer play as Blue, the board rotates to place the human army
-nearest the player.
+The main menu offers:
+.TP
+.B Quick Battle
+Human vs Human, Human vs Computer or a computer duel, on any of six
+battlefields, untimed or with a bullet, blitz or rapid clock.
+The computer has six strengths, from Recruit to Grandmaster.
+.TP
+.B Campaign
+Six generals, one per battlefield, each stronger than the last.
+Defeating one unlocks the next.
+.TP
+.B Puzzles
+Positions with a forced checkmate.  A move that lets the king escape is shown,
+then taken back.  Every puzzle is proven by the built-in solver to have exactly
+one winning first move.
+.TP
+.B Records
+Wins, draws and losses against each strength, streaks, the fastest mate,
+captures, and campaign and puzzle progress.
+.PP
+Settings (music and effect volume, battle speed, legal-move markers, board
+coordinates, camera shake, particles and hints) and records are saved
+automatically.  Leaving the title screen idle starts a demonstration game.
+.PP
+The computer opponent is a built-in engine that searches on its own thread,
+so the game never freezes while it thinks.  When Stockfish is installed it is
+used for Quick Battles, with its skill matched to the selected strength.
 The full rules are enforced: castling, en passant, underpromotion with a
 piece chooser, checkmate, stalemate, the fifty-move rule, threefold
-repetition and insufficient material.
-.PP
-Legal quiet moves use dots and captures use outlines, check remains indicated
-until answered, and status feedback remains visible in compact terminals.
+repetition, insufficient material, and loss on time.
 .SH OPTIONS
 .TP
 .B \-\-selftest " [seed] [plies]"
@@ -35,17 +53,36 @@ Run standard start-position and Kiwipete move-generator counts and exit.
 .TP
 .B \-\-perft " depth [fen]"
 Count legal move-tree nodes from the initial position or an optional quoted
-FEN.  Intended for rule development and verification.
+FEN.
 .TP
 .B \-\-fallback-test
-Run a deterministic smoke test of the built-in AI without an external engine.
+Play a few moves with the built-in engine and no external engine.
+.TP
+.B \-\-ai-suite
+Test the built-in engine: perft agreement, tactics at every strong level, the
+mate solver, time control, cancellation, and that stronger levels win.
+.TP
+.B \-\-ai-bench
+Print the depth, nodes and speed of each level on a few positions.
+.TP
+.B \-\-ai-test " ms difficulty"
+Ask the configured engine for one move.
+.TP
+.B \-\-puzzle-test
+Prove that every bundled puzzle is a forced mate with a single key move.
+.TP
+.B \-\-puzzle-gen " seed games"
+Print puzzle candidates harvested from engine self-play.
+.TP
+.B \-\-ui-test
+Test the profile file, gamepad mapping, square picking, mouse play, move
+notation, clocks, pause, the menus, puzzles and the campaign.
 .TP
 .B \-\-render-test " [seed]"
-Write PPM screenshots of gameplay and UI states to
+Write PPM screenshots of every screen to
 .B CHESS_BASH_RENDER_DIR
-or the current directory, including every theme, selected targets, the compact
-HUD and the rotated Blue-side view.  Missing assets and write failures produce
-a nonzero exit status.
+or the current directory.  Missing assets and write failures produce a nonzero
+exit status.
 .TP
 .B \-\-frame-test
 Measure the CPU cost of drawing a board frame and fail when it exceeds the
@@ -62,24 +99,34 @@ Print usage.
 .SH KEYS
 .TP
 .B Arrows / WASD
-Move the cursor (menu: choose entry / change value).
+Move the cursor; in menus choose an entry and change a value.
 .TP
 .B Enter / Space
-Select a piece or destination; confirm; skip the active battle animation.
+Select a piece or destination; confirm; skip the active battle.
 .TP
 .B Esc
-Clear the selection; cancel the promotion chooser.
+Clear the selection, cancel promotion, close a menu, or pause.
+.TP
+.B P
+Pause.  The clock stops while the pause menu is open.
+.TP
+.B H
+Ask for a hint: an arrow shows a good move.
 .TP
 .B U / Backspace
-Take back a move.  Against the computer this returns to your previous turn,
-taking the computer's reply back with it; it also works after checkmate or a
-draw.  A resignation is final.
+Take back a move.  Against the computer its reply goes back too.
 .TP
 .B R
-Resign (press twice); on the victory screen: rematch.
+Resign (press twice); after the game, play again.
+.TP
+.B C
+After a won campaign battle or a solved puzzle, continue to the next.
 .TP
 .B V
-After the game, hide or show the result banner to see the final position.
+After the game, hide or show the result to see the final position.
+.TP
+.B F1 / ?
+Help.
 .TP
 .B M
 Toggle music.
@@ -87,18 +134,38 @@ Toggle music.
 .B F
 Toggle fast battles.
 .TP
-.B S
-Skip the current battle animation.
-.TP
 .B N
 Return to the menu; press twice during a live game.
 .TP
 .B Q
 Quit.
+.SH MOUSE AND GAMEPAD
+Click a piece and then a highlighted square, or drag the piece onto it.
+Click during a battle to skip it.  Menus and buttons follow the pointer and
+the wheel scrolls lists.
+.PP
+Linux joysticks are detected automatically: the D-pad or left stick moves
+the cursor, A selects, B cancels, X takes back, Y asks for a hint, Back opens
+help and Start pauses.
 .SH ENVIRONMENT
 .TP
 .B STOCKFISH
 Path to a UCI engine binary (default: "stockfish" on PATH).
+.TP
+.B CHESS_BASH_NO_STOCKFISH
+Always use the built-in engine.
+.TP
+.B CHESS_BASH_DATA_HOME
+Directory for the saved profile instead of the XDG data directory.
+.TP
+.B CHESS_BASH_NO_PROFILE
+Neither load nor save settings and records.
+.TP
+.B CHESS_BASH_NO_MOUSE
+Do not enable mouse reporting.
+.TP
+.B CHESS_BASH_NO_GAMEPAD
+Do not look for joysticks.
 .TP
 .B CHESS_BASH_ASSETS
 Override the asset directory.
@@ -121,6 +188,11 @@ If none is installed, the game continues silently.  Use
 .B \-\-sound-test
 to diagnose playback.
 .SH FILES
+.TP
+.I $XDG_DATA_HOME/chess-bash/profile.v1
+Settings and records (default
+.IR ~/.local/share/chess-bash/profile.v1 ).
+A damaged file is ignored and replaced.
 .TP
 .I PREFIX/share/chess-bash/assets
 Installed image and audio assets.  The default prefix is
