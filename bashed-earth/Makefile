@@ -9,24 +9,34 @@ KILIX_GAME_KIT_DIR ?= third_party/kilix-game-kit
 # games never share objects built with different flags.
 KILIX_GAME_KIT_BUILD_DIR ?= $(CURDIR)/build/kilix-game-kit
 include $(KILIX_GAME_KIT_DIR)/mk/game-kit.mk
+# PNG art is decoded by kilix-assets, also built per game.
+KILIX_ASSETS_DIR ?= third_party/kilix-game-sdk/kilix-assets
+KILIX_ASSETS_BUILD_DIR ?= $(CURDIR)/build/kilix-assets
+include $(KILIX_ASSETS_DIR)/mk/kilix-assets.mk
 override CPPFLAGS += -D_DEFAULT_SOURCE -D_POSIX_C_SOURCE=200809L \
-	$(KILIX_GAME_KIT_CPPFLAGS)
+	$(KILIX_GAME_KIT_CPPFLAGS) $(KILIX_ASSETS_CPPFLAGS)
 CFLAGS  ?= -O2 -Wall -Wextra -std=c11
-LDLIBS   = $(KILIX_GAME_KIT_LDLIBS)
+LDLIBS   = $(KILIX_ASSETS_LDLIBS) $(KILIX_GAME_KIT_LDLIBS)
+LIBS     = $(KILIX_ASSETS_LIB) $(KILIX_GAME_KIT_LIB)
 
-SRC = src/main.c src/game.c src/neural.c src/terrain.c src/render.c src/term.c src/config.c src/sound.c
+SRC = src/main.c src/game.c src/ai.c src/neural.c src/terrain.c src/campaign.c src/config.c \
+	src/render.c src/art.c src/ui.c src/profile.c src/term.c src/sound.c src/tests.c
 OBJ = $(SRC:.c=.o)
 BIN = bashed-earth
+# The simulation on its own, for the neural lab.
+SIM_OBJ = src/game.o src/ai.o src/neural.o src/terrain.o src/campaign.o src/config.o
 
 all: $(BIN)
 
-$(BIN): $(OBJ) $(KILIX_GAME_KIT_LIB)
-	$(CC) $(CFLAGS) -o $@ $(OBJ) $(KILIX_GAME_KIT_LIB) $(LDLIBS)
+$(BIN): $(OBJ) $(LIBS)
+	$(CC) $(CFLAGS) -o $@ $(OBJ) $(LIBS) $(LDLIBS)
 
 src/%.o: src/%.c src/bashed_earth.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
 src/render.o: $(SOFT_RASTER_DIR)/include/soft_raster.h
+src/art.o: $(KILIX_ASSETS_DIR)/include/kilix_assets.h
+src/profile.o: $(KILIX_STATE_DIR)/include/kilix_state.h
 src/neural.o: src/neural_policy_blob.h
 src/sound.o: $(PCM_MIXER_DIR)/include/pcmmix_bank.h
 src/term.o: $(KITTY_KEYBOARD_DIR)/include/kitty_keyboard.h \
@@ -36,7 +46,7 @@ src/term.o: $(KITTY_KEYBOARD_DIR)/include/kitty_keyboard.h \
 # Headless training/evaluation lab for the neural gunner (not part of `all`);
 # see tools/neural/README.md.
 LAB = tools/neural/bashed-earth-lab
-LAB_OBJ = src/game.o src/neural.o src/terrain.o src/config.o
+LAB_OBJ = $(SIM_OBJ)
 lab: $(LAB)
 $(LAB): tools/neural/bashed_earth_lab.c $(LAB_OBJ) src/bashed_earth.h $(KILIX_GAME_KIT_LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc -o $@ tools/neural/bashed_earth_lab.c $(LAB_OBJ) \

@@ -16,8 +16,30 @@ static const uint8_t fallKind[M_COUNT] = {
     [M_GRASS] = FALL_DIRT, [M_DIRT] = FALL_DIRT, [M_DIRT_DEEP] = FALL_DIRT,
     [M_SNOW] = FALL_SAND, [M_ICE] = FALL_NONE, [M_WATER] = FALL_LIQUID,
     [M_RAFT_MAT] = FALL_NONE,
+    [M_LAVA] = FALL_LIQUID, [M_BASALT] = FALL_DIRT, [M_ASH] = FALL_SAND,
+    [M_OBSIDIAN] = FALL_NONE, [M_REGOLITH] = FALL_SAND, [M_MOONROCK] = FALL_DIRT,
+    [M_CANYON_A] = FALL_DIRT, [M_CANYON_B] = FALL_DIRT, [M_ROCK] = FALL_NONE,
 };
 static const uint8_t meltsTo[M_COUNT] = { [M_ICE] = M_WATER };
+/* hard materials survive the outer part of a blast */
+static inline bool is_hard(uint8_t c) { return c == M_ROCK || c == M_OBSIDIAN; }
+
+/* lava meeting water: both turn (to stone and to steam); positions are kept
+ * for the game's steam puffs */
+#define REACTION_CAP 32
+static float reactX[REACTION_CAP], reactY[REACTION_CAP];
+static int reactCount;
+static uint32_t revision;
+
+uint32_t terrain_revision(void) { return revision; }
+
+int terrain_take_reactions(float *xs, float *ys, int cap)
+{
+    int n = reactCount < cap ? reactCount : cap;
+    for (int i = 0; i < n; i++) { xs[i] = reactX[i]; ys[i] = reactY[i]; }
+    reactCount = 0;
+    return n;
+}
 
 static uint8_t *grid = NULL;
 /* Active-region tracking: per row, the column span [minX..maxX] that needs
@@ -31,6 +53,7 @@ static bool anyActive = false;
 static inline int idx(int gx, int gy) { return gy * cols + gx; }
 
 const uint8_t *terrain_grid(void) { return grid; }
+void terrain_size(int *w, int *h) { *w = grid ? cols : 0; *h = grid ? rows : 0; }
 
 /* Layout: int32 cols, int32 rows, uint8 anyActive, the grid, then the four
  * active-span arrays (rowMinX, rowMaxX, nextMinX, nextMaxX). */
@@ -94,6 +117,7 @@ bool terrain_deserialize(const uint8_t *in, size_t size)
         }
     }
     anyActive = in[8] != 0;
+    revision++;
     in += 9;
     memcpy(grid, in, cells);
     in += cells;
@@ -138,6 +162,8 @@ void terrain_generate(int width, int height, const float *surfaceYs)
         rowMaxX[i] = nextMaxX[i] = -1;
     }
     anyActive = false;
+    revision++;
+    reactCount = 0;
 
     int *surfaceRows = malloc(sizeof(int) * cols);
 
@@ -149,7 +175,26 @@ void terrain_generate(int width, int height, const float *surfaceYs)
         int totalDepth = rows - surfaceRow;
         if (totalDepth < 1) totalDepth = 1;
 
-        if (G.terrainType == TERRAIN_ICE) {
+        if (G.terrainType == TERRAIN_VOLCANIC) {
+            float d = 4 + sinf(gx * 0.021f + 0.3f) * 2.5f;
+            for (int gy = surfaceRow; gy < rows; gy++) {
+                int depth = gy - surfaceRow;
+                /* thin glassy seams in the basalt */
+                bool seam = ((gy * 7 + gx / 23) % 61) == 0 && depth > 30;
+                grid[idx(gx, gy)] = depth < d ? M_ASH : seam ? M_OBSIDIAN : M_BASALT;
+            }
+        } else if (G.terrainType == TERRAIN_LUNAR) {
+            float d = 9 + sinf(gx * 0.017f + 2.1f) * 5;
+            for (int gy = surfaceRow; gy < rows; gy++)
+                grid[idx(gx, gy)] = gy - surfaceRow < d ? M_REGOLITH : M_MOONROCK;
+        } else if (G.terrainType == TERRAIN_CANYON) {
+            /* strata by absolute height: sandstone bands with hard rock
+             * shelves that hold up overhangs */
+            for (int gy = surfaceRow; gy < rows; gy++) {
+                int band = (gy + (int)(sinf(gx * 0.008f) * 6)) % 64;
+                grid[idx(gx, gy)] = band < 7 ? M_ROCK : (band / 14) % 2 ? M_CANYON_A : M_CANYON_B;
+            }
+        } else if (G.terrainType == TERRAIN_ICE) {
             /* smoothly-varying snow blanket depth, 2..~26 cells */
             float d = 14 + sinf(gx * 0.012f + 1.7f) * 8 + sinf(gx * 0.04f + 0.4f) * 4;
             int snow = d < 2 ? 2 : (int)d;
@@ -171,8 +216,10 @@ void terrain_generate(int width, int height, const float *surfaceYs)
         }
     }
 
-    /* Grass levels sometimes get a lake or two in surface basins. */
-    if (G.terrainType == TERRAIN_GRASS && frandf() < 0.7f) {
+    /* Grass levels sometimes get a lake or two in surface basins; volcanic
+     * ones always get lava pools. */
+    bool lava = G.terrainType == TERRAIN_VOLCANIC;
+    if ((G.terrainType == TERRAIN_GRASS && frandf() < 0.7f) || lava) {
         int numLakes = 1 + (int)(frandf() * 2);
         for (int lake = 0; lake < numLakes; lake++) {
             int anchor = (int)(cols * (0.15f + frandf() * 0.7f));
@@ -193,7 +240,7 @@ void terrain_generate(int width, int height, const float *surfaceYs)
             if (loY - waterLevel < 3) continue;
             for (int gx = leftRim + 1; gx < rightRim; gx++)
                 for (int gy = waterLevel; gy < surfaceRows[gx]; gy++)
-                    if (gy >= 0 && gy < rows) grid[idx(gx, gy)] = M_WATER;
+                    if (gy >= 0 && gy < rows) grid[idx(gx, gy)] = lava ? M_LAVA : M_WATER;
             for (int gy = waterLevel - 1 < 0 ? 0 : waterLevel - 1; gy <= loY && gy < rows; gy++)
                 wake_span(gy, leftRim, rightRim);
         }
@@ -202,7 +249,9 @@ void terrain_generate(int width, int height, const float *surfaceYs)
     free(surfaceRows);
 
     G.precipMaterial = G.terrainType == TERRAIN_GRASS ? M_WATER
-                     : G.terrainType == TERRAIN_ICE ? M_SNOW : 0;
+                     : G.terrainType == TERRAIN_ICE ? M_SNOW
+                     : G.terrainType == TERRAIN_VOLCANIC ? M_ASH
+                     : G.terrainType == TERRAIN_CANYON ? M_WATER : 0;
     G.precipRate = 0;
 }
 
@@ -300,6 +349,7 @@ static int radius_op(float cx, float cy, float radius, int mode, uint8_t addMat)
             uint8_t c = grid[i];
             if (mode == 0) {
                 if (c == 0) continue;
+                if (is_hard(c) && dx * dx + dy * dy > r2 * 0.3f) continue;
                 grid[i] = meltsTo[c];
                 n++;
             } else if (mode == 1) {
@@ -324,8 +374,112 @@ int terrain_vaporize_liquid(float cx, float cy, float radius)
 int terrain_add_radius(float cx, float cy, float radius)
 {
     uint8_t mat = G.terrainType == TERRAIN_SAND ? M_SAND_MID
-                : G.terrainType == TERRAIN_ICE ? M_SNOW : M_DIRT;
+                : G.terrainType == TERRAIN_ICE ? M_SNOW
+                : G.terrainType == TERRAIN_VOLCANIC ? M_ASH
+                : G.terrainType == TERRAIN_LUNAR ? M_REGOLITH
+                : G.terrainType == TERRAIN_CANYON ? M_CANYON_B : M_DIRT;
     return radius_op(cx, cy, radius, 2, mat);
+}
+
+int terrain_add_material(float cx, float cy, float radius, uint8_t mat)
+{
+    if (mat == 0 || mat >= M_COUNT) return 0;
+    return radius_op(cx, cy, radius, 2, mat);
+}
+
+uint8_t terrain_material(float x, float y)
+{
+    if (!grid) return 0;
+    int gx = (int)x, gy = (int)y;
+    if (x < 0 || y < 0 || gx >= cols || gy >= rows) return 0;
+    return grid[idx(gx, gy)];
+}
+
+int terrain_count_material(float cx, float cy, float radius, uint8_t mat)
+{
+    if (!grid) return 0;
+    int n = 0;
+    float r2 = radius * radius;
+    for (int gy = (int)(cy - radius); gy <= (int)(cy + radius); gy++) {
+        if (gy < 0 || gy >= rows) continue;
+        for (int gx = (int)(cx - radius); gx <= (int)(cx + radius); gx++) {
+            if (gx < 0 || gx >= cols) continue;
+            float dx = gx + 0.5f - cx, dy = gy + 0.5f - cy;
+            if (dx * dx + dy * dy <= r2 && grid[idx(gx, gy)] == mat) n++;
+        }
+    }
+    return n;
+}
+
+/* Liquids in the circle set solid (water to ice, lava to obsidian), and a
+ * thin ice crust forms on the exposed surface inside it. */
+int terrain_freeze(float cx, float cy, float radius)
+{
+    if (!grid) return 0;
+    float r2 = radius * radius;
+    int x0 = (int)floorf(cx - radius), x1 = (int)ceilf(cx + radius);
+    int y0 = (int)floorf(cy - radius), y1 = (int)ceilf(cy + radius);
+    if (x0 < 0) x0 = 0;
+    if (x1 > cols - 1) x1 = cols - 1;
+    if (y0 < 1) y0 = 1;
+    if (y1 > rows - 1) y1 = rows - 1;
+    int n = 0;
+    for (int gy = y0; gy <= y1; gy++)
+        for (int gx = x0; gx <= x1; gx++) {
+            float dx = gx + 0.5f - cx, dy = gy + 0.5f - cy;
+            if (dx * dx + dy * dy > r2) continue;
+            int i = idx(gx, gy);
+            uint8_t c = grid[i];
+            if (c == M_WATER) { grid[i] = M_ICE; n++; }
+            else if (c == M_LAVA) { grid[i] = M_OBSIDIAN; n++; }
+            else if (c != 0 && grid[i - cols] == 0) {
+                /* crust: up to three cells of ice above an exposed surface */
+                for (int k = 1; k <= 3 && gy - k >= 0; k++) {
+                    int j = idx(gx, gy - k);
+                    float ddy = dy - (float)k;
+                    if (grid[j] != 0 || dx * dx + ddy * ddy > r2) break;
+                    grid[j] = M_ICE;
+                    n++;
+                }
+            }
+        }
+    if (n > 0)
+        for (int gy = y0 - 4 < 0 ? 0 : y0 - 4; gy <= y1; gy++) wake_span(gy, x0 - 2, x1 + 2);
+    return n;
+}
+
+/* An earthquake: loose ground in the circle cracks (cells vanish) so the
+ * automaton slumps it; ice cracks to snow. Hard rock shrugs it off. */
+int terrain_quake(float cx, float cy, float radius)
+{
+    if (!grid) return 0;
+    float r2 = radius * radius;
+    int x0 = (int)floorf(cx - radius), x1 = (int)ceilf(cx + radius);
+    int y0 = (int)floorf(cy - radius), y1 = (int)ceilf(cy + radius);
+    if (x0 < 0) x0 = 0;
+    if (x1 > cols - 1) x1 = cols - 1;
+    if (y0 < 0) y0 = 0;
+    if (y1 > rows - 2) y1 = rows - 2;
+    int n = 0;
+    for (int gy = y0; gy <= y1; gy++)
+        for (int gx = x0; gx <= x1; gx++) {
+            float dx = gx + 0.5f - cx, dy = gy + 0.5f - cy;
+            float d2 = dx * dx + dy * dy;
+            if (d2 > r2) continue;
+            int i = idx(gx, gy);
+            uint8_t c = grid[i];
+            if (c == 0 || fallKind[c] == FALL_LIQUID || c == M_RAFT_MAT || is_hard(c)) continue;
+            float strength = 1.0f - d2 / r2;
+            if (c == M_ICE) {
+                if (frandf() < 0.35f * strength) { grid[i] = M_SNOW; n++; }
+            } else if (frandf() < 0.16f * strength) {
+                grid[i] = 0;
+                n++;
+            }
+        }
+    if (n > 0)
+        for (int gy = y0 - 1 < 0 ? 0 : y0 - 1; gy <= y1; gy++) wake_span(gy, x0 - 2, x1 + 2);
+    return n;
 }
 
 /* wake helpers targeting the NEXT step's spans */
@@ -357,6 +511,36 @@ static bool simulation_step(void)
             if (k == FALL_NONE) continue;
 
             if (k == FALL_LIQUID) {
+                /* lava meets water: stone and steam */
+                uint8_t other = c == M_LAVA ? M_WATER : M_LAVA;
+                int nb[4] = { i - 1, i + 1, i - cols, i + cols };
+                bool reacted = false;
+                for (int q = 0; q < 4 && !reacted; q++) {
+                    if ((q == 0 && gx == 0) || (q == 1 && gx == cols - 1) ||
+                        nb[q] < 0 || nb[q] >= cols * rows || grid[nb[q]] != other) continue;
+                    int lavaI = c == M_LAVA ? i : nb[q], waterI = c == M_LAVA ? nb[q] : i;
+                    grid[lavaI] = M_OBSIDIAN;
+                    grid[waterI] = 0;
+                    if (reactCount < REACTION_CAP) {
+                        reactX[reactCount] = (float)gx;
+                        reactY[reactCount] = (float)gy;
+                        reactCount++;
+                    }
+                    reacted = true;
+                }
+                if (reacted) {
+                    moved = true;
+                    next_wake(gy - 1, gx - 2, gx + 2);
+                    next_wake(gy, gx - 2, gx + 2);
+                    next_wake(gy + 1, gx - 2, gx + 2);
+                    continue;
+                }
+                /* lava is thick: it moves on a third of the steps */
+                if (c == M_LAVA && frandf() > 0.34f) {
+                    moved = true;
+                    next_wake(gy, gx, gx);
+                    continue;
+                }
                 /* multi-cell drop */
                 const int LIQUID_DROP = 6;
                 int dropTo = i;

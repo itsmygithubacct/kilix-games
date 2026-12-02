@@ -1,110 +1,211 @@
-/* Game-facing terminal API over the shared Kitty framebuffer presenter. */
+/* Terminal layer over the shared kitty-terminal-session: kitty graphics
+ * frames, keyboard with held-key state, SGR mouse (pixel coordinates where
+ * the terminal offers them, routed to ui_mouse), window resize, and Linux
+ * joysticks. */
 #include "bashed_earth.h"
-#include "kitty_framebuffer.h"
-#include "kitty_keyboard_posix.h"
+#include "kitty_terminal_session.h"
 
 #include <errno.h>
+#include <stdlib.h>
+#include <time.h>
 #include <unistd.h>
 
-static kittyfb_session framebuffer;
-static kittykb_terminal keyboard;
-static bool framebuffer_active;
-static bool keyboard_active;
-static volatile int shutdown_claimed;
+static kittyts_session session;
+static bool sessionActive;
+static kittyin_gamepads pads;
+static bool padsActive;
+static int padAxisX, padAxisY;
+static unsigned padHeld;
 
 bool term_init(int *outW, int *outH)
 {
-    kittyfb_options options;
-    kittykb_terminal_options key_options;
+    kittyts_options options;
 
-    kittyfb_session_init(&framebuffer);
-    kittyfb_options_init(&options);
-    options.install_winch_handler = false;
-    if (kittyfb_start(&framebuffer, STDIN_FILENO, STDOUT_FILENO,
-                      &options) != 0)
+    kittyts_session_init(&session);
+    kittyts_options_init(&options);
+    /* The framebuffer defaults clamp the frame to 640x400..1600x1000, snapped
+     * to whole cells and centred, with one row left for the prompt. */
+    options.mouse_tracking = KITTYIN_MOUSE_TRACKING_MOTION;
+    options.pixel_mouse = true;
+    options.focus_events = false;
+    if (getenv("BASHED_EARTH_SKIP_PROBE")) options.framebuffer.probe_graphics = false;
+    if (kittyts_start(&session, STDIN_FILENO, STDOUT_FILENO, &options) != 0)
         return false;
-    framebuffer_active = true;
-    shutdown_claimed = 0;
-    kittykb_terminal_init(&keyboard);
-    kittykb_terminal_options_init(&key_options);
-    key_options.flags = KITTYKB_FLAGS_KEY_STATE;
-    key_options.make_raw = false;
-    key_options.make_nonblocking = false;
-    if (kittykb_terminal_start(&keyboard, STDIN_FILENO, STDOUT_FILENO,
-                               &key_options) != 0) {
-        int error = errno;
-        kittyfb_stop(&framebuffer);
-        framebuffer_active = false;
-        errno = error;
-        return false;
-    }
-    keyboard_active = true;
-    *outW = kittyfb_width(&framebuffer);
-    *outH = kittyfb_height(&framebuffer);
+    sessionActive = true;
+    kittyin_gamepads_init(&pads);
+    padsActive = true;
+    *outW = kittyts_width(&session);
+    *outH = kittyts_height(&session);
     return true;
+}
+
+bool term_inline_frames(void)
+{
+    return sessionActive && kittyts_active_transport(&session) != KITTYFB_TRANSPORT_SHM;
+}
+
+bool term_check_resize(int *outW, int *outH)
+{
+    return sessionActive && kittyts_check_resize(&session, outW, outH);
 }
 
 void term_present(const uint8_t *rgba, int w, int h)
 {
-    if (framebuffer_active)
-        (void)kittyfb_present(&framebuffer, rgba, w, h);
-}
-
-static bool claim_shutdown(void)
-{
-    if (!framebuffer_active) return false;
-    return !__sync_lock_test_and_set(&shutdown_claimed, 1);
+    if (sessionActive) (void)kittyts_present(&session, rgba, w, h);
 }
 
 void term_shutdown(void)
 {
-    if (!claim_shutdown()) return;
-    if (keyboard_active) {
-        (void)kittykb_terminal_stop(&keyboard);
-        keyboard_active = false;
+    if (padsActive) {
+        kittyin_gamepads_close(&pads);
+        padsActive = false;
     }
-    kittyfb_stop(&framebuffer);
-    framebuffer_active = false;
+    if (!sessionActive) return;
+    sessionActive = false;
+    kittyts_stop(&session);
 }
 
+/* async-signal path: the session writes one prebuilt restore sequence */
 void term_emergency_restore(void)
 {
-    static const char keyboard_pop[] = "\x1b\\\x1b[<u";
-
-    if (!claim_shutdown()) return;
-    if (keyboard_active)
-        (void)write(STDOUT_FILENO, keyboard_pop, sizeof keyboard_pop - 1);
-    kittyfb_emergency_restore(&framebuffer);
+    if (sessionActive) kittyts_emergency_restore(&session);
 }
 
-static int game_key(uint32_t key)
+static int game_key(const kittykb_event *ev)
 {
-    switch (key) {
+    bool shift = (ev->modifiers & KITTYKB_MOD_SHIFT) != 0;
+    switch (ev->key) {
     case KITTYKB_KEY_ENTER: return KEY_ENTER;
     case KITTYKB_KEY_BACKSPACE: return KEY_BACKSPACE;
-    case KITTYKB_KEY_TAB: return KEY_TAB;
+    case KITTYKB_KEY_TAB: return shift ? KEY_BACKTAB : KEY_TAB;
     case KITTYKB_KEY_ESCAPE: return KEY_ESC;
-    case KITTYKB_KEY_UP: return KEY_UP;
-    case KITTYKB_KEY_DOWN: return KEY_DOWN;
-    case KITTYKB_KEY_LEFT: return KEY_LEFT;
-    case KITTYKB_KEY_RIGHT: return KEY_RIGHT;
-    default: return key <= 0x7fU ? (int)key : -1;
+    case KITTYKB_KEY_UP: return shift ? KEY_SHIFT_UP : KEY_UP;
+    case KITTYKB_KEY_DOWN: return shift ? KEY_SHIFT_DOWN : KEY_DOWN;
+    case KITTYKB_KEY_LEFT: return shift ? KEY_SHIFT_LEFT : KEY_LEFT;
+    case KITTYKB_KEY_RIGHT: return shift ? KEY_SHIFT_RIGHT : KEY_RIGHT;
+    case KITTYKB_KEY_F1: return KEY_F1;
+    case KITTYKB_KEY_PAGE_UP: return KEY_PGUP;
+    case KITTYKB_KEY_PAGE_DOWN: return KEY_PGDN;
+    default: break;
     }
+    uint32_t k = ev->key;
+    if (k >= 0x80 && ev->base_layout_key && ev->base_layout_key < 0x80) k = ev->base_layout_key;
+    if (k >= 'a' && k <= 'z' && shift) k = k - 'a' + 'A';
+    return k <= 0x7fU ? (int)k : -1;
+}
+
+static void dispatch_mouse(const kittyin_mouse_event *m)
+{
+    float x, y;
+    if (m->pixel_coordinates) {
+        x = (float)m->x;
+        y = (float)m->y;
+    } else {
+        x = ((float)m->x + 0.5f) * (float)kittyts_cell_width(&session);
+        y = ((float)m->y + 0.5f) * (float)kittyts_cell_height(&session);
+    }
+    x -= (float)kittyts_origin_x(&session);
+    y -= (float)kittyts_origin_y(&session);
+    int fx, fy;
+    render_window_to_field((int)x, (int)y, &fx, &fy);
+    ui_mouse(fx, fy, m->button, m->action, m->wheel_y);
 }
 
 int term_poll_key(void)
 {
-    kittykb_event event;
-    if (!keyboard_active || kittykb_terminal_read(&keyboard) < 0) return -1;
-    while (kittykb_input_next(&keyboard.input, &event)) {
-        if (event.action == KITTYKB_ACTION_RELEASE) continue;
-        if ((event.modifiers & KITTYKB_MOD_CTRL) &&
-            (event.key == 'c' || event.key == 'C')) {
+    kittyin_event event;
+    if (!sessionActive) return -1;
+    if (kittyts_read_input(&session) < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
+        return -1;
+    while (kittyts_next_event(&session, &event)) {
+        if (event.kind == KITTYIN_EVENT_MOUSE) {
+            dispatch_mouse(&event.data.mouse);
+            continue;
+        }
+        if (event.kind != KITTYIN_EVENT_KEY) continue;
+        const kittykb_event *ev = &event.data.key;
+        if (ev->action == KITTYKB_ACTION_RELEASE) continue;
+        /* with release reporting, held aim and drive keys are polled by
+         * ui_tick, so their auto-repeats would double the motion */
+        if (ev->action == KITTYKB_ACTION_REPEAT && kittyts_has_release_events(&session) &&
+            G.gameState == GS_PLAYING && G.screen == SCR_NONE && !G.showWeaponPicker &&
+            (ev->key == KITTYKB_KEY_LEFT || ev->key == KITTYKB_KEY_RIGHT ||
+             ev->key == KITTYKB_KEY_UP || ev->key == KITTYKB_KEY_DOWN ||
+             ev->key == 'a' || ev->key == 'd'))
+            continue;
+        if ((ev->modifiers & KITTYKB_MOD_CTRL) && (ev->key == 'c' || ev->key == 'C')) {
             G.quit = true;
             return -1;
         }
-        int key = game_key(event.key);
+        int key = game_key(ev);
         if (key >= 0) return key;
     }
     return -1;
+}
+
+bool term_key_down(int key)
+{
+    if (!sessionActive) return false;
+    uint32_t k;
+    switch (key) {
+    case KEY_LEFT: k = KITTYKB_KEY_LEFT; break;
+    case KEY_RIGHT: k = KITTYKB_KEY_RIGHT; break;
+    case KEY_UP: k = KITTYKB_KEY_UP; break;
+    case KEY_DOWN: k = KITTYKB_KEY_DOWN; break;
+    default: k = (uint32_t)key; break;
+    }
+    return kittyts_key_down(&session, k);
+}
+
+bool term_has_release_events(void)
+{
+    return sessionActive && kittyts_has_release_events(&session);
+}
+
+static int64_t mono_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/* Common Linux joystick layout: axis 0/1 the left stick, 6/7 the d-pad;
+ * buttons 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 6 Back, 7 Start (9 on some pads). */
+void term_poll_gamepads(int *axisX, int *axisY, unsigned *pressed, unsigned *held)
+{
+    unsigned edge = 0u;
+    if (padsActive) {
+        kittyin_gamepads_poll(&pads, mono_ms());
+        kittyin_gamepad_event ev;
+        while (kittyin_gamepads_next(&pads, &ev)) {
+            if (ev.kind == KITTYIN_GAMEPAD_DISCONNECTED) {
+                padAxisX = padAxisY = 0;
+                padHeld = 0u;
+            } else if (ev.kind == KITTYIN_GAMEPAD_AXIS) {
+                if (ev.control == 0 || ev.control == 6) padAxisX = ev.value;
+                else if (ev.control == 1 || ev.control == 7) padAxisY = ev.value;
+            } else if (ev.kind == KITTYIN_GAMEPAD_BUTTON && !ev.initial) {
+                unsigned bit = ev.control == 0 ? PAD_A : ev.control == 1 ? PAD_B
+                             : ev.control == 2 ? PAD_X : ev.control == 3 ? PAD_Y
+                             : ev.control == 4 ? PAD_LB : ev.control == 5 ? PAD_RB
+                             : ev.control == 6 || ev.control == 8 ? PAD_BACK
+                             : (ev.control == 7 || ev.control == 9) ? PAD_START : 0u;
+                if (ev.value) {
+                    if (!(padHeld & bit)) edge |= bit;
+                    padHeld |= bit;
+                } else {
+                    padHeld &= ~bit;
+                }
+            }
+        }
+    }
+    static unsigned dirHeld;
+    unsigned dirs = (padAxisY < -16000 ? PAD_UP : 0u) | (padAxisY > 16000 ? PAD_DOWN : 0u) |
+                    (padAxisX < -16000 ? PAD_LEFT : 0u) | (padAxisX > 16000 ? PAD_RIGHT : 0u);
+    edge |= dirs & ~dirHeld;
+    dirHeld = dirs;
+    *axisX = padAxisX;
+    *axisY = padAxisY;
+    *pressed = edge;
+    *held = padHeld | dirs;
 }

@@ -36,12 +36,16 @@ static void sleep_ms(double ms)
 static void set_defaults(void)
 {
     memset(&G, 0, sizeof G);
+    profile_defaults(&G.settings, &G.records);
     G.damageMultiplier = 1.0f;
     G.wallBounce = true;
     G.soundOn = true;
+    G.gravity = GRAVITY;
     G.pEnabled[0] = true;
     G.pEnabled[1] = true;
-    G.pStrategy[1] = G.pStrategy[2] = G.pStrategy[3] = -1;
+    G.pHuman[0] = true;
+    G.pStrategy[0] = G.pStrategy[1] = G.pStrategy[2] = G.pStrategy[3] = -1;
+    G.hover = -1;
 }
 
 /* ---------- selftest: headless AI-vs-AI matches ---------- */
@@ -126,8 +130,7 @@ static int selftest(unsigned seed, int matches)
                    match,
                    G.lastWinnerId >= 0 ? G.tanks[G.lastWinnerId].name : "(draw)",
                    G.roundCount + 1, ticks,
-                   G.terrainType == TERRAIN_GRASS ? "grass"
-                   : G.terrainType == TERRAIN_SAND ? "sand" : "ice");
+                   BIOMES[G.terrainType].name);
             if (match < matches) {
                 game_next_round();
                 lastAmmoSum = -1;
@@ -191,22 +194,25 @@ static int neural_test(void)
     printf("neural gunner: %s\n", neural_status());
     EXPECT(neural_ready(), "the shipped policy loads with the game's shape");
 
-    /* the start menu offers Neural for player 1 and for every opponent */
+    /* the skirmish setup offers Neural for Player 1 and for every opponent */
     set_defaults();
     G.headless = true;
     G.W = 1000;
     G.H = 640;
     game_reset_to_start();
+    ui_open(SCR_SETUP);
     G.startCursor = 0;
-    game_handle_key(KEY_RIGHT);
-    EXPECT(G.p1Neural, "the Player 1 row switches to the neural gunner");
-    G.startCursor = 1;                            /* Player 2, on Random */
+    game_handle_key(KEY_LEFT);
+    EXPECT(G.settings.seat[0] == SEAT_CPU + STRAT_NEURAL,
+           "the Player 1 row reaches the neural gunner (and never Off)");
+    G.startCursor = 1;                            /* Player 2, on CPU: Random */
     for (int i = 0; i < STRAT_COUNT; i++) game_handle_key(KEY_RIGHT);
-    EXPECT(G.pEnabled[1] && G.pStrategy[1] == STRAT_NEURAL, "an opponent row reaches Neural");
+    EXPECT(G.settings.seat[1] == SEAT_CPU + STRAT_NEURAL, "an opponent row reaches Neural");
     game_handle_key(KEY_RIGHT);
-    EXPECT(!G.pEnabled[1], "and wraps back to Off");
-    G.pEnabled[1] = true;
-    G.pStrategy[1] = -1;
+    EXPECT(G.settings.seat[1] == SEAT_OFF, "and wraps round to Off");
+    G.settings.seat[1] = SEAT_RANDOM;
+    ui_apply_setup();
+    G.cpuLevel = DIFF_NORMAL;
     game_start_from_menu();
     EXPECT(G.tanks[0].isAI && G.tanks[0].strategy == STRAT_NEURAL,
            "a neural Player 1 takes its turns itself");
@@ -284,6 +290,13 @@ static int neural_test(void)
 }
 
 /* ---------- menu test: exits only through menus; pause freezes play ---------- */
+static void headless_field(void)
+{
+    G.headless = true;
+    G.W = 1000;
+    G.H = 640;
+}
+
 static int menu_test(void)
 {
     int failures = 0;
@@ -293,38 +306,127 @@ static int menu_test(void)
 } while (0)
     setvbuf(stdout, NULL, _IONBF, 0);
     set_defaults();
-    G.headless = true;
-    G.W = 1000;
-    G.H = 640;
+    headless_field();
     game_reset_to_start();
+    EXPECT(G.gameState == GS_START && G.screen == SCR_TITLE, "the game opens on the title screen");
     game_handle_key('q');
     game_handle_key('Q');
     EXPECT(!G.quit && G.gameState == GS_START, "Q does not quit");
     game_handle_key(KEY_ESC);
-    EXPECT(!G.quit && G.startCursor == QUIT_ROW, "Esc on the start menu selects QUIT without quitting");
+    EXPECT(!G.quit && G.menuCursor[SCR_TITLE] == TITLE_QUIT, "Esc on the title selects Quit without quitting");
     game_handle_key(KEY_LEFT);
-    EXPECT(!G.quit && G.gameState == GS_START, "Left/Right on QUIT changes nothing");
+    EXPECT(!G.quit && G.gameState == GS_START, "Left/Right on Quit changes nothing");
     game_handle_key(KEY_ENTER);
-    EXPECT(G.quit, "Enter on QUIT exits");
+    EXPECT(G.quit, "Enter on Quit exits");
 
-    /* a match between a human and one AI: pause in flight, resume, menus */
+    /* every title entry opens its screen and Esc comes home */
+    static const int OPENS[TITLE_ROWS] = { SCR_CAMPAIGN, SCR_SETUP, -1, SCR_HELP, SCR_RECORDS, SCR_SETTINGS, -1 };
+    bool allOpen = true;
+    for (int row = 0; row < TITLE_ROWS; row++) {
+        if (OPENS[row] < 0) continue;
+        set_defaults();
+        headless_field();
+        game_reset_to_start();
+        G.menuCursor[SCR_TITLE] = row;
+        game_handle_key(KEY_ENTER);
+        bool opened = G.screen == OPENS[row];
+        game_handle_key(KEY_ESC);
+        if (G.screen != SCR_TITLE) game_handle_key(KEY_ESC);   /* setup: Esc selects Back first */
+        allOpen &= opened && G.screen == SCR_TITLE && !G.quit;
+    }
+    EXPECT(allOpen, "each title entry opens its screen, and Esc returns to the title");
+
+    /* the help pages turn and wrap */
     set_defaults();
-    G.headless = false;                 /* a human Player 1 */
-    G.W = 1000;
-    G.H = 640;
-    G.pStrategy[1] = STRAT_BALANCED;
+    headless_field();
     game_reset_to_start();
+    ui_open(SCR_HELP);
+    for (int i = 0; i < HELP_PAGES; i++) game_handle_key(KEY_RIGHT);
+    EXPECT(G.helpPage == 0, "the help pages turn with Right and wrap");
+    game_handle_key(KEY_LEFT);
+    EXPECT(G.helpPage == HELP_PAGES - 1, "and Left turns back");
+
+    /* settings change and clamp */
+    ui_open(SCR_SETTINGS);
+    G.menuCursor[SCR_SETTINGS] = SETTING_VOLUME;
+    for (int i = 0; i < 15; i++) game_handle_key(KEY_RIGHT);
+    EXPECT(G.settings.volume == 10, "volume stops at 10");
+    for (int i = 0; i < 15; i++) game_handle_key(KEY_LEFT);
+    EXPECT(G.settings.volume == 0, "and at 0");
+    G.menuCursor[SCR_SETTINGS] = SETTING_BACKDROP;
+    game_handle_key(KEY_RIGHT);
+    EXPECT(G.settings.backdrop == BACKDROP_ART, "the backdrop setting cycles");
+    bool muted = G.settings.muted;
+    game_handle_key('m');
+    EXPECT(G.settings.muted != muted, "M mutes from any screen");
+
+    /* the mouse drives menus: hover selects, a click chooses */
+    set_defaults();
+    headless_field();
+    game_reset_to_start();
+    Rect settingsRow = ui_row_rect(SCR_TITLE, TITLE_SETTINGS);
+    ui_mouse(settingsRow.x + 4, settingsRow.y + 4, 0, MOUSE_MOVE, 0);
+    EXPECT(G.menuCursor[SCR_TITLE] == TITLE_SETTINGS, "hovering a title row selects it");
+    ui_mouse(settingsRow.x + 4, settingsRow.y + 4, MOUSE_LEFT, MOUSE_PRESS, 0);
+    EXPECT(G.screen == SCR_SETTINGS, "clicking it opens Settings");
+    Rect vol = ui_row_rect(SCR_SETTINGS, SETTING_VOLUME);
+    int before = G.settings.volume;
+    ui_mouse(vol.x + vol.w - 4, vol.y + 4, MOUSE_LEFT, MOUSE_PRESS, 0);
+    EXPECT(G.settings.volume == before + 1, "clicking the right of a value raises it");
+    ui_mouse(vol.x + 4, vol.y + 4, 0, MOUSE_WHEEL, 1);
+    EXPECT(G.settings.volume == before, "the wheel lowers it");
+    ui_mouse(10, 10, MOUSE_RIGHT, MOUSE_PRESS, 0);
+    EXPECT(G.screen == SCR_TITLE, "a right click goes back");
+
+    /* the gamepad drives menus */
+    ui_pad(PAD_DOWN, PAD_DOWN, 0, 0);
+    EXPECT(G.menuCursor[SCR_TITLE] == TITLE_SETTINGS + 1 || G.menuCursor[SCR_TITLE] == TITLE_QUIT,
+           "the pad's d-pad moves the menu");
+
+    /* a match between a human and one CPU: shop, pause in flight, resume, menus */
+    set_defaults();
+    headless_field();
+    G.headless = false;                 /* a human Player 1 */
+    G.settings.seat[1] = SEAT_CPU + STRAT_BALANCED;
+    game_reset_to_start();
+    ui_open(SCR_SETUP);
     G.startCursor = START_ROW;
     game_handle_key(KEY_ENTER);
-    EXPECT(G.gameState == GS_STORE, "START opens the store for the human");
+    EXPECT(G.gameState == GS_STORE && G.mode == MODE_SKIRMISH, "START opens the shop for the human");
+    int wallet = game_money_left(0);
+    game_handle_key(KEY_RIGHT);
+    EXPECT(game_money_left(0) == wallet - WEAPONS[ui_store_item(0)].cost, "Right buys the item under the cursor");
+    game_handle_key(KEY_LEFT);
+    EXPECT(game_money_left(0) == wallet, "Left sells it back");
+    game_handle_key(KEY_TAB);
+    game_handle_key(KEY_TAB);
+    EXPECT(G.storeTab == TAB_UPGRADES && ui_store_item(0) == -1 - UPG_ARMOR, "Tab reaches the upgrades");
+    game_handle_key(KEY_RIGHT);
+    EXPECT(G.upgrades[0][UPG_ARMOR] == 1 && game_money_left(0) == wallet - UPGRADES[UPG_ARMOR].cost[0],
+           "an upgrade is bought");
+    game_handle_key(KEY_LEFT);
+    EXPECT(G.upgrades[0][UPG_ARMOR] == 0 && game_money_left(0) == wallet, "and refunded while the shop is open");
     game_handle_key(KEY_ESC);
-    EXPECT(G.gameState == GS_PAUSED && G.pauseFrom == GS_STORE, "Esc in the store pauses");
+    EXPECT(G.gameState == GS_PAUSED && G.pauseFrom == GS_STORE, "Esc in the shop pauses");
     game_handle_key(KEY_ESC);
-    EXPECT(G.gameState == GS_STORE, "Esc resumes the store");
-    game_handle_key(KEY_ENTER);         /* done shopping: the AI shops and the match starts */
+    EXPECT(G.gameState == GS_STORE, "Esc resumes the shop");
+    game_handle_key(KEY_ENTER);         /* done shopping: the CPU shops and the match starts */
     G.headless = true;                  /* keep the rest of the test silent */
     EXPECT(G.gameState == GS_PLAYING && G.currentPlayer == 0 && !G.tanks[0].isAI,
            "the match starts on the human's turn");
+    float angle = G.tanks[0].angle;
+    game_handle_key(KEY_SHIFT_LEFT);
+    EXPECT(G.tanks[0].angle == fminf(180, angle + 5), "Shift+Left turns the barrel five degrees");
+    game_handle_key('w');
+    EXPECT(G.showWeaponPicker, "W opens the weapon grid");
+    game_handle_key(KEY_ESC);
+    EXPECT(!G.showWeaponPicker && G.gameState == GS_PLAYING, "Esc closes it without pausing");
+    G.ammo[0][W_FUEL] = 1;
+    float x0 = G.tanks[0].x;
+    game_handle_key('d');
+    game_handle_key('a');
+    game_handle_key('a');
+    EXPECT(G.tanks[0].x != x0 || G.tanks[0].fuel > 0 || G.ammo[0][W_FUEL] == 0, "A / D drive on Fuel");
     game_handle_key(' ');
     for (int t = 0; t < 10; t++) game_tick();
     int live = -1;
@@ -340,21 +442,25 @@ static int menu_test(void)
     game_handle_key(' ');
     game_handle_key('q');
     EXPECT(G.gameState == GS_PAUSED && !G.quit, "Space and Q do nothing in the pause menu");
+    game_handle_key(KEY_F1);
+    EXPECT(G.gameState == GS_PAUSED && G.screen == SCR_HELP, "F1 opens help over the pause menu");
+    game_handle_key(KEY_ESC);
+    EXPECT(G.gameState == GS_PAUSED && G.screen == SCR_NONE, "and Esc returns to the pause menu");
+    G.pauseCursor = PAUSE_RESUME;
     game_handle_key(KEY_ENTER);
-    EXPECT(G.gameState == GS_ANIMATING, "Enter on RESUME returns to the flight");
+    EXPECT(G.gameState == GS_ANIMATING, "Enter on Resume returns to the flight");
     for (int t = 0; t < 5; t++) game_tick();
     EXPECT(live >= 0 && (G.projectiles[live].x != x || G.projectiles[live].y != y || !G.projectiles[live].active),
            "and the shell flies on");
     game_handle_key(KEY_ESC);
-    game_handle_key(KEY_DOWN);                    /* MAIN MENU */
+    for (int i = 0; i < PAUSE_MENU; i++) game_handle_key(KEY_DOWN);
     game_handle_key(KEY_ENTER);
-    EXPECT(G.gameState == GS_START && !G.quit, "the pause menu's MAIN MENU returns to the start menu");
+    EXPECT(G.gameState == GS_START && G.screen == SCR_TITLE && !G.quit,
+           "the pause menu's Main Menu returns to the title");
 
-    /* game over with a human: a menu that waits; its QUIT exits */
+    /* game over with a human: a menu that waits; its Quit exits */
     set_defaults();
-    G.headless = true;
-    G.W = 1000;
-    G.H = 640;
+    headless_field();
     G.pStrategy[0] = STRAT_BALANCED;
     G.pStrategy[1] = STRAT_TACTICAL;
     game_reset_to_start();
@@ -370,16 +476,14 @@ static int menu_test(void)
     game_handle_key(' ');
     EXPECT(G.gameState == GS_GAMEOVER, "it waits, and Space does not choose");
     game_handle_key(KEY_UP);
-    EXPECT(G.gameoverCursor == GAMEOVER_QUIT, "Up wraps to QUIT");
+    EXPECT(G.gameoverCursor == GAMEOVER_QUIT, "Up wraps to Quit");
     game_handle_key(KEY_ENTER);
-    EXPECT(G.quit, "the game-over menu's QUIT exits");
+    EXPECT(G.quit, "the game-over menu's Quit exits");
 
     /* nobody human: the next match starts by itself after AUTOPLAY_MS */
     for (int round = 0; round < 2; round++) {
         set_defaults();
-        G.headless = true;
-        G.W = 1000;
-        G.H = 640;
+        headless_field();
         G.pStrategy[0] = STRAT_NEURAL;
         G.pStrategy[1] = STRAT_BALANCED;
         game_reset_to_start();
@@ -404,6 +508,48 @@ static int menu_test(void)
                    "any key stops the countdown and keeps the menu");
         }
     }
+
+    /* a series ends after its length, and offers a new one */
+    set_defaults();
+    headless_field();
+    G.pStrategy[0] = STRAT_AGGRESSIVE;
+    G.pStrategy[1] = STRAT_BALANCED;
+    G.seriesLength = 2;
+    game_reset_to_start();
+    game_start_from_menu();
+    for (long t = 0; t < 60L * 60 * 60 && !(G.gameState == GS_GAMEOVER && G.matchNumber == 2); t++) game_tick();
+    EXPECT(G.gameState == GS_GAMEOVER && G.seriesOver && G.autoplayTimer == 0,
+           "a two-match series stops after its second match");
+    game_handle_key(KEY_ENTER);
+    EXPECT(G.matchNumber == 1 && G.gameState != GS_GAMEOVER, "Next starts a new series");
+
+    /* the campaign: a briefing, a locked battle, the shop */
+    set_defaults();
+    headless_field();
+    game_reset_to_start();
+    G.menuCursor[SCR_TITLE] = TITLE_CAMPAIGN;
+    game_handle_key(KEY_ENTER);
+    EXPECT(G.screen == SCR_CAMPAIGN && G.menuCursor[SCR_CAMPAIGN] == 0, "Campaign opens on the first battle");
+    G.menuCursor[SCR_CAMPAIGN] = 3;
+    game_handle_key(KEY_ENTER);
+    EXPECT(G.screen == SCR_CAMPAIGN, "a locked battle stays locked");
+    G.menuCursor[SCR_CAMPAIGN] = 0;
+    game_handle_key(KEY_ENTER);
+    EXPECT(G.screen == SCR_BRIEFING && G.briefingBattle == 0, "an open battle shows its briefing");
+    G.headless = false;
+    game_handle_key(KEY_ENTER);
+    EXPECT(G.gameState == GS_STORE && G.mode == MODE_CAMPAIGN && G.numPlayers == 2 &&
+           G.wallets[0] == G.records.campWallet, "Deploy opens the shop with the war chest");
+
+    /* the attract demo: a quiet title starts it, any key ends it */
+    set_defaults();
+    headless_field();
+    game_reset_to_start();
+    for (int i = 0; i < 40; i++) ui_tick(1000);
+    EXPECT(G.mode == MODE_DEMO && G.gameState != GS_START, "a quiet title starts the demo");
+    game_handle_key('x');
+    EXPECT(G.gameState == GS_START && G.screen == SCR_TITLE && G.mode != MODE_DEMO,
+           "any key returns from the demo to the title");
 #undef EXPECT
     return failures ? 1 : 0;
 }
@@ -432,21 +578,47 @@ static void isolate_config(void)
     }
     if (!mkdtemp(config_scratch)) { perror("mkdtemp"); exit(1); }
     setenv("XDG_CONFIG_HOME", config_scratch, 1);
+    setenv("XDG_DATA_HOME", config_scratch, 1);
     setenv("HOME", config_scratch, 1);
     atexit(remove_config_scratch);
 }
 
 /* ---------- render test: dump framebuffer screenshots as PPM ---------- */
-static void dump_ppm(const char *path)
+static const char *render_dir = ".";
+static int rendered;
+
+static void dump_ppm(const char *name)
 {
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s/render_%s.ppm", render_dir, name);
     FILE *f = fopen(path, "wb");
-    if (!f) return;
-    fprintf(f, "P6\n%d %d\n255\n", G.W, G.H);
+    if (!f) { printf("FAIL: cannot write %s\n", path); return; }
+    int w = render_out_width(), h = render_out_height();
+    fprintf(f, "P6\n%d %d\n255\n", w, h);
     const uint8_t *fb = render_fb();
-    for (int i = 0; i < G.W * G.H; i++)
+    for (int i = 0; i < w * h; i++)
         fwrite(fb + i * 4, 1, 3, f);
     fclose(f);
+    rendered++;
     printf("wrote %s\n", path);
+}
+
+static void shot(const char *name)
+{
+    render_frame();
+    render_frame();            /* past the screen-change fade */
+    for (int i = 0; i < 12; i++) render_frame();
+    dump_ppm(name);
+}
+
+static void run_until_action(long limit)
+{
+    for (long tries = 0; tries < limit; tries++) {
+        game_tick();
+        bool blast = false;
+        for (int i = 0; i < MAX_BLASTS; i++) blast |= G.blasts[i].active && G.blasts[i].age > 4;
+        if (blast) return;
+    }
 }
 
 static int render_test(unsigned seed)
@@ -458,61 +630,141 @@ static int render_test(unsigned seed)
     G.headless = true;
     G.W = 1000;
     G.H = 640;
+    const char *size = getenv("BASHED_EARTH_RENDER_SIZE");
+    int rw, rh;
+    if (size && sscanf(size, "%dx%d", &rw, &rh) == 2 && rw >= 320 && rh >= 200 && rw <= 4096 && rh <= 4096) {
+        G.W = rw;
+        G.H = rh;
+    }
+    art_init();
     render_init(G.W, G.H);
 
+    /* the front end */
     game_reset_to_start();
-    render_frame();
-    dump_ppm("render_start.ppm");
+    shot("title");
+    ui_open(SCR_SETUP);
+    G.settings.seat[1] = SEAT_CPU + STRAT_TACTICAL;
+    G.settings.seat[2] = SEAT_HUMAN;
+    G.startCursor = 2;
+    shot("setup");
+    ui_open(SCR_SETTINGS);
+    shot("settings");
+    for (int p = 0; p < HELP_PAGES; p++) {
+        char name[32];
+        G.helpPage = p;
+        ui_open(SCR_HELP);
+        snprintf(name, sizeof name, "help%d", p + 1);
+        shot(name);
+    }
+    G.records.matches = 42; G.records.wins = 25; G.records.kills = 61; G.records.shots = 380;
+    G.records.hits = 171; G.records.damage = 9120; G.records.bestHit = 96; G.records.seconds = 15730;
+    G.records.campaignReached = 5;
+    G.records.stars[0] = 3; G.records.stars[1] = 2; G.records.stars[2] = 3; G.records.stars[3] = 1;
+    ui_open(SCR_RECORDS);
+    shot("records");
+    campaign_new();
+    ui_open(SCR_CAMPAIGN);
+    shot("campaign");
+    G.briefingBattle = CAMPAIGN_BATTLES - 1;
+    ui_open(SCR_BRIEFING);
+    shot("briefing");
 
-    G.pEnabled[1] = G.pEnabled[2] = G.pEnabled[3] = true;
-
-    /* store screen: enter as a human shopper, screenshot, then hand the
-     * reins back to the AI flow */
+    /* the shop, as a human */
+    set_defaults();
+    G.W = render_width();
+    G.H = render_height();
+    G.pEnabled[1] = G.pEnabled[2] = true;
+    G.terrainSetting = TERRAIN_CANYON + 1;
+    game_reset_to_start();
     G.headless = false;
     game_start_from_menu();
     if (G.gameState == GS_STORE) {
-        render_frame();
-        dump_ppm("render_store.ppm");
+        G.purchases[0][W_MISSILE] = 3;
+        G.storeCursor = 2;
+        shot("store");
+        G.storeTab = TAB_UPGRADES;
+        G.storeCursor = 0;
+        game_buy_upgrade(0, UPG_ARMOR);
+        shot("store_upgrades");
+        G.storeTab = TAB_WEAPONS;
+        game_store_confirm();
     }
-    G.headless = true;
-    G.tanks[0].isAI = true;
-    G.tanks[0].strategy = rand() % STRAT_COUNT;
-    game_store_confirm();
-    for (int i = 0; i < 400; i++) game_tick();
-    render_frame();
-    dump_ppm("render_mid.ppm");
-
-    /* run until we catch a frame with a projectile or explosion in flight */
-    for (int tries = 0; tries < 20000; tries++) {
-        game_tick();
-        bool action = false;
-        for (int i = 0; i < MAX_PROJECTILES; i++)
-            if (G.projectiles[i].active) action = true;
-        if (action && G.frameCount % 7 == 0) {
-            for (int j = 0; j < 12; j++) game_tick();  /* mid-flight/explosion */
-            break;
-        }
-    }
-    render_frame();
-    dump_ppm("render_action.ppm");
-
-    game_handle_key('p');                  /* the pause menu over the flight */
-    render_frame();
-    dump_ppm("render_paused.ppm");
+    /* the human's turn: HUD and weapon grid */
+    for (int i = 0; i < 600 && !game_human_turn(); i++) game_tick();
+    G.ammo[0][W_CLUSTER] = 2;
+    G.ammo[0][W_LANCE] = 1;
+    G.ammo[0][W_SKYSTRIKE] = 1;
+    G.currentWeapon = W_CLUSTER;
+    G.tanks[0].angle = 60;
+    G.tanks[0].power = 62;
+    shot("hud");
+    G.showWeaponPicker = true;
+    G.pickerCursor = 13;
+    shot("picker");
+    G.showWeaponPicker = false;
+    game_handle_key('p');
+    shot("paused");
     game_handle_key('p');
 
+    /* every world, mid-battle, with something going off */
+    static const int WEAPON_SHOWCASE[BIOME_COUNT] = { W_NAPALM, W_CLUSTER, W_FROST, W_NUKE, W_LANCE, W_SKYSTRIKE };
+    for (int b = 0; b < BIOME_COUNT; b++) {
+        set_defaults();
+        G.W = render_width();
+        G.H = render_height();
+        G.headless = true;
+        G.pEnabled[1] = G.pEnabled[2] = true;
+        G.pStrategy[0] = STRAT_AGGRESSIVE;
+        G.terrainSetting = b + 1;
+        G.precipSetting = b == TERRAIN_VOLCANIC || b == TERRAIN_ICE ? SET_STRONG : SET_RANDOM;
+        G.stormSetting = b == TERRAIN_CANYON ? 1 : 0;
+        game_reset_to_start();
+        game_start_from_menu();
+        G.headless = false;                   /* effects on */
+        for (int i = 0; i < 240; i++) game_tick();
+        for (int i = 0; i < G.numPlayers; i++) G.ammo[i][WEAPON_SHOWCASE[b]] = 5;
+        for (long t = 0; t < 4000 && !(G.gameState == GS_PLAYING && G.pendingAIFire > 0); t++) game_tick();
+        if (G.gameState == GS_PLAYING) game_select_weapon(WEAPON_SHOWCASE[b]);
+        run_until_action(3000);
+        char name[40];
+        snprintf(name, sizeof name, "world_%s", BIOMES[b].name);
+        for (char *c = name; *c; c++) if (*c >= 'A' && *c <= 'Z') *c = (char)(*c - 'A' + 'a'); else if (*c == ' ') *c = '_';
+        render_frame();
+        dump_ppm(name);
+    }
+
+    /* the end of a match */
     for (long i = 0; i < 200000 && G.gameState != GS_GAMEOVER; i++) game_tick();
-    render_frame();
-    dump_ppm("render_gameover.ppm");
+    shot("gameover");
+
+    /* a window that changed size mid-match: letterboxed */
+    render_set_output(render_width() + 240, render_height() + 60);
+    shot("letterbox");
+    render_set_output(render_width(), render_height());
     render_shutdown();
+    art_shutdown();
+    printf("PASS: %d frames rendered\n", rendered);
     return 0;
 }
 
 /* ---------- interactive ---------- */
+static bool profile_save_ok(void)
+{
+    /* never stall a shot in flight on a file write */
+    return G.gameState != GS_ANIMATING && G.gameState != GS_TURN_ENDING;
+}
+
 static int run(void)
 {
     set_defaults();
-    options_load();
+    profile_load();
+    art_init();
+
+    char missing[512];
+    int artMissing = art_missing(missing, sizeof missing);
+    if (artMissing)
+        fprintf(stderr, "bashed-earth: %d art file%s missing under %s (%s); drawing plain stand-ins\n",
+                artMissing, artMissing == 1 ? "" : "s", art_root(), missing);
 
     int w, h;
     if (!term_init(&w, &h)) {
@@ -529,10 +781,14 @@ static int run(void)
     srand((unsigned)time(NULL));
     G.W = w;
     G.H = h;
+    G.inlineFrames = term_inline_frames();
     render_init(w, h);
     sound_init();
-    sound_set_enabled(G.soundOn);
+    profile_apply_settings();
+    game_on_match_over = ui_match_over;
+    game_on_match_start = ui_match_start;
     game_reset_to_start();
+    ui_open(SCR_TITLE);
 
     const double FRAME_MS = 1000.0 / 30;   /* 30 fps render, 60 Hz logic */
     double next = now_ms();
@@ -541,12 +797,37 @@ static int run(void)
         int key;
         while ((key = term_poll_key()) != -1)
             game_handle_key(key);
+        int ax, ay;
+        unsigned pressed, held;
+        term_poll_gamepads(&ax, &ay, &pressed, &held);
+        ui_pad(pressed, held, ax, ay);
 
+        /* a resize: menus take the new size at once; a match keeps its
+         * field and is letterboxed into the window until it ends */
+        int nw, nh;
+        if (term_check_resize(&nw, &nh)) {
+            if (G.gameState == GS_START) {
+                G.W = nw;
+                G.H = nh;
+                render_init(nw, nh);
+            } else {
+                render_set_output(nw, nh);
+            }
+        }
+        if (G.gameState == GS_START && (render_width() != render_out_width() ||
+                                        render_height() != render_out_height())) {
+            G.W = render_out_width();
+            G.H = render_out_height();
+            render_init(G.W, G.H);
+        }
+
+        ui_tick((float)FRAME_MS);
         game_tick();
         game_tick();
+        if (G.profileDirty && profile_save_ok()) profile_save();
 
         render_frame();
-        term_present(render_fb(), G.W, G.H);
+        term_present(render_fb(), render_out_width(), render_out_height());
 
         next += FRAME_MS;
         double wait = next - now_ms();
@@ -554,8 +835,10 @@ static int run(void)
         sleep_ms(wait);
     }
 
+    if (G.profileDirty) profile_save();
     sound_shutdown();
     render_shutdown();
+    art_shutdown();
     return 0;
 }
 
@@ -581,12 +864,33 @@ static bool parse_matches_arg(const char *text, int *value)
     return true;
 }
 
+int unit_test(void);
+
+static void usage(void)
+{
+    printf("bashed-earth %s - turn-based artillery for kitty-graphics terminals\n\n"
+           "usage: bashed-earth [option]\n"
+           "  (no option)              play\n"
+           "  --help                   this text\n"
+           "  --version                print the version\n"
+           "  --selftest [seed [n]]    play n headless CPU matches and check invariants\n"
+           "  --render-test [seed [dir]]  write every screen as render_*.ppm\n"
+           "  --menu-test              drive the menus headless\n"
+           "  --neural-test            check the neural gunner\n"
+           "  --unit-test              rules, economy, campaign and profile checks\n\n"
+           "Environment: BASHED_EARTH_ASSETS (asset folder), BASHED_EARTH_SKIP_PROBE,\n"
+           "BASHED_EARTH_RENDER_SIZE=WxH (render test). Progress is kept under\n"
+           "$XDG_DATA_HOME/bashed-earth.\n", BASHED_EARTH_VERSION);
+}
+
 int main(int argc, char **argv)
 {
-    if (argc > 1 && strcmp(argv[1], "--version") && !strncmp(argv[1], "--", 2))
+    if (argc > 1 && strcmp(argv[1], "--version") && strcmp(argv[1], "--help") && !strncmp(argv[1], "--", 2))
         isolate_config();
-    if (argc > 1 && !strcmp(argv[1], "--neural-test")) return neural_test();
-    if (argc > 1 && !strcmp(argv[1], "--menu-test")) return menu_test();
+    if (argc == 2 && !strcmp(argv[1], "--neural-test")) return neural_test();
+    if (argc == 2 && !strcmp(argv[1], "--menu-test")) return menu_test();
+    if (argc == 2 && !strcmp(argv[1], "--unit-test")) return unit_test();
+    if (argc == 2 && !strcmp(argv[1], "--help")) { usage(); return 0; }
     if (argc > 1 && !strcmp(argv[1], "--selftest")) {
         unsigned seed = 1337;
         int matches = 3;
@@ -599,14 +903,15 @@ int main(int argc, char **argv)
     }
     if (argc > 1 && !strcmp(argv[1], "--render-test")) {
         unsigned seed = 1337;
-        if (argc > 3 || (argc > 2 && !parse_uint_arg(argv[2], &seed))) {
+        if (argc > 4 || (argc > 2 && !parse_uint_arg(argv[2], &seed))) {
             fprintf(stderr, "bashed-earth: invalid --render-test arguments\n");
             return 2;
         }
+        if (argc > 3) render_dir = argv[3];
         return render_test(seed);
     }
     if (argc == 2 && !strcmp(argv[1], "--version")) {
-        printf("bashed-earth 1.0.0\n");
+        printf("bashed-earth %s\n", BASHED_EARTH_VERSION);
         return 0;
     }
     if (argc > 1) {
