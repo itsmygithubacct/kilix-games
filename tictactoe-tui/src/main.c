@@ -7,8 +7,9 @@
 #include <string.h>
 #include <strings.h>
 #include <time.h>
+#include <unistd.h>
 
-#define VERSION "0.1.0"
+#define VERSION "0.2.0"
 
 static long long now_ms(void)
 {
@@ -503,11 +504,34 @@ static int parse_named(const char *text, const char *const *names, int count)
     return -1;
 }
 
+/* --graphical: hand over to the graphical edition installed beside this
+ * binary (or on PATH), passing the remaining arguments through. */
+static int run_graphical(char **argv)
+{
+    char self[4096], path[4200];
+    ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
+    argv[0] = "tictactoe-gfx";
+    if (n > 0) {
+        self[n] = 0;
+        char *slash = strrchr(self, '/');
+        if (slash) {
+            *slash = 0;
+            snprintf(path, sizeof path, "%s/tictactoe-gfx", self);
+            execv(path, argv);
+        }
+    }
+    execvp("tictactoe-gfx", argv);
+    fprintf(stderr, "tictactoe-tui: cannot start tictactoe-gfx (build it with make)\n");
+    return 1;
+}
+
 static void usage(void)
 {
     puts("tictactoe-tui - tic-tac-toe in this terminal, against a trained network\n"
          "\nusage: tictactoe-tui [--x P] [--o P] [--level L] [--first F]\n"
          "  P: human|neural|random   L: easy|normal|perfect   F: x|alternate\n"
+         "\n  --graphical [ARGS]  start the graphical edition (tictactoe-gfx) instead;\n"
+         "                      it needs a terminal with Kitty graphics\n"
          "\ntests:\n"
          "  --rules-test      rules, solver, menus and turn handling\n"
          "  --neural-test     prove the network plays perfectly; level ordering\n"
@@ -528,6 +552,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[1], "--rules-test")) return rules_test();
         if (!strcmp(argv[1], "--neural-test")) return neural_test();
         if (!strcmp(argv[1], "--render-test")) return render_test();
+        if (!strcmp(argv[1], "--graphical")) return run_graphical(argv + 1);
     }
     for (int i = 1; i < argc; i += 2) {
         const char *value = i + 1 < argc ? argv[i + 1] : NULL;

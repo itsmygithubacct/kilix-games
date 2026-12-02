@@ -23,7 +23,7 @@ self-test argument parsing and the command-line tests.
 | [chess-bash](chess-bash/) | Animated isometric chess | C |
 | [kilix-rancher](kilix-rancher/) | Creature-raising game | C |
 | [kilix-fishtank](kilix-fishtank/) | Arcade-style virtual fishtank | C |
-| [tictactoe-tui](tictactoe-tui/) | Tic-tac-toe in the terminal it runs from, with a trained neural opponent | C |
+| [tictactoe-tui](tictactoe-tui/) | Tic-tac-toe and four relatives in a lantern-lit garden (Kitty graphics), plus a text edition with a trained neural opponent | C |
 
 Ten of the C games moved here from their own repositories with their full
 history; solitaire-tui and tictactoe-tui were started here. The old repositories
@@ -99,9 +99,9 @@ this repository and names each game's directory and binary.
 
 The graphical games draw with soft-raster, present frames through the Kitty
 graphics protocol and play sound through pcm-mixer, all supplied by
-kilix-game-kit, as does kilix-solitaire, solitaire-tui's graphical edition;
-solitaire-tui's curses edition is pure Python, and tictactoe-tui runs
-in text mode in the terminal it starts from. Six of the C games (bashed-earth,
+kilix-game-kit. Solitaire offers both Python curses and graphical editions.
+Tic-Tac-Toe builds the text executable `tictactoe-tui` and the graphical
+executable `tictactoe-gfx`. Six of the C games (bashed-earth,
 joustix, kilix-brokeout, kilix-lander, kilix-pong and tictactoe-tui) ship a small
 trained neural player that runs inside the game through kilix-game-kit's
 policy-network runtime, with its provenance in the game's

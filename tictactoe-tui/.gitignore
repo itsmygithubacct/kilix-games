@@ -1,8 +1,10 @@
 # Build output
 /tictactoe-tui
+/tictactoe-gfx
 src/*.o
+gfx/*.o
 /build/
 
-# Python caches from tools/neural
+# Python caches from tools/
 __pycache__/
 *.py[cod]
