@@ -21,5 +21,11 @@ enum {
 int  font_text_width(const char *text);
 bool font_has_glyph(unsigned char ch);
 void font_draw(Canvas *c, int x, int y, const char *text, uint32_t rgb);
+/* Integer-scaled face: each glyph cell is FONT_ADVANCE*scale wide and
+ * FONT_CAP_H*scale tall. */
+void font_draw_scaled(Canvas *c, int x, int y, const char *text, uint32_t rgb,
+                      int scale);
+/* Seven source rows of a glyph (bit 6 = leftmost column). */
+const uint8_t *font_glyph_rows(unsigned char ch);
 
 #endif

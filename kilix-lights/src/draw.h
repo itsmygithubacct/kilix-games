@@ -43,6 +43,16 @@ void draw_blend_rect(Canvas *c, int x, int y, int w, int h, uint32_t rgb,
 void draw_blend_disc(Canvas *c, int cx, int cy, int r, uint32_t rgb,
                      unsigned alpha);
 
+/* Mix a towards b by t/255. */
+uint32_t draw_mix(uint32_t a, uint32_t b, unsigned t);
+/* Additive radial light: rgb * strength/255 * (1 - d/r)^2, clamped. */
+void draw_glow(Canvas *c, int cx, int cy, int r, uint32_t rgb,
+               unsigned strength);
+/* Multiply every pixel of the rectangle by keep/255 (darken). */
+void draw_darken(Canvas *c, int x, int y, int w, int h, unsigned keep);
+/* Filled convex or star polygon via an even-odd scan of its bounds. */
+void draw_polygon(Canvas *c, const int *xy, int points, uint32_t rgb);
+
 void draw_dither(Canvas *c, int x, int y, int w, int h, uint32_t a,
                  uint32_t b);
 void draw_disc(Canvas *c, int cx, int cy, int r, uint32_t rgb);

@@ -2,6 +2,7 @@
 #include "art.h"
 
 #include "draw.h"
+#include "paths.h"
 #include "soft_raster.h"
 
 #include <limits.h>
@@ -16,65 +17,27 @@
 
 enum { SWITCH_W = 96, SWITCH_H = 96 };
 
-static sr_canvas room;
+static const char *const backdrop_files[BACKDROP_COUNT] = {
+    "title.ppm", "room.ppm", "greenhouse.ppm", "observatory.ppm",
+    "theatre.ppm", "power-station.ppm"
+};
+/* Fallback gradients when a backdrop is missing: top, bottom. */
+static const uint32_t backdrop_fallback[BACKDROP_COUNT][2] = {
+    {0x0d1f2c, 0x1c140e}, {0x14252a, 0x20170f}, {0x18291d, 0x1d1a12},
+    {0x111531, 0x1a1028}, {0x2a0f14, 0x1b0c0a}, {0x0f2a2a, 0x10161c}
+};
+
+static sr_canvas backdrops[BACKDROP_COUNT];
 static sr_canvas switch_rgb;
 static sr_canvas switch_mask;
 static bool loaded;
-
-static bool copy_string(char *dst, size_t size, const char *src)
-{
-    int n;
-    if (dst == NULL || size == 0 || src == NULL) return false;
-    n = snprintf(dst, size, "%s", src);
-    return n >= 0 && (size_t)n < size;
-}
-
-static bool join_path(char *dst, size_t size, const char *a, const char *b)
-{
-    size_t nleft;
-    int n;
-    if (dst == NULL || a == NULL || b == NULL) return false;
-    nleft = strlen(a);
-    n = snprintf(dst, size, "%s%s%s", a,
-                 nleft > 0 && a[nleft - 1] == '/' ? "" : "/", b);
-    return n >= 0 && (size_t)n < size;
-}
-
-static bool dirname_of(const char *path, char *dst, size_t size)
-{
-    const char *slash;
-    size_t n;
-    if (path == NULL || path[0] == '\0') return false;
-    slash = strrchr(path, '/');
-    if (slash == NULL) return copy_string(dst, size, ".");
-    n = (size_t)(slash - path);
-    if (n == 0) return copy_string(dst, size, "/");
-    if (n + 1u > size) return false;
-    memcpy(dst, path, n);
-    dst[n] = '\0';
-    return true;
-}
-
-static bool executable_path(const char *argv0, char *dst, size_t size)
-{
-    char resolved[PATH_MAX];
-#if defined(__linux__)
-    ssize_t n = readlink("/proc/self/exe", resolved, sizeof resolved - 1u);
-    if (n > 0 && (size_t)n < sizeof resolved) {
-        resolved[n] = '\0';
-        return copy_string(dst, size, resolved);
-    }
-#endif
-    if (argv0 != NULL && strchr(argv0, '/') != NULL &&
-        realpath(argv0, resolved) != NULL)
-        return copy_string(dst, size, resolved);
-    return false;
-}
+static int loaded_backdrops;
 
 static bool load_bundle_from(const char *directory, bool verbose)
 {
     char path[PATH_MAX];
     sr_canvas new_room = {0};
+    int extra = 0;
     sr_canvas new_switch = {0};
     sr_canvas new_mask = {0};
     size_t clear = 0;
@@ -82,15 +45,15 @@ static bool load_bundle_from(const char *directory, bool verbose)
     size_t partial = 0;
     bool ok = true;
 
-    if (!join_path(path, sizeof path, directory, "room.ppm") ||
+    if (!paths_join(path, sizeof path, directory, "room.ppm") ||
         !sr_load_ppm(&new_room, path) || new_room.w != CANVAS_W ||
         new_room.h != CANVAS_H)
         ok = false;
-    if (ok && (!join_path(path, sizeof path, directory, "switch.ppm") ||
+    if (ok && (!paths_join(path, sizeof path, directory, "switch.ppm") ||
                !sr_load_ppm(&new_switch, path) ||
                new_switch.w != SWITCH_W || new_switch.h != SWITCH_H))
         ok = false;
-    if (ok && (!join_path(path, sizeof path, directory, "switch-mask.ppm") ||
+    if (ok && (!paths_join(path, sizeof path, directory, "switch-mask.ppm") ||
                !sr_load_ppm(&new_mask, path) || new_mask.w != SWITCH_W ||
                new_mask.h != SWITCH_H))
         ok = false;
@@ -118,35 +81,42 @@ static bool load_bundle_from(const char *directory, bool verbose)
         sr_canvas_free(&new_mask);
         return false;
     }
-    room = new_room;
+    backdrops[BACKDROP_WORKSHOP] = new_room;
     switch_rgb = new_switch;
     switch_mask = new_mask;
     loaded = true;
+    /* The other rooms are optional at run time: a missing one falls back
+     * to a gradient, and --asset-test reports it. */
+    for (int i = 0; i < BACKDROP_COUNT; i++) {
+        sr_canvas extra_room = {0};
+        if (i == BACKDROP_WORKSHOP) continue;
+        if (paths_join(path, sizeof path, directory, backdrop_files[i]) &&
+            sr_load_ppm(&extra_room, path) && extra_room.w == CANVAS_W &&
+            extra_room.h == CANVAS_H) {
+            backdrops[i] = extra_room;
+            extra++;
+        } else {
+            sr_canvas_free(&extra_room);
+            if (verbose)
+                fprintf(stderr, "art: %s missing or malformed\n",
+                        backdrop_files[i]);
+        }
+    }
+    loaded_backdrops = 1 + extra;
     if (verbose)
-        printf("art: loaded generated workshop and switch from %s\n",
-               directory);
+        printf("art: loaded %d rooms and the switch from %s\n",
+               loaded_backdrops, directory);
     return true;
 }
 
 static bool try_asset_locations(const char *argv0, bool verbose)
 {
-    char executable[PATH_MAX];
+    char root[PATH_MAX];
     char directory[PATH_MAX];
-    char candidate[PATH_MAX];
-    const char *override = getenv("KILIX_LIGHTS_ASSETS");
-
-    if (override != NULL && override[0] != '\0') {
-        if (load_bundle_from(override, verbose)) return true;
-        if (join_path(candidate, sizeof candidate, override, "art") &&
-            load_bundle_from(candidate, verbose))
-            return true;
-    }
-    if (executable_path(argv0, executable, sizeof executable) &&
-        dirname_of(executable, directory, sizeof directory) &&
-        join_path(candidate, sizeof candidate, directory, "../assets/art") &&
-        load_bundle_from(candidate, verbose))
-        return true;
-    return load_bundle_from("assets/art", verbose);
+    if (!paths_assets_root(argv0, root, sizeof root) ||
+        !paths_join(directory, sizeof directory, root, "art"))
+        return false;
+    return load_bundle_from(directory, verbose);
 }
 
 bool art_init(const char *argv0, bool verbose)
@@ -161,7 +131,8 @@ bool art_init(const char *argv0, bool verbose)
 
 void art_shutdown(void)
 {
-    sr_canvas_free(&room);
+    for (int i = 0; i < BACKDROP_COUNT; i++) sr_canvas_free(&backdrops[i]);
+    loaded_backdrops = 0;
     sr_canvas_free(&switch_rgb);
     sr_canvas_free(&switch_mask);
     loaded = false;
@@ -175,9 +146,11 @@ bool art_ready(void)
 bool art_validate(const char *argv0, bool verbose)
 {
     bool was_loaded = loaded;
+    bool complete;
     if (!was_loaded && !art_init(argv0, verbose)) return false;
+    complete = loaded_backdrops == BACKDROP_COUNT;
     if (!was_loaded) art_shutdown();
-    return true;
+    return complete;
 }
 
 static uint8_t mix_channel(uint8_t a, uint8_t b, unsigned alpha)
@@ -201,19 +174,24 @@ static void blend_pixel(Canvas *canvas, int x, int y, uint32_t rgb,
         0xff000000u | ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
 }
 
-void art_draw_room(Canvas *canvas)
+void art_draw_backdrop(Canvas *canvas, Backdrop which)
 {
+    int index = iclampi((int)which, 0, BACKDROP_COUNT - 1);
     if (canvas == NULL || canvas->px == NULL) return;
-    if (loaded) {
-        memcpy(canvas->px, room.px,
+    if (backdrops[index].px != NULL) {
+        memcpy(canvas->px, backdrops[index].px,
                (size_t)CANVAS_W * CANVAS_H * sizeof canvas->px[0]);
         return;
     }
-    draw_gradient_v(canvas, 0, 0, CANVAS_W, CANVAS_H, 0x14252a, 0x20170f);
-    draw_round_rect(canvas, 38, 44, 410, 310, 12, 0x173238);
-    draw_frame(canvas, 38, 44, 410, 310, 3, 0xb5843a);
-    draw_round_rect(canvas, 456, 62, 104, 278, 10, 0x173238);
-    draw_frame(canvas, 456, 62, 104, 278, 3, 0xb5843a);
+    draw_gradient_v(canvas, 0, 0, CANVAS_W, CANVAS_H,
+                    backdrop_fallback[index][0], backdrop_fallback[index][1]);
+    for (int y = 0; y < CANVAS_H; y += 4)
+        draw_blend_rect(canvas, 0, y, CANVAS_W, 1, 0x000000, 18u);
+}
+
+void art_draw_room(Canvas *canvas)
+{
+    art_draw_backdrop(canvas, BACKDROP_WORKSHOP);
 }
 
 static unsigned mask_at_scaled(int dx, int dy, int size)
@@ -242,20 +220,27 @@ bool art_switch_hit(int x, int y, int size, int px, int py)
     return mask_at_scaled(dx, dy, size) >= 96u;
 }
 
-static uint32_t tinted(uint32_t rgb, bool on, bool pressed)
+static unsigned lerp_channel(unsigned a, unsigned b, float t)
+{
+    return (unsigned)((float)a + ((float)b - (float)a) * t + 0.5f);
+}
+
+static uint32_t tinted(uint32_t rgb, float light, bool pressed)
 {
     unsigned r = (rgb >> 16) & 0xffu;
     unsigned g = (rgb >> 8) & 0xffu;
     unsigned b = rgb & 0xffu;
-    if (on) {
-        r = imini(255, (int)(r * 110u / 100u + 12u));
-        g = imini(255, (int)(g * 103u / 100u + 5u));
-        b = b * 78u / 100u;
-    } else {
-        r = r * 48u / 100u;
-        g = imini(255, (int)(g * 58u / 100u + 6u));
-        b = imini(255, (int)(b * 66u / 100u + 10u));
-    }
+    unsigned on_r = (unsigned)imini(255, (int)(r * 110u / 100u + 12u));
+    unsigned on_g = (unsigned)imini(255, (int)(g * 103u / 100u + 5u));
+    unsigned on_b = b * 78u / 100u;
+    unsigned off_r = r * 48u / 100u;
+    unsigned off_g = (unsigned)imini(255, (int)(g * 58u / 100u + 6u));
+    unsigned off_b = (unsigned)imini(255, (int)(b * 66u / 100u + 10u));
+    if (light < 0.0f) light = 0.0f;
+    if (light > 1.0f) light = 1.0f;
+    r = lerp_channel(off_r, on_r, light);
+    g = lerp_channel(off_g, on_g, light);
+    b = lerp_channel(off_b, on_b, light);
     if (pressed) {
         r = r * 72u / 100u;
         g = g * 72u / 100u;
@@ -265,9 +250,10 @@ static uint32_t tinted(uint32_t rgb, bool on, bool pressed)
 }
 
 void art_draw_switch(Canvas *canvas, int x, int y, int size,
-                     bool on, bool hover, bool focused, bool pressed)
+                     float light, bool hover, bool focused, bool pressed)
 {
     uint32_t halo = focused ? 0x9de8ffu : 0xf4c66au;
+    bool on = light >= 0.5f;
     if (canvas == NULL || canvas->px == NULL || size <= 0) return;
 
     if (!loaded) {
@@ -307,7 +293,7 @@ void art_draw_switch(Canvas *canvas, int x, int y, int size,
             unsigned alpha = switch_mask.px[source] & 0xffu;
             if (alpha == 0u) continue;
             blend_pixel(canvas, x + dx, y + dy,
-                        tinted(switch_rgb.px[source], on, pressed), alpha);
+                        tinted(switch_rgb.px[source], light, pressed), alpha);
         }
     }
 }
