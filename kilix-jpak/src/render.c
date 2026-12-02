@@ -1365,7 +1365,7 @@ static void draw_world(void)
     draw_particles(camx, camy);
     draw_ambient(camx, camy);
     apply_vignette(G.level.world == 1 ? 1.0f : .55f);
-    draw_hints(camx, camy);
+    if (G.state != GS_INTRO) draw_hints(camx, camy);
     if (G.flash > 0) rect(0, 0, (float)G.view_w, (float)G.view_h, G.flash_color, clampf(G.flash * 1.6f, 0, .5f));
 }
 

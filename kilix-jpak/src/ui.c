@@ -137,10 +137,11 @@ void ui_draw_title(void)
     int scale = H >= 260 ? 3 : 2;
     float col = W * .74f;
     float a = ease(G.state_timer * 1.5f);
-    logo(col, 8 + (1 - a) * -30, scale);
-    float my = 8 + 31 * scale + 10;
+    float top = H >= 240 ? 8 : 3;
+    logo(col, top + (1 - a) * -30, scale);
+    float my = top + 31 * scale + (H >= 240 ? 10 : 6);
     text_shadow_center(col, my - 2, "DEEP SALVAGE", 0xfde68a);
-    my += 20;
+    my += H >= 240 ? 20 : 15;
     char cont[32];
     int start = G.profile.unlocked;
     bool any = G.profile.total_clears > 0 || G.profile.unlocked > 0;
@@ -154,7 +155,7 @@ void ui_draw_title(void)
     }
     const char *items[TM_COUNT] = {cont, "WORLD MAP", "SETTINGS", "HOW TO PLAY", "RECORDS", "QUIT"};
     float iw = 120;
-    float step = H >= 240 ? 19 : 17;
+    float step = H >= 240 ? 19 : 15;
     for (int i = 0; i < TM_COUNT; i++) {
         float slide = (1 - ease(G.state_timer * 2.5f - i * .08f)) * 60;
         menu_item(col - iw / 2 + slide, my + i * step, iw, items[i], NULL, G.menu == i, true, i);
@@ -164,7 +165,7 @@ void ui_draw_title(void)
     rect(0, H - 18, W, 18, 0x05060c, .65f);
     text_small(W - text_width(best) - 6, H - 16, best, GOLD, 1);
     text_small(6, H - 16, "ARROWS + ENTER  /  MOUSE", INK, .9f);
-    text_small(W - text_width("V" KJ_VERSION) - 6, H - 32, "V" KJ_VERSION, MUTED, .8f);
+    if (H >= 240) text_small(W - text_width("V" KJ_VERSION) - 6, H - 32, "V" KJ_VERSION, MUTED, .8f);
 }
 
 /* ------------------------------------------------------------ map */
@@ -368,7 +369,7 @@ void ui_draw_help(void)
             "CRAWLER - STOMP OR SHOOT", "HOPPER - TWO HITS", "TURRET - AIMS AT YOU",
             "GLOW BAT - SWOOPS NEAR", "SPORE POD - DON'T STOMP", "SHELL BEETLE - SHOOT ITS BACK",
             "SENTINEL - SHOOT, NEVER STOMP", "DRIP CRYSTAL - FALLS WHEN BELOW"};
-        bool two = W >= 400;
+        bool two = W >= 600;
         for (int i = 0; i < 8; i++) {
             float x = px + 10 + (two ? (i / 4) * (pw / 2) : 0);
             float y = py + (two ? (i % 4) * (step * 1.6f) : i * step);
