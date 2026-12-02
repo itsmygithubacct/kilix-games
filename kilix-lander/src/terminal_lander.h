@@ -204,12 +204,18 @@ int  pilot_neural_action(void);
 bool pilot_tick(void);
 
 /* ---------- render.c ---------- */
+const char *asset_root(void);
+void render_click(int x, int y);
 void render_init(int w, int h);
 void render_shutdown(void);
 void render_frame(void);
 uint8_t *render_fb(void);
 
 /* ---------- term.c ---------- */
+void logbook_open(void);
+void logbook_sync(void);
+void logbook_close(void);
+void term_controller(double now, bool *up, bool *left, bool *right);
 bool term_init(int *outW, int *outH);
 void term_present(const uint8_t *rgba, int w, int h);
 int term_read_input(void);

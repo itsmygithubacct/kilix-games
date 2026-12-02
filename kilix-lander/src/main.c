@@ -377,6 +377,7 @@ static int render_test(unsigned seed)
 
 static int sound_test(void)
 {
+    G.volume = 4;
     bool ok = sound_init();
     if (!ok)
         printf("sound-test: no supported audio sink found; game will run silent\n");
@@ -419,6 +420,7 @@ static int run_interactive(void)
     atexit(term_shutdown);
 
     game_init(w, h, (uint32_t)time(NULL));
+    logbook_open();
     render_init(w, h);
     sound_init();
 
@@ -448,14 +450,22 @@ static int run_interactive(void)
         bool left = term_key_down('a') || term_key_down(KITTYKB_KEY_LEFT);
         bool right = term_key_down('d') || term_key_down(KITTYKB_KEY_RIGHT);
 
+        bool burn, port, starboard;
+        term_controller(now_ms(), &burn, &port, &starboard);
+        if (!heldInput && (burn || port || starboard)) {
+            if (burn) game_handle_key(KEY_UP);
+            if (port) game_handle_key(KEY_LEFT);
+            if (starboard) game_handle_key(KEY_RIGHT);
+        }
         /* Two simulation ticks per frame; a computer pilot decides on each
            one, exactly as it was trained. */
         for (int tick = 0; tick < 2; tick++) {
-            if (!pilot_tick()) game_set_held_controls(heldInput, up, left, right);
+            if (!pilot_tick()) game_set_held_controls(heldInput, up || burn, left || port, right || starboard);
             game_tick();
         }
 
         render_frame();
+        logbook_sync();
         term_present(render_fb(), G.W, G.H);
 
         next += frameMs;
@@ -464,6 +474,8 @@ static int run_interactive(void)
         sleep_ms(wait);
     }
 
+    logbook_sync();
+    logbook_close();
     sound_shutdown();
     render_shutdown();
     game_shutdown();

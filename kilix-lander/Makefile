@@ -14,7 +14,7 @@ override CPPFLAGS += -D_DEFAULT_SOURCE -D_POSIX_C_SOURCE=200809L \
 CFLAGS  ?= -O2 -Wall -Wextra -std=c11
 LDLIBS   = $(KILIX_GAME_KIT_LDLIBS)
 
-SRC = src/main.c src/game.c src/pilot.c src/render.c src/term.c src/sound.c
+SRC = src/logbook.c src/main.c src/game.c src/pilot.c src/render.c src/term.c src/sound.c
 OBJ = $(SRC:.c=.o)
 BIN = terminal-lander
 SFX_ASSETS := $(sort $(wildcard assets/sfx/*.wav))

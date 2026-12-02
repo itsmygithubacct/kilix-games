@@ -207,6 +207,12 @@ static void sound_asset_paths_init(void)
         snprintf(sound_asset_root, sizeof sound_asset_root, "%s", candidate);
 }
 
+const char *asset_root(void)
+{
+    sound_asset_paths_init();
+    return sound_asset_root;
+}
+
 static bool variant_filename(const char *base, int variant, char *out, size_t size)
 {
     if (variant == 0) return snprintf(out, size, "%s", base) < (int)size;
