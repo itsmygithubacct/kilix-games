@@ -637,7 +637,13 @@ static void usage(void)
            "  --sound-test          offline-mix the click cue\n"
            "  --render-test DIR     write a review frame of every screen\n"
            "  --selftest [S] [N]    deterministic state soak\n"
-           "  --version             print version\n");
+           "  --version             print version\n"
+           "\n"
+           "environment:\n"
+           "  KILIX_LIGHTS_AUDIO=off       play silently\n"
+           "  KILIX_LIGHTS_ASSETS=DIR      use another assets directory\n"
+           "  KILIX_LIGHTS_DATA_DIR=/ABS   keep saves in /ABS/kilix-lights\n"
+           "                               (default $XDG_DATA_HOME/kilix-lights)\n");
 }
 
 int main(int argc, char **argv)

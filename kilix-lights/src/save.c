@@ -222,15 +222,16 @@ static bool open_store(kilixstate_store *store, const char *directory,
     return kilixstate_store_init(store, &options) == KILIXSTATE_OK;
 }
 
-static bool load_bytes(const char *directory, const char *filename,
-                       uint8_t *payload, size_t capacity, size_t *size)
+static SaveLoad load_bytes(const char *directory, const char *filename,
+                           uint8_t *payload, size_t capacity, size_t *size)
 {
     kilixstate_store store;
     kilixstate_result result;
-    if (!open_store(&store, directory, filename)) return false;
+    if (!open_store(&store, directory, filename)) return SAVE_UNREADABLE;
     result = kilixstate_load(&store, payload, capacity, size);
     kilixstate_store_close(&store);
-    return result == KILIXSTATE_OK;
+    if (result == KILIXSTATE_NOT_FOUND) return SAVE_MISSING;
+    return result == KILIXSTATE_OK ? SAVE_LOADED : SAVE_UNREADABLE;
 }
 
 static bool store_bytes(const char *directory, const char *filename,
@@ -244,14 +245,19 @@ static bool store_bytes(const char *directory, const char *filename,
     return result == KILIXSTATE_OK;
 }
 
-bool save_load_settings(Settings *settings, const char *directory)
+SaveLoad save_load_settings(Settings *settings, const char *directory)
 {
     uint8_t payload[PROGRESS_CAPACITY];
     size_t size = 0u;
+    SaveLoad status;
     settings_defaults(settings);
-    return load_bytes(directory, "settings.state", payload, sizeof payload,
-                      &size) &&
-           settings_decode(settings, payload, size);
+    status = load_bytes(directory, "settings.state", payload, sizeof payload,
+                        &size);
+    if (status == SAVE_LOADED && !settings_decode(settings, payload, size)) {
+        settings_defaults(settings);
+        status = SAVE_UNREADABLE;
+    }
+    return status;
 }
 
 bool save_store_settings(const Settings *settings, const char *directory)
@@ -261,14 +267,19 @@ bool save_store_settings(const Settings *settings, const char *directory)
                        settings_encode(settings, payload, sizeof payload));
 }
 
-bool save_load_progress(Progress *progress, const char *directory)
+SaveLoad save_load_progress(Progress *progress, const char *directory)
 {
     uint8_t payload[PROGRESS_CAPACITY];
     size_t size = 0u;
+    SaveLoad status;
     progress_defaults(progress);
-    return load_bytes(directory, "progress.state", payload, sizeof payload,
-                      &size) &&
-           progress_decode(progress, payload, size);
+    status = load_bytes(directory, "progress.state", payload, sizeof payload,
+                        &size);
+    if (status == SAVE_LOADED && !progress_decode(progress, payload, size)) {
+        progress_defaults(progress);
+        status = SAVE_UNREADABLE;
+    }
+    return status;
 }
 
 bool save_store_progress(const Progress *progress, const char *directory)
@@ -465,12 +476,20 @@ bool save_selftest(void)
     } else {
         return false;
     }
-    if (!save_store_settings(&s, path) || !save_load_settings(&s2, path) ||
-        memcmp(&s, &s2, sizeof s) != 0)
+    if (save_load_progress(&p2, path) != SAVE_MISSING) ok = false;
+    if (ok && (!save_store_settings(&s, path) ||
+               save_load_settings(&s2, path) != SAVE_LOADED ||
+               memcmp(&s, &s2, sizeof s) != 0))
         ok = false;
     if (ok && (!save_store_progress(&p, path) ||
-               !save_load_progress(&p2, path) ||
+               save_load_progress(&p2, path) != SAVE_LOADED ||
                !progress_equal(&p, &p2)))
+        ok = false;
+    /* A file from a newer version reads as unreadable, never as empty. */
+    bytes[0] = 0xffu;
+    if (ok && (!store_bytes(path, "settings.state", bytes, SETTINGS_SIZE) ||
+               save_load_settings(&s2, path) != SAVE_UNREADABLE ||
+               s2.master != 8u))
         ok = false;
     {
         /* Clean up: <path>/kilix-lights/{settings,progress}.state */

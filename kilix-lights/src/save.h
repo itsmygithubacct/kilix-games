@@ -60,11 +60,19 @@ bool settings_decode(Settings *settings, const uint8_t *in, size_t size);
 size_t progress_encode(const Progress *progress, uint8_t *out, size_t size);
 bool progress_decode(Progress *progress, const uint8_t *in, size_t size);
 
-/* Storage. `directory` NULL = default location. False on any failure; the
- * in-memory values are then left at their defaults (load) or unchanged. */
-bool save_load_settings(Settings *settings, const char *directory);
+/* Storage. `directory` NULL = default location. A load that does not return
+ * SAVE_LOADED leaves defaults in memory. SAVE_UNREADABLE means a file exists
+ * but cannot be used (corrupt, or from a newer version): callers must not
+ * overwrite it. Stores return false on any failure. */
+typedef enum SaveLoad {
+    SAVE_LOADED = 0,
+    SAVE_MISSING,
+    SAVE_UNREADABLE
+} SaveLoad;
+
+SaveLoad save_load_settings(Settings *settings, const char *directory);
 bool save_store_settings(const Settings *settings, const char *directory);
-bool save_load_progress(Progress *progress, const char *directory);
+SaveLoad save_load_progress(Progress *progress, const char *directory);
 bool save_store_progress(const Progress *progress, const char *directory);
 
 /* Progress rules shared by the game and the tests. */

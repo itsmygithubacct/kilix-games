@@ -63,13 +63,14 @@ static void apply_audio_settings(const App *app)
 
 static void save_settings(App *app)
 {
-    if (app->persist) (void)save_store_settings(&app->settings, NULL);
+    if (app->persist && !app->keep_settings_file)
+        (void)save_store_settings(&app->settings, app->data_dir);
 }
 
 static void save_progress(App *app)
 {
-    if (app->persist && app->progress_dirty &&
-        save_store_progress(&app->progress, NULL))
+    if (app->persist && !app->keep_progress_file && app->progress_dirty &&
+        save_store_progress(&app->progress, app->data_dir))
         app->progress_dirty = false;
 }
 
@@ -830,6 +831,7 @@ static void activate(App *app, int id)
     case BTN_YES:
         progress_defaults(&app->progress);
         app->progress_dirty = true;
+        app->keep_progress_file = false;   /* the player chose to replace it */
         save_progress(app);
         app->overlay = OVERLAY_NONE;
         toast(app, "PROGRESS RESET");
@@ -1360,9 +1362,14 @@ void app_init(App *app)
 
 void app_load(App *app, const char *data_dir)
 {
-    (void)save_load_settings(&app->settings, data_dir);
-    (void)save_load_progress(&app->progress, data_dir);
+    app->keep_settings_file =
+        save_load_settings(&app->settings, data_dir) == SAVE_UNREADABLE;
+    app->keep_progress_file =
+        save_load_progress(&app->progress, data_dir) == SAVE_UNREADABLE;
+    app->data_dir = data_dir;
     app->persist = true;
+    if (app->keep_progress_file)
+        toast(app, "SAVE UNREADABLE - PROGRESS WILL NOT BE SAVED");
     app->today = local_date();
     app->seed ^= (uint32_t)time(NULL);
     apply_audio_settings(app);

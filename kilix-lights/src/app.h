@@ -115,6 +115,9 @@ typedef struct App {
     Settings settings;
     Progress progress;
     bool persist;                 /* write saves (interactive only) */
+    bool keep_settings_file;      /* an unreadable file is left alone */
+    bool keep_progress_file;
+    const char *data_dir;         /* NULL = default location */
     bool progress_dirty;
     uint32_t today;               /* YYYYMMDD */
     uint32_t seed;
