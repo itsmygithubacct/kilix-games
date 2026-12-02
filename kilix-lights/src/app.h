@@ -118,8 +118,13 @@ typedef struct App {
     bool keep_settings_file;      /* an unreadable file is left alone */
     bool keep_progress_file;
     const char *data_dir;         /* NULL = default location */
+    double last_esc;              /* app->time of the last Esc key */
+    bool esc_fresh;               /* that Esc followed a quiet gap */
+    double save_retry;            /* seconds before retrying a failed save */
+    double date_check;            /* seconds before re-reading the date */
     bool progress_dirty;
     uint32_t today;               /* YYYYMMDD */
+    uint32_t daily_day;           /* the day the open daily belongs to */
     uint32_t seed;
 
     /* level select */
@@ -145,7 +150,8 @@ typedef struct App {
     bool demo;
     double idle;
     double demo_timer;
-    int demo_count;
+    int demo_count;               /* picks the room; never reset */
+    int demo_played;              /* boards shown this demo */
     /* presentation */
     Fx fx;
     double time;

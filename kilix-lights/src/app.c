@@ -14,10 +14,17 @@
 enum {
     DEMO_IDLE_SECONDS = 25,
     DEMO_PUZZLES = 3,
+    DATE_CHECK_SECONDS = 20,
+    SAVE_RETRY_SECONDS = 30,
     RUSH_HINT_PENALTY = 5
 };
 
 static const double RESULT_DELAY = 0.9;   /* cascade before the panel */
+/* Ignore keys briefly after a screen appears, for terminals that resend a
+ * held key as new presses instead of marking them as repeats. */
+static const double TITLE_ESC_GRACE = 0.7;
+static const double ESC_QUIET_GAP = 0.25;
+static const double RESULT_KEY_GRACE = 0.4;
 static const double STAR_TIMES[3] = {0.35, 0.65, 0.95};
 
 /* ---------------------------------------------------------------- utils */
@@ -69,9 +76,15 @@ static void save_settings(App *app)
 
 static void save_progress(App *app)
 {
-    if (app->persist && !app->keep_progress_file && app->progress_dirty &&
-        save_store_progress(&app->progress, app->data_dir))
+    if (!app->persist || app->keep_progress_file || !app->progress_dirty)
+        return;
+    if (save_store_progress(&app->progress, app->data_dir)) {
         app->progress_dirty = false;
+        app->save_retry = 0.0;
+    } else {
+        /* A read-only or full disk: try again later, not every frame. */
+        app->save_retry = SAVE_RETRY_SECONDS;
+    }
 }
 
 void app_save(App *app)
@@ -163,9 +176,13 @@ static int overlay_buttons(const App *app, Button *out, int capacity)
             {BTN_PAUSE_HELP, "HELP"}, {BTN_PAUSE_SETTINGS, "SETTINGS"},
             {BTN_TO_TITLE, "QUIT TO TITLE"}
         };
-        for (int i = 0; i < 5; i++)
-            add(out, &n, capacity, items[i].id, rect(156, 124 + i * 32, 140, 26),
-                items[i].label, i);
+        for (int i = 0; i < 5; i++) {
+            b = add(out, &n, capacity, items[i].id,
+                    rect(156, 124 + i * 32, 140, 26), items[i].label, i);
+            /* A solved Rush board is already banked: it cannot be replayed. */
+            if (b != NULL && items[i].id == BTN_RESTART)
+                b->enabled = !(app->game.mode == MODE_RUSH && app->game.won);
+        }
         return n;
     }
     if (app->screen == SCREEN_PLAY && app->overlay == OVERLAY_RESULT) {
@@ -463,7 +480,8 @@ void app_start_quick(App *app)
 void app_start_daily(App *app)
 {
     Puzzle puzzle;
-    levels_daily(app->today, &puzzle);
+    app->daily_day = app->today;
+    levels_daily(app->daily_day, &puzzle);
     enter_play(app, MODE_DAILY, 0, &puzzle);
 }
 
@@ -495,6 +513,7 @@ void app_start_demo(App *app)
 {
     app->demo = true;
     app->demo_count = (int)(app->seed % CHAPTER_COUNT);
+    app->demo_played = 0;
     demo_puzzle(app);
 }
 
@@ -616,9 +635,10 @@ static void on_win(App *app)
         break;
     }
     case MODE_DAILY: {
-        bool first = p->daily_last != app->today;
+        /* Credit the day the puzzle belongs to, even past midnight. */
+        bool first = p->daily_last != app->daily_day;
         uint16_t previous = first ? 0u : p->daily_best_moves;
-        progress_record_daily(p, app->today, g->moves);
+        progress_record_daily(p, app->daily_day, g->moves);
         app->result_record = !first && g->moves < previous;
         break;
     }
@@ -648,8 +668,10 @@ static void hint(App *app)
         return;
     }
     if (app->game.mode == MODE_RUSH) {
-        app->rush_left -= RUSH_HINT_PENALTY;
-        if (app->rush_left < 1.0) app->rush_left = 1.0;
+        /* The penalty can bring the clock down to its last second, but
+         * never puts time back. */
+        app->rush_left = fmin(app->rush_left,
+                              fmax(1.0, app->rush_left - RUSH_HINT_PENALTY));
     }
     app->game.focus_cell = cell;
     sound_play(CUE_HINT, 0.7f, 1.0f, 0.0f);
@@ -915,8 +937,12 @@ static AppAction handle_play_key(App *app, uint32_t key)
     else if (key_is(key, 'r')) activate(app, BTN_RESET);
     else if (key_is(key, 'n')) activate(app, BTN_NEW);
     else if (key == '?' || key_is(key, 'h')) open_aside(app, SCREEN_HELP);
-    else if (key == '3' || key == '4' || key == '5' || key == '6' ||
-             key == '7') {
+    else if ((key == '3' || key == '4' || key == '5' || key == '6' ||
+              key == '7') && g->mode == MODE_RUSH) {
+        /* Leaving a run is done from the pause menu, which records it. */
+        sound_play(CUE_DENY, 0.6f, 1.0f, 0.0f);
+    } else if (key == '3' || key == '4' || key == '5' || key == '6' ||
+               key == '7') {
         app->settings.quick_size = (uint8_t)(key - '0');
         app->settings.quick_wiring = QUICK_PLUS;
         save_settings(app);
@@ -926,8 +952,27 @@ static AppAction handle_play_key(App *app, uint32_t key)
     return APP_CONTINUE;
 }
 
-static AppAction handle_key(App *app, uint32_t key)
+/* Held keys repeat only for movement and undo. A held Esc or Enter must
+ * never fall through to the next screen (backing out into a quit, or
+ * skipping a result panel into the next level). */
+static bool key_repeats(uint32_t key)
 {
+    return key == KEY_LEFT || key == KEY_RIGHT || key == KEY_UP ||
+           key == KEY_DOWN || key_is(key, 'w') || key_is(key, 'a') ||
+           key_is(key, 's') || key_is(key, 'd') || key_is(key, 'u') ||
+           key == KEY_BACKSPACE;
+}
+
+static AppAction handle_key(App *app, uint32_t key, bool repeat)
+{
+    if (key == KEY_ESCAPE) {
+        /* Esc quits from the title only after a quiet gap, so a held Esc
+         * (resent as fresh presses by terminals without repeat reporting)
+         * can back out of a screen but never carries on into a quit. */
+        app->esc_fresh = app->time - app->last_esc >= ESC_QUIET_GAP;
+        app->last_esc = app->time;
+    }
+    if (repeat && !key_repeats(key)) return APP_CONTINUE;
     app->captured_target = BTN_NONE;
     app->game.pressed_cell = -1;
     app->idle = 0.0;
@@ -971,6 +1016,7 @@ static AppAction handle_key(App *app, uint32_t key)
             app->result_time = 0.0;   /* skip the cascade */
             return APP_CONTINUE;
         }
+        if (app->result_time < RESULT_KEY_GRACE) return APP_CONTINUE;
         if (key == KEY_LEFT || key == KEY_UP) move_focus(app, -1);
         else if (key == KEY_RIGHT || key == KEY_DOWN || key == KEY_TAB)
             move_focus(app, 1);
@@ -984,7 +1030,13 @@ static AppAction handle_key(App *app, uint32_t key)
 
     switch (app->screen) {
     case SCREEN_TITLE:
-        if (key == KEY_ESCAPE) return APP_QUIT;
+        /* Terminals without repeat reporting resend a held Esc as fresh
+         * presses: one that arrives just after backing out is ignored. */
+        if (key == KEY_ESCAPE) {
+            if (app->screen_time >= TITLE_ESC_GRACE && app->esc_fresh)
+                return APP_QUIT;
+            return APP_CONTINUE;
+        }
         if (key == KEY_UP || key == KEY_LEFT) move_focus(app, -1);
         else if (key == KEY_DOWN || key == KEY_RIGHT || key == KEY_TAB)
             move_focus(app, 1);
@@ -1144,7 +1196,7 @@ AppAction app_handle(App *app, const input_event *event)
 {
     int target;
     if (event->kind == IN_KEY_DOWN || event->kind == IN_KEY_REPEAT)
-        return handle_key(app, event->key);
+        return handle_key(app, event->key, event->kind == IN_KEY_REPEAT);
     if (event->kind == IN_MOUSE_LEAVE) {
         app->mouse_in_view = false;
         app->hover_target = BTN_NONE;
@@ -1156,7 +1208,8 @@ AppAction app_handle(App *app, const input_event *event)
     if (event->kind == IN_FOCUS_LOST) {
         /* Switching away mid-puzzle pauses, so the Rush clock stops too. */
         if (app->screen == SCREEN_PLAY && app->overlay == OVERLAY_NONE &&
-            app->game.mode != MODE_DEMO && !app->game.won) {
+            app->game.mode != MODE_DEMO &&
+            (!app->game.won || app->game.mode == MODE_RUSH)) {
             app->overlay = OVERLAY_PAUSE;
             app->overlay_focus = 0;
         }
@@ -1293,7 +1346,7 @@ static void update_play(App *app, double dt)
             }
         } else if (g->won && g->win_time > 2.2) {
             app->demo_count++;
-            if (app->demo_count % DEMO_PUZZLES == 0) stop_demo(app);
+            if (++app->demo_played >= DEMO_PUZZLES) stop_demo(app);
             else demo_puzzle(app);
         }
     }
@@ -1332,7 +1385,18 @@ void app_update(App *app, double dt)
             transition(app, act_demo, 0);
         }
     }
-    if (app->progress_dirty && app->screen != SCREEN_PLAY) save_progress(app);
+    if (app->save_retry > 0.0) app->save_retry -= dt;
+    if (app->progress_dirty && app->screen != SCREEN_PLAY &&
+        app->save_retry <= 0.0)
+        save_progress(app);
+    if (app->persist) {
+        /* A session left open past midnight moves on to the new day. */
+        app->date_check -= dt;
+        if (app->date_check <= 0.0) {
+            app->date_check = DATE_CHECK_SECONDS;
+            app->today = local_date();
+        }
+    }
 }
 
 void app_draw(const App *app, Canvas *canvas)
@@ -1396,6 +1460,25 @@ static void send_key(App *app, uint32_t key)
     event.kind = IN_KEY_DOWN;
     event.key = key;
     (void)app_handle(app, &event);
+}
+
+static void send_repeat(App *app, uint32_t key)
+{
+    input_event event;
+    memset(&event, 0, sizeof event);
+    event.kind = IN_KEY_REPEAT;
+    event.key = key;
+    (void)app_handle(app, &event);
+}
+
+static bool solve_with_hints(App *app)
+{
+    while (!app->game.won) {
+        int cell = game_hint(&app->game);
+        if (cell < 0) return false;
+        press_cell(app, cell);
+    }
+    return true;
 }
 
 static void click(App *app, int id)
@@ -1552,6 +1635,74 @@ bool app_interaction_selftest(void)
     app_update(&app, RUSH_SECONDS + 60.0);
     if (app.screen != SCREEN_RUSH_END || app.progress.rush[0].score == 0u)
         return false;
+
+    /* A solved Rush board cannot be restarted and scored again. */
+    app_start_rush(&app);
+    if (!solve_with_hints(&app)) return false;
+    {
+        int score = app.rush_score;
+        activate(&app, BTN_MENU);
+        if (app.overlay != OVERLAY_PAUSE || button_enabled(&app, BTN_RESTART))
+            return false;
+        activate(&app, BTN_RESTART);
+        if (!app.game.won || app.rush_score != score) return false;
+        activate(&app, BTN_RESUME);
+        /* Focus loss during the pause between boards still pauses. */
+        {
+            input_event event;
+            memset(&event, 0, sizeof event);
+            event.kind = IN_FOCUS_LOST;
+            (void)app_handle(&app, &event);
+            if (app.overlay != OVERLAY_PAUSE) return false;
+            activate(&app, BTN_RESUME);
+        }
+        app_update(&app, 1.0);
+        /* Quick-size keys do not silently abandon a run. */
+        send_key(&app, '5');
+        if (app.game.mode != MODE_RUSH) return false;
+        /* A hint penalty never adds time. */
+        app.rush_left = 0.5;
+        hint(&app);
+        if (app.rush_left > 0.5) return false;
+    }
+
+    /* Held keys: Esc backing out of a screen must not then quit from the
+     * title, and a held Enter must not skip past the result panel. */
+    app_update(&app, 1.0);
+    app_open(&app, SCREEN_STATS);
+    {
+        input_event event;
+        memset(&event, 0, sizeof event);
+        event.kind = IN_KEY_DOWN;
+        event.key = KEY_ESCAPE;
+        if (app_handle(&app, &event) == APP_QUIT) return false;
+        for (int i = 0; i < 30; i++) app_update(&app, 1.0 / 60.0);
+        send_repeat(&app, KEY_ESCAPE);           /* kitty-style repeat */
+        if (app.screen != SCREEN_TITLE) return false;
+        /* Legacy terminals: the held key returns as presses ~30 ms apart. */
+        for (int i = 0; i < 90; i++) {
+            app_update(&app, 1.0 / 30.0);
+            if (app_handle(&app, &event) == APP_QUIT) return false;
+        }
+        /* Released, then pressed again: now it quits. */
+        app_update(&app, 0.5);
+        if (app_handle(&app, &event) != APP_QUIT) return false;
+    }
+    app_start_campaign(&app, 0);
+    if (!solve_with_hints(&app)) return false;
+    app_update(&app, 2.0);
+    for (int i = 0; i < 5; i++) send_repeat(&app, KEY_ENTER);
+    if (app.game.level != 0 || app.overlay != OVERLAY_RESULT) return false;
+
+    /* The idle demo shows exactly DEMO_PUZZLES boards, whatever the seed. */
+    for (uint32_t seed = 0u; seed < 5u; seed++) {
+        int frames = 0;
+        app.seed = seed;
+        app_start_demo(&app);
+        while (app.demo && frames++ < 60 * 300)
+            app_update(&app, 1.0 / 60.0);
+        if (app.demo || app.demo_played != DEMO_PUZZLES) return false;
+    }
 
     /* Quit is reported, not acted on. */
     app_open(&app, SCREEN_TITLE);
