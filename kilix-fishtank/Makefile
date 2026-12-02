@@ -13,7 +13,7 @@ override CPPFLAGS += -D_DEFAULT_SOURCE -D_POSIX_C_SOURCE=200809L \
 CFLAGS  ?= -O2 -Wall -Wextra -std=c11
 LDLIBS   = $(KILIX_GAME_KIT_LDLIBS)
 
-SRC = src/main.c src/game.c src/render.c src/term.c src/audio.c
+SRC = src/main.c src/game.c src/reef.c src/profile.c src/render.c src/term.c src/audio.c
 OBJ = $(SRC:.c=.o)
 BIN = kilix-fishtank
 

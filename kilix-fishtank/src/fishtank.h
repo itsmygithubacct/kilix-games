@@ -56,6 +56,7 @@ typedef struct {
     float wobble;
     float attackTimer;
     float biteTimer;
+    float rested;
     float attackX, attackY;
 } Fish;
 
@@ -165,8 +166,26 @@ typedef struct {
     uint32_t color;
 } Particle;
 
+typedef enum { TANK, RUSH } Mode;
+typedef enum { WATER, TITLE, LOGBOOK, OPTIONS, SUMMARY } Screen;
+typedef struct {
+    int record[3], species, awards, place[3], volume, difficulty, simple;
+} Profile;
+extern Profile P;
+extern const char *const species_names[FISH_SPECIES_COUNT];
+extern const char *const ornament_names[3];
+extern const char *const dive_names[3];
+extern const char *const difficulty_names[3];
+
 typedef struct {
     int W, H;
+    Mode mode;
+    Screen screen, returnScreen;
+    int choice, dive, ticksLeft, diveMask, progress, target, completed, ornament;
+    float rations;
+    int tideTicks, toastTicks;
+    const char *toast;
+    bool placing;
     int groundY;
     int waterY;
     float scale;
@@ -228,6 +247,21 @@ int game_count_sharks(void);
 int game_count_food(void);
 int game_count_ships(void);
 int game_count_cannonballs(void);
+
+void reef_start(Mode mode);
+void reef_bite(Fish *fish);
+void reef_tick(void);
+int reef_goal(void);
+bool reef_input(int key);
+int reef_count(int mask);
+float reef_tide_x(void);
+int reef_menu_row(int y);
+int reef_menu_top(void);
+int reef_menu_step(void);
+void profile_defaults(void);
+void profile_open(void);
+void profile_save(void);
+void profile_close(void);
 
 /* ---------- render.c ---------- */
 void render_init(int w, int h);
