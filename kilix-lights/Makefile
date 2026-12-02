@@ -9,7 +9,7 @@ STRIP   ?= strip
 TAR     ?= tar
 INSTALL ?= install
 
-VERSION ?= 1.0.0
+VERSION ?= 2.0.0
 SOURCE_DATE_EPOCH ?= 1784678400
 KILIX_GAME_KIT_DIR ?= third_party/kilix-game-kit
 # In the kilix-games monorepo the SDK is shared; build the kit per game so
@@ -73,6 +73,7 @@ run: $(BIN)
 prepare-assets:
 	python3 tools/prepare_assets.py
 	python3 tools/generate_lightswitch.py assets/sfx/light-switch.wav
+	python3 tools/generate_audio.py assets
 
 validate-assets: $(BIN)
 	python3 tools/validate_assets.py
@@ -86,6 +87,8 @@ check-headers:
 test-code: $(BIN)
 	./$(BIN) --version
 	./$(BIN) --rules-test
+	./$(BIN) --levels-test
+	./$(BIN) --save-test
 	./$(BIN) --input-test
 	./$(BIN) --interaction-test
 	./$(BIN) --sound-test
@@ -120,12 +123,15 @@ release-binary:
 dist: release-binary
 	rm -rf $(DIST_DIR) $(DIST_ARCHIVE)
 	$(INSTALL) -d $(DIST_DIR)/bin $(DIST_DIR)/assets/art \
-		$(DIST_DIR)/assets/sfx $(DIST_DIR)/docs $(DIST_DIR)/licenses
+		$(DIST_DIR)/assets/sfx $(DIST_DIR)/assets/music $(DIST_DIR)/docs \
+		$(DIST_DIR)/licenses
 	$(INSTALL) -m 0755 $(BIN) $(DIST_DIR)/bin/kilix-lights
-	$(INSTALL) -m 0644 README.md LICENSE THIRD_PARTY.md $(DIST_DIR)/
+	$(INSTALL) -m 0644 README.md LICENSE THIRD_PARTY.md CHANGELOG.md $(DIST_DIR)/
 	$(INSTALL) -m 0644 docs/ASSETS.md $(DIST_DIR)/docs/
 	$(INSTALL) -m 0644 assets/art/*.ppm $(DIST_DIR)/assets/art/
 	$(INSTALL) -m 0644 assets/sfx/*.wav $(DIST_DIR)/assets/sfx/
+	$(INSTALL) -m 0644 assets/music/*.wav $(DIST_DIR)/assets/music/
+	$(INSTALL) -m 0644 assets/PROVENANCE.md $(DIST_DIR)/docs/
 	$(INSTALL) -m 0644 $(KILIX_GAME_KIT_DIR)/LICENSE \
 		$(DIST_DIR)/licenses/kilix-game-kit.txt
 	$(INSTALL) -m 0644 $(KILIX_GAME_KIT_DIR)/third_party/kilix-state/LICENSE \
@@ -153,6 +159,7 @@ verify-dist: dist
 	 test "$$(find "$$d/$(DIST_NAME)/licenses" -type f | wc -l)" -eq 8; \
 	 test -r "$$d/$(DIST_NAME)/assets/art/room.ppm"; \
 	 test -r "$$d/$(DIST_NAME)/assets/sfx/light-switch.wav"; \
+	 test -r "$$d/$(DIST_NAME)/assets/music/workshop-loop.wav"; \
 	 echo "verify-dist: archive layout, assets, and 8 license notices are present"
 
 release-check:

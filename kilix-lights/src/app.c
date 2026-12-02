@@ -1,172 +1,1141 @@
-/* app.c - tactile switch board, sidebar controls, help, and victory UI. */
+/* app.c - screen flow, input, progression and effects triggers.
+ * Contract: src/app.h. Drawing lives in src/view.c. */
 #include "app.h"
 
 #include "art.h"
 #include "draw.h"
-#include "font.h"
 #include "sound.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 enum {
-    TARGET_NONE = -1,
-    TARGET_MODE_3 = 100,
-    TARGET_MODE_5,
-    TARGET_MODE_7,
-    TARGET_SOUND,
-    TARGET_HELP,
-    TARGET_NEW,
-    TARGET_RESET,
-    TARGET_UNDO
+    DEMO_IDLE_SECONDS = 25,
+    DEMO_PUZZLES = 3,
+    RUSH_HINT_PENALTY = 5
 };
 
-typedef struct Control {
-    int target;
-    GameRect rect;
-    const char *label;
-} Control;
+static const double RESULT_DELAY = 0.9;   /* cascade before the panel */
+static const double STAR_TIMES[3] = {0.35, 0.65, 0.95};
 
-static const Control controls[] = {
-    {TARGET_MODE_3, {438, 118, 100, 20}, "3X3 STARTER"},
-    {TARGET_MODE_5, {438, 142, 100, 20}, "5X5 CLASSIC"},
-    {TARGET_MODE_7, {438, 166, 100, 20}, "7X7 EXPERT"},
-    {TARGET_SOUND,  {438, 193, 100, 20}, "SOUND"},
-    {TARGET_HELP,   {438, 217, 100, 18}, "? HELP"},
-    {TARGET_NEW,    {438, 260, 100, 20}, "NEW PUZZLE"},
-    {TARGET_RESET,  {438, 285, 100, 20}, "RESET"},
-    {TARGET_UNDO,   {438, 310, 100, 20}, "UNDO"}
+/* ---------------------------------------------------------------- utils */
+
+static bool in_rect(GameRect r, int x, int y)
+{
+    return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+}
+
+static GameRect rect(int x, int y, int w, int h)
+{
+    GameRect r = {x, y, w, h};
+    return r;
+}
+
+GameRect app_board_area(void)
+{
+    return rect(BOARD_PANEL_X + 14, BOARD_PANEL_Y + 34, BOARD_PANEL_W - 28,
+                BOARD_PANEL_H - 46);
+}
+
+static uint32_t local_date(void)
+{
+    time_t now = time(NULL);
+    struct tm parts;
+    if (localtime_r(&now, &parts) == NULL) return 20260101u;
+    return (uint32_t)(parts.tm_year + 1900) * 10000u +
+           (uint32_t)(parts.tm_mon + 1) * 100u + (uint32_t)parts.tm_mday;
+}
+
+static void toast(App *app, const char *text)
+{
+    snprintf(app->toast, sizeof app->toast, "%s", text);
+    app->toast_time = 2.6;
+}
+
+static void apply_audio_settings(const App *app)
+{
+    sound_set_volumes(app->settings.master, app->settings.sfx,
+                      app->settings.music);
+    sound_set_enabled(!app->settings.muted);
+}
+
+static void save_settings(App *app)
+{
+    if (app->persist) (void)save_store_settings(&app->settings, NULL);
+}
+
+static void save_progress(App *app)
+{
+    if (app->persist && app->progress_dirty &&
+        save_store_progress(&app->progress, NULL))
+        app->progress_dirty = false;
+}
+
+void app_save(App *app)
+{
+    save_settings(app);
+    app->progress_dirty = true;
+    save_progress(app);
+}
+
+Backdrop app_backdrop(const App *app)
+{
+    Screen screen = app->screen;
+    if ((screen == SCREEN_HELP || screen == SCREEN_SETTINGS) &&
+        app->back_to_pause)
+        screen = SCREEN_PLAY;
+    if (screen == SCREEN_LEVELS)
+        return (Backdrop)(BACKDROP_WORKSHOP + app->chapter);
+    if (screen == SCREEN_PLAY) {
+        const PuzzleRules *r = &app->game.puzzle.rules;
+        if (app->game.mode == MODE_CAMPAIGN)
+            return (Backdrop)(BACKDROP_WORKSHOP +
+                              app->game.level / LEVELS_PER_CHAPTER);
+        if (app->game.mode == MODE_DEMO)
+            return (Backdrop)(BACKDROP_WORKSHOP +
+                              app->demo_count % CHAPTER_COUNT);
+        if (r->states == 3) return BACKDROP_THEATRE;
+        if (r->wrap) return BACKDROP_POWER;
+        if (r->wiring != WIRE_PLUS) return BACKDROP_OBSERVATORY;
+        if (rules_present(r) != rules_cells(r)) return BACKDROP_GREENHOUSE;
+        return app->game.mode == MODE_DAILY ? BACKDROP_GREENHOUSE :
+                                              BACKDROP_WORKSHOP;
+    }
+    return BACKDROP_TITLE;
+}
+
+/* ------------------------------------------------------------ buttons */
+
+static Button *add(Button *out, int *count, int capacity, int id, GameRect r,
+                   const char *label, int focus_index)
+{
+    Button *b;
+    if (*count >= capacity) return NULL;
+    b = &out[(*count)++];
+    memset(b, 0, sizeof *b);
+    b->id = id;
+    b->rect = r;
+    snprintf(b->label, sizeof b->label, "%s", label != NULL ? label : "");
+    b->focus_index = focus_index;
+    b->enabled = true;
+    return b;
+}
+
+static const char *const title_labels[TITLE_MENU_ITEMS] = {
+    "CAMPAIGN", "QUICK PLAY", "DAILY PUZZLE", "RUSH", "STATS", "SETTINGS",
+    "HELP", "QUIT"
 };
 
-enum { CONTROL_COUNT = (int)(sizeof controls / sizeof controls[0]) };
-
-static bool point_in(GameRect rect, int x, int y)
+static bool campaign_has_next(const App *app)
 {
-    return x >= rect.x && x < rect.x + rect.w &&
-           y >= rect.y && y < rect.y + rect.h;
+    int next = app->game.level + 1;
+    return app->game.mode == MODE_CAMPAIGN && next < LEVEL_COUNT &&
+           progress_level_unlocked(&app->progress, next);
 }
 
-static int mode_target(int size)
+static const char *const settings_labels[SETTINGS_ROWS] = {
+    "MASTER VOLUME", "EFFECTS VOLUME", "MUSIC VOLUME", "SOUND", "ANIMATION",
+    "SCREEN SHAKE", "SHOW TIMER", "TITLE DEMO", "RESET PROGRESS"
+};
+
+int app_buttons(const App *app, Button *out, int capacity)
 {
-    return size == 3 ? TARGET_MODE_3 :
-           (size == 5 ? TARGET_MODE_5 : TARGET_MODE_7);
+    return app_buttons_layer(app, app->overlay != OVERLAY_NONE ? 1 : 0, out,
+                             capacity);
 }
 
-void app_init(App *app)
+static int overlay_buttons(const App *app, Button *out, int capacity)
 {
-    memset(app, 0, sizeof *app);
-    game_init(&app->game);
-    app->hover_target = TARGET_NONE;
-    app->captured_target = TARGET_NONE;
+    int n = 0;
+    Button *b;
+
+    if (app->overlay == OVERLAY_CONFIRM) {
+        add(out, &n, capacity, BTN_YES, rect(222, 214, 90, 26), "YES", 0);
+        add(out, &n, capacity, BTN_NO, rect(328, 214, 90, 26), "NO", 1);
+        return n;
+    }
+    if (app->screen == SCREEN_PLAY && app->overlay == OVERLAY_PAUSE) {
+        static const struct { int id; const char *label; } items[] = {
+            {BTN_RESUME, "RESUME"}, {BTN_RESTART, "RESTART"},
+            {BTN_PAUSE_HELP, "HELP"}, {BTN_PAUSE_SETTINGS, "SETTINGS"},
+            {BTN_TO_TITLE, "QUIT TO TITLE"}
+        };
+        for (int i = 0; i < 5; i++)
+            add(out, &n, capacity, items[i].id, rect(156, 124 + i * 32, 140, 26),
+                items[i].label, i);
+        return n;
+    }
+    if (app->screen == SCREEN_PLAY && app->overlay == OVERLAY_RESULT) {
+        int y = 266;
+        if (app->game.mode == MODE_CAMPAIGN) {
+            const char *next_label =
+                (app->game.level + 1) % LEVELS_PER_CHAPTER == 0 ?
+                "NEXT ROOM" : "NEXT";
+            b = add(out, &n, capacity, BTN_NEXT, rect(88, y, 88, 26),
+                    next_label, 0);
+            if (b != NULL) b->enabled = campaign_has_next(app);
+            add(out, &n, capacity, BTN_RETRY, rect(182, y, 88, 26), "RETRY", 1);
+            add(out, &n, capacity, BTN_RESULT_MENU, rect(276, y, 88, 26),
+                "LEVELS", 2);
+        } else if (app->game.mode == MODE_QUICK) {
+            add(out, &n, capacity, BTN_NEW, rect(88, y, 88, 26), "NEW", 0);
+            add(out, &n, capacity, BTN_RETRY, rect(182, y, 88, 26), "RETRY", 1);
+            add(out, &n, capacity, BTN_RESULT_MENU, rect(276, y, 88, 26),
+                "MENU", 2);
+        } else {
+            add(out, &n, capacity, BTN_RETRY, rect(135, y, 88, 26), "RETRY", 0);
+            add(out, &n, capacity, BTN_RESULT_MENU, rect(229, y, 88, 26),
+                "MENU", 1);
+        }
+        return n;
+    }
+    return n;
+}
+
+static int screen_buttons(const App *app, Button *out, int capacity)
+{
+    int n = 0;
+    Button *b;
+
+    switch (app->screen) {
+    case SCREEN_TITLE:
+        if (app->demo) break;
+        for (int i = 0; i < TITLE_MENU_ITEMS; i++)
+            add(out, &n, capacity, BTN_CAMPAIGN + i,
+                rect(436, 160 + i * 27, 172, 23), title_labels[i], i);
+        break;
+    case SCREEN_PLAY: {
+        bool demo = app->game.mode == MODE_DEMO;
+        int y = 250;
+        if (demo) break;
+        b = add(out, &n, capacity, BTN_HINT, rect(SIDE_X + 10, y, 77, 24),
+                "T HINT", 0);
+        if (b != NULL) b->enabled = !app->game.won;
+        b = add(out, &n, capacity, BTN_UNDO, rect(SIDE_X + 91, y, 77, 24),
+                "U UNDO", 1);
+        if (b != NULL) b->enabled = app->game.history_len > 0 && !app->game.won;
+        b = add(out, &n, capacity, BTN_RESET, rect(SIDE_X + 10, y + 28, 77, 24),
+                "R RESET", 2);
+        if (b != NULL) b->enabled = app->game.moves > 0 && !app->game.won;
+        b = add(out, &n, capacity, BTN_NEW, rect(SIDE_X + 91, y + 28, 77, 24),
+                "N NEW", 3);
+        if (b != NULL) b->enabled = app->game.mode == MODE_QUICK;
+        add(out, &n, capacity, BTN_MENU, rect(SIDE_X + 10, y + 56, 158, 24),
+            "ESC MENU", 4);
+        break;
+    }
+    case SCREEN_LEVELS:
+        for (int c = 0; c < CHAPTER_COUNT; c++) {
+            static const char *const tabs[CHAPTER_COUNT] = {
+                "WORKSHOP", "GREENHOUSE", "OBSERVATORY", "THEATRE", "POWERHOUSE"
+            };
+            b = add(out, &n, capacity, BTN_CHAPTER0 + c,
+                    rect(22 + c * 120, 10, 116, 26), tabs[c], -1);
+            if (b != NULL) {
+                b->enabled = progress_chapter_unlocked(&app->progress, c);
+                b->active = c == app->chapter;
+                b->style = 1;
+            }
+        }
+        for (int i = 0; i < LEVELS_PER_CHAPTER; i++) {
+            int level = app->chapter * LEVELS_PER_CHAPTER + i;
+            b = add(out, &n, capacity, BTN_LEVEL0 + i,
+                    rect(22 + (i % 5) * 121, 104 + (i / 5) * 128, 112, 120),
+                    levels_name(level), i);
+            if (b != NULL) {
+                b->enabled = progress_level_unlocked(&app->progress, level);
+                b->style = 1;
+            }
+        }
+        add(out, &n, capacity, BTN_BACK, rect(22, 364, 96, 26), "ESC BACK",
+            LEVELS_PER_CHAPTER);
+        break;
+    case SCREEN_QUICK:
+        for (int row = 0; row < 3; row++) {
+            int y = 104 + row * 46;
+            b = add(out, &n, capacity, BTN_QROW0 + row, rect(80, y, 280, 34), "",
+                    row);
+            if (b != NULL) b->style = 1;
+            b = add(out, &n, capacity, BTN_QLEFT0 + row, rect(196, y + 5, 24, 24),
+                    "", -1);
+            if (b != NULL) b->style = 2;
+            b = add(out, &n, capacity, BTN_QRIGHT0 + row,
+                    rect(332, y + 5, 24, 24), "", -1);
+            if (b != NULL) b->style = 2;
+        }
+        add(out, &n, capacity, BTN_START, rect(250, 312, 140, 28),
+            "ENTER START", 3);
+        add(out, &n, capacity, BTN_BACK, rect(80, 312, 96, 28), "ESC BACK", 4);
+        break;
+    case SCREEN_SETTINGS:
+        for (int row = 0; row < SETTINGS_ROWS; row++) {
+            int y = 72 + row * 26;
+            b = add(out, &n, capacity, BTN_SROW0 + row, rect(110, y, 420, 24),
+                    settings_labels[row], row);
+            if (b != NULL) b->style = 1;
+            if (row == SETTINGS_ROWS - 1) continue;
+            b = add(out, &n, capacity, BTN_SLEFT0 + row, rect(352, y, 22, 24),
+                    "", -1);
+            if (b != NULL) b->style = 2;
+            b = add(out, &n, capacity, BTN_SRIGHT0 + row, rect(504, y, 22, 24),
+                    "", -1);
+            if (b != NULL) b->style = 2;
+        }
+        add(out, &n, capacity, BTN_BACK, rect(272, 340, 96, 26), "ESC BACK",
+            SETTINGS_ROWS);
+        break;
+    case SCREEN_STATS:
+        add(out, &n, capacity, BTN_BACK, rect(272, 340, 96, 26), "ESC BACK", 0);
+        break;
+    case SCREEN_HELP:
+        b = add(out, &n, capacity, BTN_HELP_PREV, rect(60, 340, 96, 26),
+                "< PREV", 0);
+        if (b != NULL) b->enabled = app->help_page > 0;
+        add(out, &n, capacity, BTN_BACK, rect(272, 340, 96, 26), "ESC BACK", 1);
+        b = add(out, &n, capacity, BTN_HELP_NEXT, rect(484, 340, 96, 26),
+                "NEXT >", 2);
+        if (b != NULL) b->enabled = app->help_page < HELP_PAGES - 1;
+        break;
+    case SCREEN_RUSH_END:
+        add(out, &n, capacity, BTN_RUSH_AGAIN, rect(214, 318, 100, 28),
+            "AGAIN", 0);
+        add(out, &n, capacity, BTN_RESULT_MENU, rect(326, 318, 100, 28),
+            "MENU", 1);
+        break;
+    default:
+        break;
+    }
+    return n;
+}
+
+int app_buttons_layer(const App *app, int layer, Button *out, int capacity)
+{
+    return layer == 0 ? screen_buttons(app, out, capacity) :
+                        overlay_buttons(app, out, capacity);
+}
+
+static int focus_count(const App *app)
+{
+    Button buttons[MAX_BUTTONS];
+    int n = app_buttons(app, buttons, MAX_BUTTONS);
+    int count = 0;
+    for (int i = 0; i < n; i++)
+        if (buttons[i].focus_index >= 0) count++;
+    return count;
+}
+
+static int button_for_focus(const App *app, int focus, Button *found)
+{
+    Button buttons[MAX_BUTTONS];
+    int n = app_buttons(app, buttons, MAX_BUTTONS);
+    for (int i = 0; i < n; i++)
+        if (buttons[i].focus_index == focus) {
+            if (found != NULL) *found = buttons[i];
+            return buttons[i].id;
+        }
+    return BTN_NONE;
+}
+
+static bool button_enabled(const App *app, int id)
+{
+    Button buttons[MAX_BUTTONS];
+    int n = app_buttons(app, buttons, MAX_BUTTONS);
+    for (int i = 0; i < n; i++)
+        if (buttons[i].id == id) return buttons[i].enabled;
+    return false;
 }
 
 int app_target_at(const App *app, int x, int y)
 {
-    if (app->game.help) {
-        GameRect close = {184, 292, 112, 24};
-        return point_in(close, x, y) ? TARGET_HELP : TARGET_NONE;
+    Button buttons[MAX_BUTTONS];
+    int n = app_buttons(app, buttons, MAX_BUTTONS);
+    /* Arrows sit on top of their rows: test them first. */
+    for (int pass = 0; pass < 2; pass++)
+        for (int i = 0; i < n; i++) {
+            if ((buttons[i].style == 2) != (pass == 0)) continue;
+            if (in_rect(buttons[i].rect, x, y)) return buttons[i].id;
+        }
+    if (app->screen == SCREEN_PLAY && app->overlay == OVERLAY_NONE &&
+        app->game.mode != MODE_DEMO && !app->game.won) {
+        const PuzzleRules *r = &app->game.puzzle.rules;
+        GameRect area = app_board_area();
+        for (int cell = 0; cell < r->w * r->h; cell++) {
+            GameRect c;
+            if (!rules_has_cell(r, cell)) continue;
+            c = board_cell_rect(r, area, cell);
+            if (art_switch_hit(c.x, c.y, c.w, x, y)) return cell;
+        }
     }
-
-    for (int i = 0; i < CONTROL_COUNT; i++)
-        if (point_in(controls[i].rect, x, y)) return controls[i].target;
-
-    if (app->game.won) {
-        GameRect next = {172, 250, 136, 25};
-        return point_in(next, x, y) ? TARGET_NEW : TARGET_NONE;
-    }
-
-    for (int cell = 0; cell < app->game.size * app->game.size; cell++) {
-        GameRect rect = game_cell_rect(&app->game, cell);
-        if (art_switch_hit(rect.x, rect.y, rect.w, x, y)) return cell;
-    }
-    return TARGET_NONE;
+    return BTN_NONE;
 }
 
-static void activate_cell(App *app, int cell)
+/* --------------------------------------------------------- transitions */
+
+static void begin_screen(App *app, Screen screen)
 {
-    bool ended_on = false;
-    if (game_activate(&app->game, cell, &ended_on))
-        sound_play_switch(ended_on);
+    app->screen = screen;
+    app->overlay = OVERLAY_NONE;
+    app->screen_time = 0.0;
+    app->hover_target = BTN_NONE;
+    app->captured_target = BTN_NONE;
 }
 
-static void activate_target(App *app, int target)
+typedef void (*Action)(App *app, int arg);
+
+static void transition(App *app, Action action, int arg)
 {
-    if (target >= 0 && target < MAX_CELLS) {
-        activate_cell(app, target);
+    if (app->settings.reduced_motion || app->fade_phase != 0) {
+        if (app->fade_phase != 0) {
+            /* Collapse an in-flight fade: finish it, then act. */
+            app->fade_phase = 0;
+            app->fade = 0.0;
+        }
+        action(app, arg);
         return;
     }
-    switch (target) {
-    case TARGET_MODE_3: game_set_size(&app->game, 3); break;
-    case TARGET_MODE_5: game_set_size(&app->game, 5); break;
-    case TARGET_MODE_7: game_set_size(&app->game, 7); break;
-    case TARGET_SOUND:
-        sound_set_enabled(!sound_is_enabled());
-        break;
-    case TARGET_HELP:
-        app->game.help = !app->game.help;
-        break;
-    case TARGET_NEW: game_new(&app->game); break;
-    case TARGET_RESET: game_reset(&app->game); break;
-    case TARGET_UNDO: (void)game_undo(&app->game); break;
-    default: break;
+    app->fade_phase = 1;
+    app->fade_action = action;
+    app->fade_arg = arg;
+}
+
+static void act_open(App *app, int screen)
+{
+    begin_screen(app, (Screen)screen);
+    if (screen == SCREEN_TITLE) {
+        app->focus = 0;
+        app->idle = 0.0;
+        app->demo = false;
+    } else if (screen == SCREEN_LEVELS) {
+        app->focus = app->level_focus;
+    } else if (screen == SCREEN_HELP) {
+        app->focus = 2;
+        app->help_time = 0.0;
+    } else {
+        app->focus = 0;
     }
 }
 
-static void move_focus(Game *game, int dx, int dy)
+void app_open(App *app, Screen screen)
 {
-    int row = game->focus_cell / game->size;
-    int col = game->focus_cell % game->size;
-    row = (row + dy + game->size) % game->size;
-    col = (col + dx + game->size) % game->size;
-    game->focus_cell = row * game->size + col;
-    game->keyboard_focus = true;
+    act_open(app, (int)screen);
+}
+
+static void go(App *app, Screen screen)
+{
+    transition(app, act_open, (int)screen);
+}
+
+/* ---------------------------------------------------------- play modes */
+
+static void enter_play(App *app, PlayMode mode, int level, const Puzzle *p)
+{
+    game_start(&app->game, mode, level, p);
+    begin_screen(app, SCREEN_PLAY);
+    app->result_stars = 0;
+    app->result_record = false;
+    app->result_time = 0.0;
+    app->unlocked_chapter = -1;
+    app->game.keyboard_focus = app->keyboard_mode;
+    fx_clear(&app->fx);
+}
+
+void app_start_campaign(App *app, int level)
+{
+    Puzzle puzzle;
+    if (!levels_campaign(level, &puzzle)) return;
+    app->chapter = level / LEVELS_PER_CHAPTER;
+    app->level_focus = level % LEVELS_PER_CHAPTER;
+    enter_play(app, MODE_CAMPAIGN, level, &puzzle);
+}
+
+void app_start_quick(App *app)
+{
+    Puzzle puzzle;
+    app->seed = app->seed * 1664525u + 1013904223u;
+    levels_quick(app->settings.quick_size, app->settings.quick_wiring,
+                 app->settings.quick_difficulty, app->seed, &puzzle);
+    enter_play(app, MODE_QUICK, 0, &puzzle);
+}
+
+void app_start_daily(App *app)
+{
+    Puzzle puzzle;
+    levels_daily(app->today, &puzzle);
+    enter_play(app, MODE_DAILY, 0, &puzzle);
+}
+
+void app_start_rush(App *app)
+{
+    Puzzle puzzle;
+    app->seed = app->seed * 1664525u + 1013904223u;
+    levels_rush(0, app->seed, &puzzle);
+    enter_play(app, MODE_RUSH, 0, &puzzle);
+    app->rush_left = RUSH_SECONDS;
+    app->rush_score = 0;
+    app->rush_solved = 0;
+    app->rush_rank = -1;
+    app->rush_popup = 0.0;
+    app->rush_next = 0.0;
+}
+
+static void demo_puzzle(App *app)
+{
+    static const int picks[CHAPTER_COUNT] = {7, 17, 26, 35, 44};
+    Puzzle puzzle;
+    int level = picks[app->demo_count % CHAPTER_COUNT];
+    if (!levels_campaign(level, &puzzle)) return;
+    enter_play(app, MODE_DEMO, level, &puzzle);
+    app->demo_timer = -0.8;
+}
+
+void app_start_demo(App *app)
+{
+    app->demo = true;
+    app->demo_count = (int)(app->seed % CHAPTER_COUNT);
+    demo_puzzle(app);
+}
+
+static void act_campaign(App *app, int level) { app_start_campaign(app, level); }
+static void act_quick(App *app, int arg) { (void)arg; app_start_quick(app); }
+static void act_daily(App *app, int arg) { (void)arg; app_start_daily(app); }
+static void act_rush(App *app, int arg) { (void)arg; app_start_rush(app); }
+static void act_demo(App *app, int arg) { (void)arg; app_start_demo(app); }
+
+static void act_rush_end(App *app, int arg)
+{
+    (void)arg;
+    begin_screen(app, SCREEN_RUSH_END);
+    app->focus = 0;
+}
+
+void app_finish_rush(App *app)
+{
+    app->rush_left = 0.0;
+    app->rush_rank = progress_record_rush(&app->progress,
+                                          (uint32_t)app->rush_score,
+                                          app->rush_solved, app->today);
+    app->progress_dirty = true;
+    save_progress(app);
+    sound_play(app->rush_rank == 0 ? CUE_UNLOCK : CUE_SOLVE, 0.8f, 1.0f, 0.0f);
+    transition(app, act_rush_end, 0);
+}
+
+static void stop_demo(App *app)
+{
+    app->demo = false;
+    act_open(app, SCREEN_TITLE);
+}
+
+/* -------------------------------------------------------------- winning */
+
+static void celebrate(App *app)
+{
+    const PuzzleRules *r = &app->game.puzzle.rules;
+    GameRect area = app_board_area();
+    uint32_t accent = levels_chapter(app_backdrop(app) - BACKDROP_WORKSHOP)->accent;
+    if (app->settings.reduced_motion) return;
+    for (int i = 0; i < r->w * r->h; i++) {
+        GameRect c;
+        if (!rules_has_cell(r, i)) continue;
+        c = board_cell_rect(r, area, i);
+        fx_motes(&app->fx, (float)(c.x + c.w / 2), (float)(c.y + c.h / 2), 2,
+                 accent);
+    }
+    if (app->settings.shake) fx_shake(&app->fx, 3.0f);
+}
+
+static void on_win(App *app)
+{
+    Game *g = &app->game;
+    Progress *p = &app->progress;
+    int chapter;
+    bool before;
+
+    celebrate(app);
+    if (g->mode == MODE_DEMO) {
+        sound_play(CUE_SOLVE, 0.5f, 1.0f, 0.0f);
+        return;
+    }
+    p->solved_total++;
+    p->presses_total += (uint32_t)g->moves;
+    p->hints_total += (uint32_t)g->hints;
+    if (g->moves <= g->puzzle.par && g->hints == 0) p->perfect_total++;
+    app->progress_dirty = true;
+
+    if (g->mode == MODE_RUSH) {
+        int points = levels_rush_points(g->puzzle.par, g->moves);
+        app->rush_score += points;
+        app->rush_solved++;
+        app->rush_left += RUSH_SOLVE_BONUS_SECONDS;
+        app->rush_last_points = points;
+        app->rush_popup = 1.4;
+        app->rush_next = 0.75;
+        sound_play(CUE_STAR, 0.8f, 1.0f + 0.04f * (float)imini(8, app->rush_solved),
+                   0.0f);
+        return;
+    }
+
+    sound_play(CUE_SOLVE, 0.9f, 1.0f, 0.0f);
+    app->result_stars = levels_stars(g->puzzle.par, g->moves, g->hints);
+    app->result_time = -RESULT_DELAY;
+    app->result_record = false;
+    app->unlocked_chapter = -1;
+    app->overlay = OVERLAY_RESULT;
+    app->overlay_focus = 0;
+
+    switch (g->mode) {
+    case MODE_CAMPAIGN: {
+        uint16_t previous = p->best_moves[g->level];
+        chapter = g->level / LEVELS_PER_CHAPTER;
+        before = progress_chapter_unlocked(p, chapter + 1);
+        (void)progress_record_level(p, g->level, g->moves, app->result_stars);
+        app->result_record = previous != 0u && g->moves < previous;
+        if (!before && progress_chapter_unlocked(p, chapter + 1)) {
+            char line[48];
+            app->unlocked_chapter = chapter + 1;
+            snprintf(line, sizeof line, "UNLOCKED: %s",
+                     levels_chapter(chapter + 1)->name);
+            toast(app, line);
+        }
+        if (!campaign_has_next(app)) app->overlay_focus = 1;
+        break;
+    }
+    case MODE_QUICK: {
+        uint16_t *best = &p->quick_best[g->puzzle.rules.w - 3]
+                                       [app->settings.quick_wiring];
+        int score = imaxi(0, g->moves - g->puzzle.par) + 1;
+        if (app->settings.quick_wiring == QUICK_WRAP)
+            best = &p->quick_best[app->settings.quick_size - 3][QUICK_WRAP];
+        if (*best == 0u || score < *best) {
+            app->result_record = *best != 0u;
+            *best = (uint16_t)score;
+        }
+        break;
+    }
+    case MODE_DAILY: {
+        bool first = p->daily_last != app->today;
+        uint16_t previous = first ? 0u : p->daily_best_moves;
+        progress_record_daily(p, app->today, g->moves);
+        app->result_record = !first && g->moves < previous;
+        break;
+    }
+    default:
+        break;
+    }
+    save_progress(app);
+}
+
+/* ------------------------------------------------------------ actions */
+
+static void press_cell(App *app, int cell)
+{
+    bool ended_on = false;
+    if (!game_press(&app->game, cell, &ended_on)) return;
+    sound_play_switch(ended_on);
+    if (app->game.won) on_win(app);
+}
+
+static void hint(App *app)
+{
+    int cell;
+    if (app->game.won || app->game.mode == MODE_DEMO) return;
+    cell = game_hint(&app->game);
+    if (cell < 0) {
+        sound_play(CUE_DENY, 0.7f, 1.0f, 0.0f);
+        return;
+    }
+    if (app->game.mode == MODE_RUSH) {
+        app->rush_left -= RUSH_HINT_PENALTY;
+        if (app->rush_left < 1.0) app->rush_left = 1.0;
+    }
+    app->game.focus_cell = cell;
+    sound_play(CUE_HINT, 0.7f, 1.0f, 0.0f);
+}
+
+static void adjust_quick(App *app, int row, int dir)
+{
+    Settings *s = &app->settings;
+    if (row == 0)
+        s->quick_size = (uint8_t)(3 + (s->quick_size - 3 + dir + 5) % 5);
+    else if (row == 1)
+        s->quick_wiring = (uint8_t)((s->quick_wiring + dir + QUICK_WIRING_COUNT) %
+                                    QUICK_WIRING_COUNT);
+    else if (row == 2)
+        s->quick_difficulty = (uint8_t)((s->quick_difficulty + dir + DIFF_COUNT) %
+                                        DIFF_COUNT);
+    sound_play(CUE_UI_MOVE, 0.8f, dir > 0 ? 1.1f : 0.95f, 0.0f);
+}
+
+static void adjust_setting(App *app, int row, int dir)
+{
+    Settings *s = &app->settings;
+    uint8_t *volume = row == 0 ? &s->master : (row == 1 ? &s->sfx :
+                      (row == 2 ? &s->music : NULL));
+    if (volume != NULL) {
+        int v = iclampi(*volume + dir, 0, VOLUME_STEPS);
+        if (v == *volume) {
+            sound_play(CUE_DENY, 0.5f, 1.0f, 0.0f);
+            return;
+        }
+        *volume = (uint8_t)v;
+    } else if (row == 3) {
+        s->muted = !s->muted;
+    } else if (row == 4) {
+        s->reduced_motion = !s->reduced_motion;
+        if (s->reduced_motion) fx_clear(&app->fx);
+    } else if (row == 5) {
+        s->shake = !s->shake;
+    } else if (row == 6) {
+        s->show_timer = !s->show_timer;
+    } else if (row == 7) {
+        s->attract = !s->attract;
+    } else {
+        return;
+    }
+    apply_audio_settings(app);
+    sound_play(CUE_UI_MOVE, 0.8f, dir > 0 ? 1.1f : 0.95f, 0.0f);
+    save_settings(app);
+}
+
+static void open_aside(App *app, Screen screen)
+{
+    /* Help and settings return to wherever they were opened from. */
+    app->back_to_pause = app->screen == SCREEN_PLAY;
+    app->back_screen = app->screen;
+    if (screen == SCREEN_HELP) app->help_page = 0;
+    act_open(app, (int)screen);
+}
+
+static void close_aside(App *app)
+{
+    if (app->back_to_pause) {
+        app->back_to_pause = false;
+        app->screen = SCREEN_PLAY;
+        app->overlay = OVERLAY_PAUSE;
+        app->overlay_focus = 0;
+        return;
+    }
+    act_open(app, app->back_screen == SCREEN_SETTINGS ||
+                  app->back_screen == SCREEN_HELP ? SCREEN_TITLE :
+                  app->back_screen);
+}
+
+static void act_levels_from_result(App *app, int arg)
+{
+    (void)arg;
+    act_open(app, SCREEN_LEVELS);
+}
+
+static void activate(App *app, int id)
+{
+    Game *g = &app->game;
+    if (id >= 0 && id < MAX_CELLS) {
+        press_cell(app, id);
+        return;
+    }
+    if (!button_enabled(app, id)) {
+        sound_play(CUE_DENY, 0.6f, 1.0f, 0.0f);
+        return;
+    }
+    if (id != BTN_QUIT) {
+        sound_play(id == BTN_BACK || id == BTN_RESUME || id == BTN_NO ?
+                   CUE_UI_BACK : CUE_UI_SELECT, 0.8f, 1.0f, 0.0f);
+    }
+    switch (id) {
+    case BTN_CAMPAIGN:
+        app->chapter = 0;
+        for (int c = CHAPTER_COUNT - 1; c >= 0; c--)
+            if (progress_chapter_unlocked(&app->progress, c)) {
+                app->chapter = c;
+                break;
+            }
+        /* Focus the first unsolved level of the newest chapter. */
+        app->level_focus = 0;
+        for (int i = 0; i < LEVELS_PER_CHAPTER; i++)
+            if (app->progress.stars[app->chapter * LEVELS_PER_CHAPTER + i] == 0u) {
+                app->level_focus = i;
+                break;
+            }
+        go(app, SCREEN_LEVELS);
+        break;
+    case BTN_QUICK: go(app, SCREEN_QUICK); break;
+    case BTN_DAILY: transition(app, act_daily, 0); break;
+    case BTN_RUSH: transition(app, act_rush, 0); break;
+    case BTN_STATS: go(app, SCREEN_STATS); break;
+    case BTN_SETTINGS: open_aside(app, SCREEN_SETTINGS); break;
+    case BTN_HELP: open_aside(app, SCREEN_HELP); break;
+    case BTN_QUIT: break;   /* handled by the caller */
+
+    case BTN_HINT: hint(app); break;
+    case BTN_UNDO:
+        if (!game_undo(g)) sound_play(CUE_DENY, 0.6f, 1.0f, 0.0f);
+        break;
+    case BTN_RESET: game_restart(g); break;
+    case BTN_NEW:
+        if (g->mode == MODE_QUICK) app_start_quick(app);
+        break;
+    case BTN_MENU:
+        app->overlay = OVERLAY_PAUSE;
+        app->overlay_focus = 0;
+        break;
+
+    case BTN_RESUME: app->overlay = OVERLAY_NONE; break;
+    case BTN_RESTART:
+        app->overlay = OVERLAY_NONE;
+        game_restart(g);
+        break;
+    case BTN_PAUSE_HELP: open_aside(app, SCREEN_HELP); break;
+    case BTN_PAUSE_SETTINGS: open_aside(app, SCREEN_SETTINGS); break;
+    case BTN_TO_TITLE:
+        if (g->mode == MODE_RUSH) {
+            app->overlay = OVERLAY_NONE;
+            app_finish_rush(app);
+        } else {
+            go(app, g->mode == MODE_CAMPAIGN ? SCREEN_LEVELS : SCREEN_TITLE);
+        }
+        break;
+
+    case BTN_NEXT: transition(app, act_campaign, g->level + 1); break;
+    case BTN_RETRY:
+        app->overlay = OVERLAY_NONE;
+        if (g->mode == MODE_DAILY || g->mode == MODE_CAMPAIGN ||
+            g->mode == MODE_QUICK)
+            game_restart(g);
+        break;
+    case BTN_RESULT_MENU:
+        if (app->screen == SCREEN_RUSH_END) go(app, SCREEN_TITLE);
+        else if (g->mode == MODE_CAMPAIGN)
+            transition(app, act_levels_from_result, 0);
+        else if (g->mode == MODE_QUICK) go(app, SCREEN_QUICK);
+        else go(app, SCREEN_TITLE);
+        break;
+
+    case BTN_BACK:
+        if (app->screen == SCREEN_SETTINGS || app->screen == SCREEN_HELP)
+            close_aside(app);
+        else go(app, SCREEN_TITLE);
+        break;
+    case BTN_START: transition(app, act_quick, 0); break;
+    case BTN_HELP_PREV:
+        if (app->help_page > 0) app->help_page--;
+        app->help_time = 0.0;
+        break;
+    case BTN_HELP_NEXT:
+        if (app->help_page < HELP_PAGES - 1) app->help_page++;
+        app->help_time = 0.0;
+        break;
+    case BTN_RUSH_AGAIN: transition(app, act_rush, 0); break;
+    case BTN_YES:
+        progress_defaults(&app->progress);
+        app->progress_dirty = true;
+        save_progress(app);
+        app->overlay = OVERLAY_NONE;
+        toast(app, "PROGRESS RESET");
+        break;
+    case BTN_NO: app->overlay = OVERLAY_NONE; break;
+    default:
+        if (id >= BTN_CHAPTER0 && id <= BTN_CHAPTER_LAST) {
+            app->chapter = id - BTN_CHAPTER0;
+            app->level_focus = 0;
+            app->focus = 0;
+        } else if (id >= BTN_LEVEL0 && id <= BTN_LEVEL_LAST) {
+            app->level_focus = id - BTN_LEVEL0;
+            transition(app, act_campaign,
+                       app->chapter * LEVELS_PER_CHAPTER + app->level_focus);
+        } else if (id >= BTN_QLEFT0 && id <= BTN_QLEFT_LAST) {
+            adjust_quick(app, id - BTN_QLEFT0, -1);
+        } else if (id >= BTN_QRIGHT0 && id <= BTN_QRIGHT_LAST) {
+            adjust_quick(app, id - BTN_QRIGHT0, 1);
+        } else if (id >= BTN_QROW0 && id <= BTN_QROW_LAST) {
+            adjust_quick(app, id - BTN_QROW0, 1);
+        } else if (id >= BTN_SLEFT0 && id <= BTN_SLEFT_LAST) {
+            adjust_setting(app, id - BTN_SLEFT0, -1);
+        } else if (id >= BTN_SRIGHT0 && id <= BTN_SRIGHT_LAST) {
+            adjust_setting(app, id - BTN_SRIGHT0, 1);
+        } else if (id >= BTN_SROW0 && id <= BTN_SROW_LAST) {
+            int row = id - BTN_SROW0;
+            if (row == SETTINGS_ROWS - 1) {
+                app->overlay = OVERLAY_CONFIRM;
+                app->overlay_focus = 1;
+            } else {
+                adjust_setting(app, row, 1);
+            }
+        }
+        break;
+    }
+}
+
+/* -------------------------------------------------------------- input */
+
+static bool key_is(uint32_t key, char lower)
+{
+    return key == (uint32_t)lower || key == (uint32_t)(lower - 'a' + 'A');
+}
+
+static int *focus_slot(App *app)
+{
+    return app->overlay != OVERLAY_NONE ? &app->overlay_focus : &app->focus;
+}
+
+static void move_focus(App *app, int delta)
+{
+    int count = focus_count(app);
+    int *slot = focus_slot(app);
+    if (count <= 0) return;
+    *slot = (*slot + delta + count) % count;
+    sound_play(CUE_UI_MOVE, 0.7f, 1.0f, 0.0f);
+}
+
+static void activate_focus(App *app)
+{
+    int id = button_for_focus(app, *focus_slot(app), NULL);
+    if (id != BTN_NONE) activate(app, id);
+}
+
+static AppAction handle_play_key(App *app, uint32_t key)
+{
+    Game *g = &app->game;
+    if (key == KEY_ESCAPE || key_is(key, 'p')) {
+        app->overlay = OVERLAY_PAUSE;
+        app->overlay_focus = 0;
+        sound_play(CUE_UI_SELECT, 0.7f, 1.0f, 0.0f);
+    } else if (key == KEY_LEFT || key_is(key, 'a')) game_move_focus(g, -1, 0);
+    else if (key == KEY_RIGHT || key_is(key, 'd')) game_move_focus(g, 1, 0);
+    else if (key == KEY_UP || key_is(key, 'w')) game_move_focus(g, 0, -1);
+    else if (key == KEY_DOWN || key_is(key, 's')) game_move_focus(g, 0, 1);
+    else if (key == KEY_ENTER || key == ' ') {
+        g->keyboard_focus = true;
+        press_cell(app, g->focus_cell);
+    } else if (key_is(key, 't')) hint(app);
+    else if (key_is(key, 'u') || key == KEY_BACKSPACE) activate(app, BTN_UNDO);
+    else if (key_is(key, 'r')) activate(app, BTN_RESET);
+    else if (key_is(key, 'n')) activate(app, BTN_NEW);
+    else if (key == '?' || key_is(key, 'h')) open_aside(app, SCREEN_HELP);
+    else if (key == '3' || key == '4' || key == '5' || key == '6' ||
+             key == '7') {
+        app->settings.quick_size = (uint8_t)(key - '0');
+        app->settings.quick_wiring = QUICK_PLUS;
+        save_settings(app);
+        app_start_quick(app);
+        app->game.keyboard_focus = true;
+    }
+    return APP_CONTINUE;
 }
 
 static AppAction handle_key(App *app, uint32_t key)
 {
-    Game *game = &app->game;
-    app->captured_target = TARGET_NONE;
-    game->pressed_cell = -1;
-    if (key == KEY_ESCAPE) {
-        if (game->help) {
-            game->help = false;
-            return APP_CONTINUE;
-        }
-        return APP_QUIT;
-    }
-    if (key == 'q' || key == 'Q') return APP_QUIT;
-    if (key == '?' || key == 'h' || key == 'H') {
-        game->help = !game->help;
+    app->captured_target = BTN_NONE;
+    app->game.pressed_cell = -1;
+    app->idle = 0.0;
+    app->keyboard_mode = true;
+
+    if (app->demo) {
+        if (key_is(key, 'q')) return APP_QUIT;
+        stop_demo(app);
         return APP_CONTINUE;
     }
-    if (game->help) return APP_CONTINUE;
+    if (key_is(key, 'q')) return APP_QUIT;
+    if (key_is(key, 'm')) {
+        app->settings.muted = !app->settings.muted;
+        apply_audio_settings(app);
+        save_settings(app);
+        toast(app, app->settings.muted ? "SOUND OFF" : "SOUND ON");
+        return APP_CONTINUE;
+    }
+    if (app->fade_phase != 0) return APP_CONTINUE;
 
-    if (key == KEY_LEFT || key == 'a' || key == 'A') move_focus(game, -1, 0);
-    else if (key == KEY_RIGHT || key == 'd' || key == 'D') move_focus(game, 1, 0);
-    else if (key == KEY_UP || key == 'w' || key == 'W') move_focus(game, 0, -1);
-    else if (key == KEY_DOWN || key == 's' || key == 'S') move_focus(game, 0, 1);
-    else if (key == KEY_ENTER || key == ' ') {
-        if (game->won) game_new(game);
-        else activate_cell(app, game->focus_cell);
-        game->keyboard_focus = true;
-    } else if (key == 'n' || key == 'N') game_new(game);
-    else if (key == 'r' || key == 'R') game_reset(game);
-    else if (key == 'u' || key == 'U' || key == KEY_BACKSPACE)
-        (void)game_undo(game);
-    else if (key == 'm' || key == 'M')
-        sound_set_enabled(!sound_is_enabled());
-    else if (key == '3') {
-        game_set_size(game, 3);
-        game->keyboard_focus = true;
-    } else if (key == '5') {
-        game_set_size(game, 5);
-        game->keyboard_focus = true;
-    } else if (key == '7') {
-        game_set_size(game, 7);
-        game->keyboard_focus = true;
+    if (app->overlay == OVERLAY_CONFIRM) {
+        if (key == KEY_ESCAPE || key_is(key, 'n')) activate(app, BTN_NO);
+        else if (key_is(key, 'y')) activate(app, BTN_YES);
+        else if (key == KEY_LEFT || key == KEY_UP) move_focus(app, -1);
+        else if (key == KEY_RIGHT || key == KEY_DOWN || key == KEY_TAB)
+            move_focus(app, 1);
+        else if (key == KEY_ENTER || key == ' ') activate_focus(app);
+        return APP_CONTINUE;
+    }
+    if (app->screen == SCREEN_PLAY && app->overlay == OVERLAY_PAUSE) {
+        if (key == KEY_ESCAPE || key_is(key, 'p')) activate(app, BTN_RESUME);
+        else if (key == KEY_UP || key == KEY_LEFT) move_focus(app, -1);
+        else if (key == KEY_DOWN || key == KEY_RIGHT || key == KEY_TAB)
+            move_focus(app, 1);
+        else if (key == KEY_ENTER || key == ' ') activate_focus(app);
+        else if (key == '?' || key_is(key, 'h')) open_aside(app, SCREEN_HELP);
+        return APP_CONTINUE;
+    }
+    if (app->screen == SCREEN_PLAY && app->overlay == OVERLAY_RESULT) {
+        if (app->result_time < 0.0) {
+            app->result_time = 0.0;   /* skip the cascade */
+            return APP_CONTINUE;
+        }
+        if (key == KEY_LEFT || key == KEY_UP) move_focus(app, -1);
+        else if (key == KEY_RIGHT || key == KEY_DOWN || key == KEY_TAB)
+            move_focus(app, 1);
+        else if (key == KEY_ENTER || key == ' ') activate_focus(app);
+        else if (key == KEY_ESCAPE) activate(app, BTN_RESULT_MENU);
+        else if (key_is(key, 'r')) activate(app, BTN_RETRY);
+        else if (key_is(key, 'n'))
+            activate(app, app->game.mode == MODE_CAMPAIGN ? BTN_NEXT : BTN_NEW);
+        return APP_CONTINUE;
+    }
+
+    switch (app->screen) {
+    case SCREEN_TITLE:
+        if (key == KEY_ESCAPE) return APP_QUIT;
+        if (key == KEY_UP || key == KEY_LEFT) move_focus(app, -1);
+        else if (key == KEY_DOWN || key == KEY_RIGHT || key == KEY_TAB)
+            move_focus(app, 1);
+        else if (key == KEY_ENTER || key == ' ') {
+            if (button_for_focus(app, app->focus, NULL) == BTN_QUIT)
+                return APP_QUIT;
+            activate_focus(app);
+        } else if (key == '?' || key_is(key, 'h')) activate(app, BTN_HELP);
+        else if (key == '3' || key == '5' || key == '7') {
+            app->settings.quick_size = (uint8_t)(key - '0');
+            app->settings.quick_wiring = QUICK_PLUS;
+            transition(app, act_quick, 0);
+        }
+        break;
+    case SCREEN_PLAY:
+        if (app->game.mode == MODE_RUSH && app->game.won) break;
+        return handle_play_key(app, key);
+    case SCREEN_LEVELS: {
+        int *f = &app->focus;
+        if (key == KEY_ESCAPE) activate(app, BTN_BACK);
+        else if (key == KEY_TAB || key == ']' || key == KEY_PAGE_DOWN ||
+                 key == '[' || key == KEY_PAGE_UP) {
+            int dir = (key == '[' || key == KEY_PAGE_UP) ? -1 : 1;
+            int c = (app->chapter + dir + CHAPTER_COUNT) % CHAPTER_COUNT;
+            if (progress_chapter_unlocked(&app->progress, c)) {
+                app->chapter = c;
+                *f = 0;
+                sound_play(CUE_UI_MOVE, 0.8f, 1.0f, 0.0f);
+            } else {
+                sound_play(CUE_DENY, 0.6f, 1.0f, 0.0f);
+            }
+        } else if (key == KEY_LEFT || key_is(key, 'a')) {
+            *f = *f >= LEVELS_PER_CHAPTER ? LEVELS_PER_CHAPTER - 1 :
+                 (*f + LEVELS_PER_CHAPTER - 1) % LEVELS_PER_CHAPTER;
+            sound_play(CUE_UI_MOVE, 0.7f, 1.0f, 0.0f);
+        } else if (key == KEY_RIGHT || key_is(key, 'd')) {
+            *f = *f >= LEVELS_PER_CHAPTER ? 0 : (*f + 1) % LEVELS_PER_CHAPTER;
+            sound_play(CUE_UI_MOVE, 0.7f, 1.0f, 0.0f);
+        } else if (key == KEY_UP || key_is(key, 'w')) {
+            *f = *f >= LEVELS_PER_CHAPTER ? 5 : (*f + 5) % LEVELS_PER_CHAPTER;
+            sound_play(CUE_UI_MOVE, 0.7f, 1.0f, 0.0f);
+        } else if (key == KEY_DOWN || key_is(key, 's')) {
+            *f = *f >= LEVELS_PER_CHAPTER ? 0 :
+                 (*f < 5 ? *f + 5 : LEVELS_PER_CHAPTER);
+            sound_play(CUE_UI_MOVE, 0.7f, 1.0f, 0.0f);
+        } else if (key >= '1' && key <= '9') {
+            *f = (int)(key - '1');
+        } else if (key == '0') {
+            *f = 9;
+        } else if (key == KEY_ENTER || key == ' ') {
+            activate_focus(app);
+        }
+        if (*f < LEVELS_PER_CHAPTER) app->level_focus = *f;
+        break;
+    }
+    case SCREEN_QUICK:
+        if (key == KEY_ESCAPE) activate(app, BTN_BACK);
+        else if (key == KEY_UP || key_is(key, 'w')) move_focus(app, -1);
+        else if (key == KEY_DOWN || key_is(key, 's') || key == KEY_TAB)
+            move_focus(app, 1);
+        else if ((key == KEY_LEFT || key_is(key, 'a')) && app->focus < 3)
+            adjust_quick(app, app->focus, -1);
+        else if ((key == KEY_RIGHT || key_is(key, 'd')) && app->focus < 3)
+            adjust_quick(app, app->focus, 1);
+        else if (key == KEY_ENTER || key == ' ') {
+            if (app->focus < 3) activate(app, BTN_START);
+            else activate_focus(app);
+        }
+        break;
+    case SCREEN_SETTINGS:
+        if (key == KEY_ESCAPE) activate(app, BTN_BACK);
+        else if (key == KEY_UP || key_is(key, 'w')) move_focus(app, -1);
+        else if (key == KEY_DOWN || key_is(key, 's') || key == KEY_TAB)
+            move_focus(app, 1);
+        else if ((key == KEY_LEFT || key_is(key, 'a')) &&
+                 app->focus < SETTINGS_ROWS - 1)
+            adjust_setting(app, app->focus, -1);
+        else if ((key == KEY_RIGHT || key_is(key, 'd')) &&
+                 app->focus < SETTINGS_ROWS - 1)
+            adjust_setting(app, app->focus, 1);
+        else if (key == KEY_ENTER || key == ' ') activate_focus(app);
+        break;
+    case SCREEN_STATS:
+        if (key == KEY_ESCAPE || key == KEY_ENTER || key == ' ')
+            activate(app, BTN_BACK);
+        break;
+    case SCREEN_HELP:
+        if (key == KEY_ESCAPE) activate(app, BTN_BACK);
+        else if (key == KEY_LEFT || key_is(key, 'a')) {
+            if (app->help_page > 0) activate(app, BTN_HELP_PREV);
+        } else if (key == KEY_RIGHT || key_is(key, 'd')) {
+            if (app->help_page < HELP_PAGES - 1) activate(app, BTN_HELP_NEXT);
+        } else if (key == KEY_UP) move_focus(app, -1);
+        else if (key == KEY_DOWN || key == KEY_TAB) move_focus(app, 1);
+        else if (key == KEY_ENTER || key == ' ') activate_focus(app);
+        break;
+    case SCREEN_RUSH_END:
+        if (key == KEY_ESCAPE) activate(app, BTN_RESULT_MENU);
+        else if (key == KEY_LEFT || key == KEY_UP) move_focus(app, -1);
+        else if (key == KEY_RIGHT || key == KEY_DOWN || key == KEY_TAB)
+            move_focus(app, 1);
+        else if (key == KEY_ENTER || key == ' ') activate_focus(app);
+        break;
+    default:
+        break;
     }
     return APP_CONTINUE;
+}
+
+static void hover_focus(App *app, int target)
+{
+    Button buttons[MAX_BUTTONS];
+    int n = app_buttons(app, buttons, MAX_BUTTONS);
+    for (int i = 0; i < n; i++)
+        if (buttons[i].id == target && buttons[i].focus_index >= 0 &&
+            buttons[i].enabled) {
+            int *slot = focus_slot(app);
+            if (*slot != buttons[i].focus_index) {
+                *slot = buttons[i].focus_index;
+                if (app->screen == SCREEN_LEVELS &&
+                    target >= BTN_LEVEL0 && target <= BTN_LEVEL_LAST)
+                    app->level_focus = target - BTN_LEVEL0;
+                sound_play(CUE_UI_MOVE, 0.45f, 1.0f, 0.0f);
+            }
+        }
+    /* Settings/quick arrows focus their row. */
+    if (target >= BTN_SLEFT0 && target <= BTN_SRIGHT_LAST)
+        app->focus = (target - BTN_SLEFT0) % SETTINGS_ROWS;
+    if (target >= BTN_QLEFT0 && target <= BTN_QRIGHT_LAST)
+        app->focus = (target - BTN_QLEFT0) % 3;
+}
+
+static void wheel(App *app, int direction)
+{
+    int target = app->hover_target;
+    if (app->screen == SCREEN_SETTINGS && target >= BTN_SROW0 &&
+        target <= BTN_SRIGHT_LAST) {
+        int row = (target - BTN_SROW0) % SETTINGS_ROWS;
+        if (target >= BTN_SLEFT0) row = (target - BTN_SLEFT0) % SETTINGS_ROWS;
+        if (row < SETTINGS_ROWS - 1) adjust_setting(app, row, direction);
+    } else if (app->screen == SCREEN_QUICK && target >= BTN_QROW0 &&
+               target <= BTN_QRIGHT_LAST) {
+        adjust_quick(app, (target - BTN_QROW0) % 3, direction);
+    } else if (app->screen == SCREEN_LEVELS) {
+        int c = app->chapter - direction;
+        if (c >= 0 && c < CHAPTER_COUNT &&
+            progress_chapter_unlocked(&app->progress, c)) {
+            app->chapter = c;
+            sound_play(CUE_UI_MOVE, 0.6f, 1.0f, 0.0f);
+        }
+    } else if (app->screen == SCREEN_HELP) {
+        activate(app, direction < 0 ? BTN_HELP_NEXT : BTN_HELP_PREV);
+    }
 }
 
 AppAction app_handle(App *app, const input_event *event)
@@ -176,260 +1145,223 @@ AppAction app_handle(App *app, const input_event *event)
         return handle_key(app, event->key);
     if (event->kind == IN_MOUSE_LEAVE) {
         app->mouse_in_view = false;
-        app->hover_target = TARGET_NONE;
-        app->captured_target = TARGET_NONE;
+        app->hover_target = BTN_NONE;
+        app->captured_target = BTN_NONE;
         app->game.hover_cell = -1;
         app->game.pressed_cell = -1;
         return APP_CONTINUE;
     }
     if (event->kind != IN_MOUSE_MOVE && event->kind != IN_MOUSE_DOWN &&
-        event->kind != IN_MOUSE_UP)
+        event->kind != IN_MOUSE_UP && event->kind != IN_MOUSE_WHEEL)
         return APP_CONTINUE;
 
+    if (event->kind != IN_MOUSE_MOVE ||
+        event->mx != app->mouse_x || event->my != app->mouse_y)
+        app->idle = 0.0;
     app->mouse_x = event->mx;
     app->mouse_y = event->my;
     app->mouse_in_view = event->in_view;
+    if (app->demo) {
+        if (event->kind == IN_MOUSE_DOWN) stop_demo(app);
+        return APP_CONTINUE;
+    }
     target = event->in_view ? app_target_at(app, event->mx, event->my) :
-                              TARGET_NONE;
+                              BTN_NONE;
+    if (target != app->hover_target && target != BTN_NONE &&
+        event->kind == IN_MOUSE_MOVE)
+        hover_focus(app, target);
     app->hover_target = target;
     app->game.hover_cell = target >= 0 && target < MAX_CELLS ? target : -1;
+    if (app->fade_phase != 0) return APP_CONTINUE;
+
     if (event->kind == IN_MOUSE_MOVE) {
-        app->game.keyboard_focus = false;
+        if (app->game.hover_cell >= 0) app->game.keyboard_focus = false;
+        app->keyboard_mode = false;
+    } else if (event->kind == IN_MOUSE_WHEEL) {
+        wheel(app, event->wheel);
     } else if (event->kind == IN_MOUSE_DOWN && event->button == 0) {
+        if (app->overlay == OVERLAY_RESULT && app->result_time < 0.0) {
+            app->result_time = 0.0;
+            return APP_CONTINUE;
+        }
         app->captured_target = target;
         app->game.pressed_cell = target >= 0 && target < MAX_CELLS ? target : -1;
         app->game.keyboard_focus = false;
+        app->keyboard_mode = false;
     } else if (event->kind == IN_MOUSE_UP && event->button == 0) {
         int captured = app->captured_target;
-        app->captured_target = TARGET_NONE;
+        app->captured_target = BTN_NONE;
         app->game.pressed_cell = -1;
-        if (captured != TARGET_NONE && target == captured)
-            activate_target(app, captured);
+        if (captured != BTN_NONE && target == captured) {
+            if (captured == BTN_QUIT) return APP_QUIT;
+            activate(app, captured);
+        }
+    } else if (event->kind == IN_MOUSE_DOWN && event->button == 2 &&
+               app->screen == SCREEN_PLAY && app->overlay == OVERLAY_NONE) {
+        /* Right click undoes: a quick, forgiving gesture. */
+        if (app->game.mode != MODE_DEMO) activate(app, BTN_UNDO);
     }
     return APP_CONTINUE;
 }
 
+/* ------------------------------------------------------------- update */
+
+static void update_play(App *app, double dt)
+{
+    Game *g = &app->game;
+    bool paused = app->overlay == OVERLAY_PAUSE ||
+                  app->overlay == OVERLAY_CONFIRM;
+    uint64_t dark = 0u;
+
+    if (!paused) {
+        (void)game_update(g, dt, app->settings.reduced_motion, &dark);
+        if (dark != 0u && !app->settings.reduced_motion) {
+            const PuzzleRules *r = &g->puzzle.rules;
+            GameRect area = app_board_area();
+            int sparks = 0;
+            for (int i = 0; i < r->w * r->h; i++) {
+                GameRect c;
+                if ((dark & (UINT64_C(1) << i)) == 0u) continue;
+                c = board_cell_rect(r, area, i);
+                fx_sparks(&app->fx, (float)(c.x + c.w / 2),
+                          (float)(c.y + c.h / 2), 7, 0xffc15a,
+                          60.0f + (float)c.w);
+                sparks++;
+            }
+            if (sparks > 0)
+                sound_play(CUE_SPARK, 0.22f + 0.04f * (float)imini(sparks, 5),
+                           0.9f + 0.05f * (float)(sparks % 4), 0.0f);
+        }
+        if (g->mode != MODE_DEMO && !g->won && app->screen == SCREEN_PLAY) {
+            static double carry;
+            carry += dt;
+            if (carry >= 1.0) {
+                app->progress.play_seconds += (uint32_t)carry;
+                carry -= (double)(uint32_t)carry;
+            }
+        }
+    }
+
+    if (app->overlay == OVERLAY_RESULT) {
+        double before = app->result_time;
+        app->result_time += dt;
+        for (int s = 0; s < app->result_stars; s++)
+            if (before < STAR_TIMES[s] && app->result_time >= STAR_TIMES[s])
+                sound_play(CUE_STAR, 0.75f, 1.0f + 0.12f * (float)s, 0.0f);
+        if (before < 1.3 && app->result_time >= 1.3 &&
+            (app->unlocked_chapter >= 0 || app->result_record))
+            sound_play(CUE_UNLOCK, 0.7f, 1.0f, 0.0f);
+    }
+
+    if (g->mode == MODE_RUSH && !paused) {
+        app->rush_popup -= dt;
+        if (g->won) {
+            app->rush_next -= dt;
+            if (app->rush_next <= 0.0) {
+                Puzzle puzzle;
+                int index = g->level + 1;
+                bool focus = g->keyboard_focus;
+                levels_rush(index, app->seed, &puzzle);
+                game_start(g, MODE_RUSH, index, &puzzle);
+                g->keyboard_focus = focus;
+            }
+        } else if (app->fade_phase == 0) {
+            app->rush_left -= dt;
+            if (app->rush_left <= 0.0) app_finish_rush(app);
+        }
+    }
+
+    if (g->mode == MODE_DEMO) {
+        app->demo_timer += dt;
+        if (!g->won && app->demo_timer >= 0.6) {
+            int cell = game_hint(g);
+            app->demo_timer = 0.0;
+            if (cell >= 0) {
+                g->keyboard_focus = true;
+                press_cell(app, cell);
+            }
+        } else if (g->won && g->win_time > 2.2) {
+            app->demo_count++;
+            if (app->demo_count % DEMO_PUZZLES == 0) stop_demo(app);
+            else demo_puzzle(app);
+        }
+    }
+}
+
 void app_update(App *app, double dt)
 {
-    game_update(&app->game, dt);
-}
+    app->time += dt;
+    app->screen_time += dt;
+    app->help_time += dt;
+    if (app->toast_time > 0.0) app->toast_time -= dt;
 
-static void text_shadow(Canvas *canvas, int x, int y, const char *text,
-                        uint32_t color)
-{
-    draw_text(canvas, x + 1, y + 1, text, 0x081012);
-    draw_text(canvas, x, y, text, color);
-}
-
-static void text_center_shadow(Canvas *canvas, int cx, int y,
-                               const char *text, uint32_t color)
-{
-    int x = cx - draw_text_width(text) / 2;
-    text_shadow(canvas, x, y, text, color);
-}
-
-static void draw_control(Canvas *canvas, const App *app,
-                         const Control *control)
-{
-    GameRect r = control->rect;
-    bool hovered = app->hover_target == control->target;
-    bool pressed = app->captured_target == control->target;
-    bool active = control->target == mode_target(app->game.size);
-    uint32_t edge = active ? 0xe7bc63 : (hovered ? 0xf5d789 : 0x8f7138);
-    uint32_t fill = active ? 0x79501f : (pressed ? 0x0c1c20 : 0x17353a);
-    const char *label = control->label;
-    char sound_label[16];
-
-    if (control->target == TARGET_SOUND) {
-        snprintf(sound_label, sizeof sound_label, "SOUND %s",
-                 sound_is_enabled() ? "ON" : "OFF");
-        label = sound_label;
-    }
-    if (control->target == TARGET_UNDO && app->game.history_len == 0)
-        fill = 0x17262a;
-
-    draw_round_rect(canvas, r.x, r.y, r.w, r.h, 5, edge);
-    draw_round_rect(canvas, r.x + 2, r.y + 2, r.w - 4, r.h - 4, 4, fill);
-    text_center_shadow(canvas, r.x + r.w / 2, r.y + (r.h - FONT_CAP_H) / 2,
-                       label, active ? 0xfff0bd : 0xe9e0ce);
-}
-
-static void draw_lever(Canvas *canvas, GameRect rect, bool on, bool pressed)
-{
-    int width = imaxi(3, rect.w / 9);
-    int height = imaxi(10, rect.h / 4);
-    int cx = rect.x + rect.w / 2;
-    int cy = rect.y + rect.h / 2 + (pressed ? 1 : 0);
-    int top = on ? cy - height + 2 : cy - 2;
-    uint32_t body = pressed ? 0x110e0b : 0x261d17;
-    draw_round_rect(canvas, cx - width / 2, top, width, height,
-                    imaxi(1, width / 2), body);
-    draw_rect(canvas, cx - width / 2 + 1, top + 2, 1,
-              imaxi(2, height - 5), on ? 0xdab46d : 0x74644f);
-    draw_disc(canvas, cx, on ? top + 2 : top + height - 3,
-              imaxi(1, width / 3), on ? 0xf5d489 : 0x3b3229);
-}
-
-static void draw_board(Canvas *canvas, const App *app)
-{
-    const Game *game = &app->game;
-    char line[64];
-    int lit = game_lit_count(game);
-    double pulse = 0.5 + 0.5 * sin(game->pulse * 3.2);
-
-    snprintf(line, sizeof line, "%d CIRCUITS LIVE - CUT THEM ALL", lit);
-    draw_blend_rect(canvas, 107, 51, 266, 22, 0x081719, 170u);
-    draw_round_rect(canvas, 108, 52, 264, 20, 6, 0x19383b);
-    draw_frame(canvas, 108, 52, 264, 20, 1, 0x8d7039);
-    text_center_shadow(canvas, 240, 55, line,
-                       lit == 0 ? 0x9ff0c3 : 0xf0d79c);
-
-    for (int cell = 0; cell < game->size * game->size; cell++) {
-        GameRect r = game_cell_rect(game, cell);
-        bool on = game_cell_on(game, cell);
-        bool hover = app->hover_target == cell;
-        bool focus = game->keyboard_focus && game->focus_cell == cell;
-        bool pressed = game->pressed_cell == cell;
-        int bounce = game->cell_anim[cell] > 0.5 ? 1 : 0;
-        r.y += bounce;
-        if (on) {
-            int glow = (int)(26.0 + pulse * 12.0);
-            draw_blend_disc(canvas, r.x + r.w / 2, r.y + r.h / 2,
-                            r.w * 2 / 3, 0xffb43d, (unsigned)glow);
-            draw_blend_disc(canvas, r.x + r.w / 2, r.y + r.h / 2,
-                            r.w / 2, 0xffdc77, 28u);
+    if (app->fade_phase == 1) {
+        app->fade += dt * 6.0;
+        if (app->fade >= 1.0) {
+            app->fade = 1.0;
+            app->fade_phase = 2;
+            if (app->fade_action != NULL) app->fade_action(app, app->fade_arg);
+            app->fade_action = NULL;
         }
-        art_draw_switch(canvas, r.x, r.y, r.w, on, hover, focus, pressed);
-        draw_lever(canvas, r, on, pressed);
-    }
-}
-
-static const char *tooltip_for(const App *app, char *buffer, size_t size)
-{
-    int target = app->hover_target;
-    if (app->game.help) return "ESC OR CLICK CLOSE TO RETURN TO THE BOARD";
-    if (app->game.won) return "EVERY CIRCUIT IS DARK - THE WORKSHOP IS QUIET";
-    if (target >= 0 && target < MAX_CELLS) {
-        snprintf(buffer, size, "SWITCH R%d C%d - FLIPS ITS NEIGHBORS",
-                 target / app->game.size + 1, target % app->game.size + 1);
-        return buffer;
-    }
-    switch (target) {
-    case TARGET_MODE_3: return "SMALL BOARD FOR LEARNING THE CIRCUIT";
-    case TARGET_MODE_5: return "THE CLASSIC 5 BY 5 CIRCUIT";
-    case TARGET_MODE_7: return "A DENSE 49-SWITCH CHALLENGE";
-    case TARGET_SOUND: return "TOGGLE THE MECHANICAL SWITCH SOUND";
-    case TARGET_HELP: return "SHOW CONTROLS AND PUZZLE RULES";
-    case TARGET_NEW: return "WIRE A NEW SOLVABLE PUZZLE";
-    case TARGET_RESET: return "RESTORE THIS PUZZLE TO ITS START";
-    case TARGET_UNDO: return "TAKE BACK THE LAST SWITCH";
-    default: return "CLICK A SWITCH - IT FLIPS ORTHOGONAL NEIGHBORS";
-    }
-}
-
-static void draw_sidebar(Canvas *canvas, const App *app)
-{
-    char line[32];
-    int mode = game_mode_index(app->game.size);
-    text_center_shadow(canvas, 488, 70, "LIGHTS", 0xffdda0);
-    text_center_shadow(canvas, 488, 87, "WORKSHOP", 0xa8c7c5);
-    snprintf(line, sizeof line, "PUZZLE %03d", app->game.puzzle_number);
-    text_center_shadow(canvas, 488, 101, line, 0xd7c89e);
-
-    for (int i = 0; i < CONTROL_COUNT; i++) draw_control(canvas, app, &controls[i]);
-
-    snprintf(line, sizeof line, "MOVES %03d", app->game.moves);
-    text_center_shadow(canvas, 488, 241, line, 0xf0d79c);
-    if (app->game.best[mode] >= 0) {
-        snprintf(line, sizeof line, "BEST %03d", app->game.best[mode]);
-        text_center_shadow(canvas, 488, 342, line, 0x9fd8b7);
-    }
-}
-
-static void draw_bottom_tip(Canvas *canvas, const App *app)
-{
-    char buffer[80];
-    const char *tip = tooltip_for(app, buffer, sizeof buffer);
-    int width = draw_text_width(tip) + 20;
-    int x = 320 - width / 2;
-    draw_blend_rect(canvas, x, 365, width, 22, 0x070d0d, 190u);
-    draw_round_rect(canvas, x + 1, 366, width - 2, 20, 6, 0x142526);
-    text_center_shadow(canvas, 320, 369, tip, 0xe6d8bc);
-}
-
-static void draw_help(Canvas *canvas, const App *app)
-{
-    GameRect close = {184, 292, 112, 24};
-    bool hover = app->hover_target == TARGET_HELP;
-    draw_blend_rect(canvas, 0, 0, CANVAS_W, CANVAS_H, 0x020809, 95u);
-    draw_shadow(canvas, 76, 70, 328, 258);
-    draw_round_rect(canvas, 76, 70, 328, 258, 12, 0xc99a4b);
-    draw_round_rect(canvas, 80, 74, 320, 250, 10, 0x10282c);
-    text_center_shadow(canvas, 240, 88, "HOW TO CUT THE LIGHTS", 0xffd77d);
-    text_center_shadow(canvas, 240, 116,
-                       "EVERY SWITCH FLIPS ITSELF PLUS", 0xe8e0ce);
-    text_center_shadow(canvas, 240, 134,
-                       "THE LIGHTS ABOVE BELOW LEFT RIGHT", 0xe8e0ce);
-    text_center_shadow(canvas, 240, 157,
-                       "WIN WHEN EVERY CIRCUIT IS DARK", 0x9ee5bd);
-    text_shadow(canvas, 111, 188, "ARROWS / WASD", 0xf0d39b);
-    text_shadow(canvas, 270, 188, "MOVE FOCUS", 0xc7d7d5);
-    text_shadow(canvas, 111, 208, "ENTER / SPACE", 0xf0d39b);
-    text_shadow(canvas, 270, 208, "FLIP SWITCH", 0xc7d7d5);
-    text_shadow(canvas, 111, 228, "N  R  U  M", 0xf0d39b);
-    text_shadow(canvas, 270, 228, "NEW RESET UNDO MUTE", 0xc7d7d5);
-    text_shadow(canvas, 111, 248, "3  5  7", 0xf0d39b);
-    text_shadow(canvas, 270, 248, "BOARD SIZE", 0xc7d7d5);
-    draw_round_rect(canvas, close.x, close.y, close.w, close.h, 6,
-                    hover ? 0xffd77d : 0x9b7539);
-    draw_round_rect(canvas, close.x + 2, close.y + 2,
-                    close.w - 4, close.h - 4, 5, 0x18393d);
-    text_center_shadow(canvas, 240, 297, "CLOSE", 0xf4ead5);
-}
-
-static void draw_victory(Canvas *canvas, const App *app)
-{
-    char line[40];
-    GameRect next = {172, 250, 136, 25};
-    bool hover = app->hover_target == TARGET_NEW;
-    double t = app->game.win_time;
-
-    for (int i = 0; i < 24; i++) {
-        double angle = (double)i * 2.399963 + t * (0.35 + (i % 3) * 0.1);
-        double radius = 52.0 + fmod(t * (28.0 + i), 98.0);
-        int x = 240 + (int)(cos(angle) * radius);
-        int y = 205 + (int)(sin(angle) * radius * 0.68);
-        draw_disc(canvas, x, y, i % 4 == 0 ? 2 : 1,
-                  i % 3 == 0 ? 0xffcc62 : (i % 3 == 1 ? 0x7de3ba : 0x72cbe7));
+    } else if (app->fade_phase == 2) {
+        app->fade -= dt * 5.0;
+        if (app->fade <= 0.0) {
+            app->fade = 0.0;
+            app->fade_phase = 0;
+        }
     }
 
-    draw_blend_rect(canvas, 0, 0, 444, 356, 0x020707, 88u);
-    draw_shadow(canvas, 94, 132, 292, 154);
-    draw_round_rect(canvas, 94, 132, 292, 154, 12, 0xd6a84f);
-    draw_round_rect(canvas, 98, 136, 284, 146, 10, 0x10272a);
-    text_center_shadow(canvas, 240, 153, "ALL LIGHTS OUT", 0xffdd7c);
-    text_center_shadow(canvas, 240, 177, "THE WORKSHOP IS QUIET", 0x9be6c0);
-    snprintf(line, sizeof line, "SOLVED IN %d MOVES", app->game.moves);
-    text_center_shadow(canvas, 240, 207, line, 0xf0e4cf);
-    draw_round_rect(canvas, next.x, next.y, next.w, next.h, 6,
-                    hover ? 0xffdc7d : 0xa67d3d);
-    draw_round_rect(canvas, next.x + 2, next.y + 2,
-                    next.w - 4, next.h - 4, 5, 0x1b4144);
-    text_center_shadow(canvas, 240, 255, "NEW PUZZLE", 0xfff0d5);
+    fx_update(&app->fx, dt);
+    sound_update(dt);
+    if (app->screen == SCREEN_PLAY) update_play(app, dt);
+    if (app->screen == SCREEN_TITLE && !app->demo && app->fade_phase == 0) {
+        app->idle += dt;
+        if (app->settings.attract && app->idle > DEMO_IDLE_SECONDS) {
+            app->idle = 0.0;
+            transition(app, act_demo, 0);
+        }
+    }
+    if (app->progress_dirty && app->screen != SCREEN_PLAY) save_progress(app);
 }
 
 void app_draw(const App *app, Canvas *canvas)
 {
-    art_draw_room(canvas);
-    draw_board(canvas, app);
-    draw_sidebar(canvas, app);
-    draw_bottom_tip(canvas, app);
-    if (app->game.won) draw_victory(canvas, app);
-    if (app->game.help) draw_help(canvas, app);
+    view_draw(app, canvas);
 }
 
-static void send_mouse(App *app, input_kind kind, int x, int y,
-                       uint8_t button)
+/* --------------------------------------------------------------- init */
+
+void app_init(App *app)
+{
+    memset(app, 0, sizeof *app);
+    settings_defaults(&app->settings);
+    progress_defaults(&app->progress);
+    app->today = 20261201u;
+    app->seed = 0x4c494748u;
+    app->hover_target = BTN_NONE;
+    app->captured_target = BTN_NONE;
+    app->unlocked_chapter = -1;
+    app->rush_rank = -1;
+    fx_init(&app->fx, 0x5eedu);
+    app_open(app, SCREEN_TITLE);
+    /* A board for anything that draws the play screen before a mode starts. */
+    app_start_campaign(app, 5);
+    app_open(app, SCREEN_TITLE);
+}
+
+void app_load(App *app, const char *data_dir)
+{
+    (void)save_load_settings(&app->settings, data_dir);
+    (void)save_load_progress(&app->progress, data_dir);
+    app->persist = true;
+    app->today = local_date();
+    app->seed ^= (uint32_t)time(NULL);
+    apply_audio_settings(app);
+}
+
+/* ------------------------------------------------------------ selftest */
+
+static void send_mouse(App *app, input_kind kind, int x, int y, uint8_t button)
 {
     input_event event;
     memset(&event, 0, sizeof event);
@@ -441,49 +1373,165 @@ static void send_mouse(App *app, input_kind kind, int x, int y,
     (void)app_handle(app, &event);
 }
 
+static void send_key(App *app, uint32_t key)
+{
+    input_event event;
+    memset(&event, 0, sizeof event);
+    event.kind = IN_KEY_DOWN;
+    event.key = key;
+    (void)app_handle(app, &event);
+}
+
+static void click(App *app, int id)
+{
+    Button buttons[MAX_BUTTONS];
+    int n = app_buttons(app, buttons, MAX_BUTTONS);
+    for (int i = 0; i < n; i++)
+        if (buttons[i].id == id) {
+            GameRect r = buttons[i].rect;
+            send_mouse(app, IN_MOUSE_DOWN, r.x + r.w / 2, r.y + r.h / 2, 0);
+            send_mouse(app, IN_MOUSE_UP, r.x + r.w / 2, r.y + r.h / 2, 0);
+            return;
+        }
+}
+
 bool app_interaction_selftest(void)
 {
-    App app;
+    static App app;   /* large */
     uint64_t before;
     GameRect center;
     GameRect neighbor;
+    Board start;
     int x;
     int y;
 
     app_init(&app);
+    app.settings.reduced_motion = true;   /* immediate transitions */
     sound_reset_trace();
-    center = game_cell_rect(&app.game, 12);
-    x = center.x + center.w / 2;
-    y = center.y + center.h / 2;
-    if (app_target_at(&app, x, y) != 12) return false;
-    before = app.game.board;
-    send_mouse(&app, IN_MOUSE_DOWN, x, y, 0);
-    send_mouse(&app, IN_MOUSE_UP, x, y, 0);
-    if (app.game.board != (before ^ game_toggle_mask(5, 12)) ||
-        app.game.moves != 1 || sound_trace_count() != 1u)
+
+    /* Title -> campaign -> first level, all by mouse. */
+    if (app.screen != SCREEN_TITLE ||
+        app_target_at(&app, 436 + 80, 160 + 10) != BTN_CAMPAIGN)
+        return false;
+    click(&app, BTN_CAMPAIGN);
+    if (app.screen != SCREEN_LEVELS || app.chapter != 0) return false;
+    click(&app, BTN_LEVEL0 + 2);   /* locked: needs level 1 solved */
+    if (app.screen != SCREEN_LEVELS) return false;
+    click(&app, BTN_LEVEL0);
+    if (app.screen != SCREEN_PLAY || app.game.mode != MODE_CAMPAIGN ||
+        app.game.level != 0)
         return false;
 
-    /* Release outside the captured item must not activate. */
-    before = app.game.board;
-    neighbor = game_cell_rect(&app.game, 13);
+    /* Exact sprite hits, capture and release semantics on a 3x3 board. */
+    center = board_cell_rect(&app.game.puzzle.rules, app_board_area(), 4);
+    x = center.x + center.w / 2;
+    y = center.y + center.h / 2;
+    if (app_target_at(&app, x, y) != 4) return false;
+    if (app_target_at(&app, center.x, center.y) == 4) return false;
+    neighbor = board_cell_rect(&app.game.puzzle.rules, app_board_area(), 5);
+    before = 0u;
+    start = app.game.board;
     send_mouse(&app, IN_MOUSE_DOWN, x, y, 0);
     send_mouse(&app, IN_MOUSE_UP, neighbor.x + neighbor.w / 2,
                neighbor.y + neighbor.h / 2, 0);
-    if (app.game.board != before || sound_trace_count() != 1u) return false;
+    if (!rules_board_equal(&app.game.puzzle.rules, &app.game.board, &start) ||
+        sound_trace_count() != 0u)
+        return false;
+    (void)before;
 
-    /* Right clicks and the transparent corner of the sprite are inert. */
-    send_mouse(&app, IN_MOUSE_DOWN, x, y, 2);
-    send_mouse(&app, IN_MOUSE_UP, x, y, 2);
-    if (app.game.board != before || sound_trace_count() != 1u) return false;
-    if (app_target_at(&app, center.x, center.y) == 12) return false;
+    /* The tutorial: one press in the middle wins with three stars. */
+    send_mouse(&app, IN_MOUSE_DOWN, x, y, 0);
+    send_mouse(&app, IN_MOUSE_UP, x, y, 0);
+    if (!app.game.won || app.game.moves != 1 || sound_trace_count() != 1u ||
+        app.overlay != OVERLAY_RESULT || app.result_stars != 3 ||
+        app.progress.stars[0] != 3u || app.progress.solved_total != 1u ||
+        sound_trace_cue(CUE_SOLVE) != 1u)
+        return false;
+    /* Clicks on the board are inert under the result panel. */
+    if (app_target_at(&app, x, y) >= 0) return false;
+    app.result_time = 2.0;
+    click(&app, BTN_NEXT);
+    if (app.game.level != 1 || app.overlay != OVERLAY_NONE) return false;
 
-    activate_target(&app, TARGET_RESET);
-    if (app.game.board != app.game.initial || app.game.moves != 0) return false;
-    activate_target(&app, TARGET_MODE_3);
-    if (app.game.size != 3) return false;
-    activate_target(&app, TARGET_MODE_7);
-    if (app.game.size != 7) return false;
-    activate_target(&app, TARGET_MODE_5);
-    if (app.game.size != 5) return false;
+    /* Keyboard: undo, reset, hint, pause and resume. */
+    send_key(&app, KEY_ENTER);
+    if (app.game.moves != 1) return false;
+    send_key(&app, 'u');
+    if (app.game.moves != 0) return false;
+    send_key(&app, 't');
+    if (app.game.hints != 1 || app.game.hint_cell < 0 ||
+        sound_trace_cue(CUE_HINT) != 1u)
+        return false;
+    send_key(&app, KEY_ESCAPE);
+    if (app.overlay != OVERLAY_PAUSE) return false;
+    send_key(&app, KEY_ESCAPE);
+    if (app.overlay != OVERLAY_NONE) return false;
+    /* Right click undoes. */
+    send_key(&app, KEY_ENTER);
+    send_mouse(&app, IN_MOUSE_DOWN, 10, 10, 2);
+    if (app.game.moves != 0) return false;
+
+    /* Help opened from pause returns to the paused game. */
+    send_key(&app, KEY_ESCAPE);
+    click(&app, BTN_PAUSE_HELP);
+    if (app.screen != SCREEN_HELP) return false;
+    send_key(&app, KEY_RIGHT);
+    if (app.help_page != 1) return false;
+    send_key(&app, KEY_ESCAPE);
+    if (app.screen != SCREEN_PLAY || app.overlay != OVERLAY_PAUSE) return false;
+    click(&app, BTN_TO_TITLE);
+    if (app.screen != SCREEN_LEVELS) return false;
+    send_key(&app, KEY_ESCAPE);
+    if (app.screen != SCREEN_TITLE) return false;
+
+    /* Settings: arrows change values, mute toggles. */
+    click(&app, BTN_SETTINGS);
+    if (app.screen != SCREEN_SETTINGS) return false;
+    {
+        int master = app.settings.master;
+        click(&app, BTN_SLEFT0);
+        if (app.settings.master != master - 1) return false;
+        send_key(&app, KEY_RIGHT);   /* focus is row 0 after the arrow */
+        if (app.settings.master != master) return false;
+    }
+    send_key(&app, 'm');
+    if (!app.settings.muted || sound_is_enabled()) return false;
+    send_key(&app, 'm');
+    send_key(&app, KEY_ESCAPE);
+    if (app.screen != SCREEN_TITLE) return false;
+
+    /* Quick play: legacy 3/5/7 keys start a board of that size. */
+    send_key(&app, '7');
+    if (app.screen != SCREEN_PLAY || app.game.mode != MODE_QUICK ||
+        app.game.puzzle.rules.w != 7)
+        return false;
+    send_key(&app, '3');
+    if (app.game.puzzle.rules.w != 3) return false;
+    send_key(&app, 'n');
+    if (app.game.mode != MODE_QUICK || app.game.moves != 0) return false;
+
+    /* Rush: solving banks points and time, the clock ends the run. */
+    app_start_rush(&app);
+    while (!app.game.won) {
+        int cell = game_hint(&app.game);
+        if (cell < 0) return false;
+        press_cell(&app, cell);
+    }
+    if (app.rush_solved != 1 || app.rush_score <= 0) return false;
+    app_update(&app, 1.0);
+    if (app.game.won || app.game.level != 1) return false;
+    app_update(&app, RUSH_SECONDS + 60.0);
+    if (app.screen != SCREEN_RUSH_END || app.progress.rush[0].score == 0u)
+        return false;
+
+    /* Quit is reported, not acted on. */
+    app_open(&app, SCREEN_TITLE);
+    {
+        input_event event;
+        memset(&event, 0, sizeof event);
+        event.kind = IN_KEY_DOWN;
+        event.key = 'q';
+        if (app_handle(&app, &event) != APP_QUIT) return false;
+    }
     return true;
 }

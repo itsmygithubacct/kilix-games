@@ -3,8 +3,12 @@
 #include "art.h"
 #include "canvas.h"
 #include "draw.h"
+#include "fx.h"
 #include "game.h"
 #include "input.h"
+#include "levels.h"
+#include "rules.h"
+#include "save.h"
 #include "sound.h"
 #include "term.h"
 
@@ -20,7 +24,7 @@
 #include <unistd.h>
 
 #ifndef KILIX_LIGHTS_VERSION
-#define KILIX_LIGHTS_VERSION "1.0.0"
+#define KILIX_LIGHTS_VERSION "2.0.0"
 #endif
 
 enum { PRESENT_HZ = 30 };
@@ -86,11 +90,38 @@ static bool write_frame(const char *directory, const char *name,
 
 static int cmd_rules_test(void)
 {
-    if (!game_rules_selftest()) {
-        fprintf(stderr, "rules-test: FAIL\n");
+    if (!rules_selftest()) {
+        fprintf(stderr, "rules-test: FAIL wiring, solver or generator\n");
         return 1;
     }
-    printf("rules-test: ok (3/4/5-neighbor masks, solvable generation, undo)\n");
+    if (!game_selftest()) {
+        fprintf(stderr, "rules-test: FAIL play session\n");
+        return 1;
+    }
+    printf("rules-test: ok (wirings, GF(2)/GF(3) par solver, generation, "
+           "undo, hints, ripple)\n");
+    return 0;
+}
+
+static int cmd_levels_test(void)
+{
+    if (!levels_selftest()) {
+        fprintf(stderr, "levels-test: FAIL\n");
+        return 1;
+    }
+    printf("levels-test: ok (%d campaign levels exact par, quick, daily, "
+           "rush, stars)\n", LEVEL_COUNT);
+    return 0;
+}
+
+static int cmd_save_test(void)
+{
+    if (!save_selftest()) {
+        fprintf(stderr, "save-test: FAIL\n");
+        return 1;
+    }
+    printf("save-test: ok (settings/progress round trip, unlocks, streaks, "
+           "rush table)\n");
     return 0;
 }
 
@@ -227,7 +258,8 @@ static int cmd_asset_test(const char *argv0)
         fprintf(stderr, "asset-test: FAIL\n");
         return 1;
     }
-    printf("asset-test: ok (generated room, alpha switch, PCM16 cue)\n");
+    printf("asset-test: ok (six rooms, alpha switch, %d PCM16 cues)\n",
+           (int)CUE_COUNT);
     return 0;
 }
 
@@ -250,13 +282,19 @@ static int cmd_sound_test(const char *argv0)
     }
     for (size_t i = 0; i < sizeof output / sizeof output[0]; i++)
         if (output[i] != 0) nonzero = true;
+    sound_music(true);
+    if (!sound_mix_offline(output, sizeof output / sizeof output[0])) {
+        sound_shutdown();
+        return 1;
+    }
     if (!nonzero || sound_trace_count() != 1u) {
         fprintf(stderr, "sound-test: FAIL silent output or trigger count\n");
         sound_shutdown();
         return 1;
     }
     sound_shutdown();
-    printf("sound-test: ok (one accepted click, nonzero offline mix)\n");
+    printf("sound-test: ok (one accepted click, music scene, nonzero "
+           "offline mix)\n");
     return 0;
 }
 
@@ -273,7 +311,8 @@ static int cmd_interaction_test(const char *argv0)
         fprintf(stderr, "interaction-test: FAIL\n");
         return 1;
     }
-    printf("interaction-test: ok (exact sprite hits, capture, controls, sound)\n");
+    printf("interaction-test: ok (menus, sprite hits, capture, keys, pause, "
+           "help, settings, quick, rush)\n");
     return 0;
 }
 
@@ -288,9 +327,42 @@ static void send_hover(App *app, int x, int y)
     (void)app_handle(app, &event);
 }
 
+static void step(App *app, double seconds)
+{
+    for (double t = 0.0; t < seconds; t += 1.0 / PRESENT_HZ)
+        app_update(app, 1.0 / PRESENT_HZ);
+}
+
+static void solve_some(App *app, int presses)
+{
+    for (int i = 0; i < presses && !app->game.won; i++) {
+        int cell = game_hint(&app->game);
+        if (cell < 0) break;
+        app->game.hints--;
+        (void)game_press(&app->game, cell, NULL);
+    }
+}
+
+static void win_with_moves(App *app)
+{
+    /* One detour press, then the solution: a believable result screen. */
+    input_event key;
+    memset(&key, 0, sizeof key);
+    key.kind = IN_KEY_DOWN;
+    key.key = KEY_ENTER;
+    (void)app_handle(app, &key);
+    while (!app->game.won) {
+        int cell = game_hint(&app->game);
+        if (cell < 0) break;
+        app->game.hints--;
+        app->game.focus_cell = cell;
+        (void)app_handle(app, &key);
+    }
+}
+
 static int cmd_render_test(const char *argv0, const char *directory)
 {
-    App app;
+    static App app;
     GameRect rect;
     int written = 0;
     if (!canvas_init(&canvas, CANVAS_W, CANVAS_H)) return 2;
@@ -299,32 +371,129 @@ static int cmd_render_test(const char *argv0, const char *directory)
         return 1;
     }
     app_init(&app);
-    if (!write_frame(directory, "classic", &app)) goto fail;
-    written++;
-    rect = game_cell_rect(&app.game, 12);
+    app.today = 20261201u;
+    /* A plausible mid-campaign save so menus show real progress. */
+    for (int level = 0; level < 16; level++)
+        (void)progress_record_level(&app.progress, level, 9, 1 + level % 3);
+    app.progress.solved_total = 41;
+    app.progress.perfect_total = 12;
+    app.progress.presses_total = 655;
+    app.progress.play_seconds = 4321;
+    app.progress.daily_streak = 3;
+    app.progress.daily_best_streak = 5;
+    (void)progress_record_rush(&app.progress, 1460u, 11, 20261130u);
+    (void)progress_record_rush(&app.progress, 980u, 8, 20261128u);
+
+#define FRAME(name) do { \
+        if (!write_frame(directory, name, &app)) goto fail; \
+        written++; \
+    } while (0)
+
+    app_open(&app, SCREEN_TITLE);
+    step(&app, 2.0);
+    FRAME("title");
+    app.keyboard_mode = true;
+    app.focus = 1;
+    FRAME("title-focus");
+
+    app.chapter = 1;
+    app.level_focus = 6;
+    app_open(&app, SCREEN_LEVELS);
+    FRAME("levels");
+
+    app_start_campaign(&app, 5);
+    step(&app, 0.5);
+    FRAME("classic");
+    rect = board_cell_rect(&app.game.puzzle.rules, app_board_area(), 12);
     send_hover(&app, rect.x + rect.w / 2, rect.y + rect.h / 2);
-    if (!write_frame(directory, "classic-hover", &app)) goto fail;
-    written++;
-    game_set_size(&app.game, 3);
+    FRAME("classic-hover");
     app.hover_target = -1;
-    if (!write_frame(directory, "starter", &app)) goto fail;
-    written++;
-    game_set_size(&app.game, 7);
-    app.hover_target = -1;
-    if (!write_frame(directory, "expert", &app)) goto fail;
-    written++;
-    game_set_size(&app.game, 5);
-    app.hover_target = -1;
-    app.game.help = true;
-    if (!write_frame(directory, "help", &app)) goto fail;
-    written++;
-    app.game.help = false;
-    app.game.board = 0u;
-    app.game.won = true;
-    app.game.moves = 17;
-    app.game.win_time = 1.25;
-    if (!write_frame(directory, "victory", &app)) goto fail;
-    written++;
+    app.game.hover_cell = -1;
+
+    app_start_campaign(&app, 0);
+    step(&app, 0.4);
+    FRAME("starter");
+    app_start_campaign(&app, 9);
+    step(&app, 0.4);
+    FRAME("expert");
+    app_start_campaign(&app, 18);
+    solve_some(&app, 3);
+    step(&app, 0.6);
+    FRAME("greenhouse");
+    app_start_campaign(&app, 27);
+    app.keyboard_mode = true;
+    app.game.keyboard_focus = true;
+    (void)game_hint(&app.game);
+    step(&app, 0.4);
+    FRAME("observatory-hint");
+    app.keyboard_mode = false;
+    app_start_campaign(&app, 36);
+    solve_some(&app, 2);
+    step(&app, 0.5);
+    FRAME("theatre");
+    app_start_campaign(&app, 45);
+    step(&app, 0.4);
+    FRAME("power-station");
+
+    app_start_campaign(&app, 7);
+    win_with_moves(&app);
+    step(&app, 0.12);
+    FRAME("win-cascade");
+    step(&app, 1.9);
+    FRAME("victory");
+
+    app_start_campaign(&app, 6);
+    app.overlay = OVERLAY_PAUSE;
+    app.keyboard_mode = true;
+    FRAME("pause");
+    app.overlay = OVERLAY_NONE;
+
+    app.keyboard_mode = true;
+    app_open(&app, SCREEN_QUICK);
+    app.settings.quick_wiring = QUICK_DIMMER;
+    app.settings.quick_size = 4;
+    FRAME("quick");
+    app.settings.quick_wiring = QUICK_PLUS;
+    app.settings.quick_size = 5;
+
+    app_open(&app, SCREEN_SETTINGS);
+    app.focus = 2;
+    FRAME("settings");
+    app_open(&app, SCREEN_STATS);
+    FRAME("stats");
+    app.help_page = 0;
+    app_open(&app, SCREEN_HELP);
+    app.help_time = 1.6;
+    FRAME("help");
+    app.help_page = 1;
+    FRAME("help-wirings");
+    app.help_page = 2;
+    FRAME("help-controls");
+    app.help_page = 3;
+    FRAME("help-modes");
+
+    app_start_rush(&app);
+    app.rush_left = 97.0;
+    app.rush_score = 340;
+    app.rush_solved = 4;
+    solve_some(&app, 1);
+    step(&app, 0.3);
+    FRAME("rush");
+    app.rush_score = 1210;
+    app.rush_solved = 10;
+    app_finish_rush(&app);
+    step(&app, 0.6);
+    FRAME("rush-end");
+
+    app_start_daily(&app);
+    step(&app, 0.3);
+    FRAME("daily");
+
+    app_start_demo(&app);
+    step(&app, 2.6);
+    FRAME("demo");
+#undef FRAME
+
     art_shutdown();
     canvas_free(&canvas);
     printf("render-test: wrote %d full-color frames to %s\n", written,
@@ -351,22 +520,29 @@ static uint32_t parse_u32(const char *text, uint32_t fallback)
 static int cmd_selftest(uint32_t seed, int steps)
 {
     Game game;
+    Puzzle puzzle;
     uint32_t random = seed;
     uint32_t digest = 2166136261u;
-    bool ended_on;
-    game_init(&game);
-    game.seed = seed;
-    game_new(&game);
+    int level = (int)(seed % LEVEL_COUNT);
+    memset(&game, 0, sizeof game);
+    if (!levels_campaign(level, &puzzle)) return 1;
+    game_start(&game, MODE_QUICK, 0, &puzzle);
     for (int i = 0; i < steps; i++) {
+        int cells = game_cells(&game);
         random = random * 1664525u + 1013904223u;
-        if (game.won) game_new(&game);
-        (void)game_activate(&game,
-                            (int)(random % (uint32_t)(game.size * game.size)),
-                            &ended_on);
-        digest ^= (uint32_t)game.board;
-        digest *= 16777619u;
-        digest ^= (uint32_t)(game.board >> 32);
-        digest *= 16777619u;
+        if (game.won) {
+            level = (level + 1) % LEVEL_COUNT;
+            if (!levels_campaign(level, &puzzle)) return 1;
+            game_start(&game, MODE_QUICK, 0, &puzzle);
+            cells = game_cells(&game);
+        }
+        if ((random >> 28) == 0u) (void)game_undo(&game);
+        else (void)game_press(&game, (int)((random >> 8) % (uint32_t)cells), NULL);
+        (void)game_update(&game, 1.0 / PRESENT_HZ, false, NULL);
+        for (int c = 0; c < cells; c++) {
+            digest ^= game.board.v[c];
+            digest *= 16777619u;
+        }
         digest ^= (uint32_t)game.moves;
         digest *= 16777619u;
     }
@@ -378,7 +554,7 @@ static int run_interactive(const char *argv0)
 {
     const double delta = 1.0 / PRESENT_HZ;
     const int64_t frame_ms = 1000 / PRESENT_HZ;
-    App app;
+    static App app;
     int64_t next_frame;
     bool running = true;
 
@@ -386,8 +562,11 @@ static int run_interactive(const char *argv0)
         fprintf(stderr, "kilix-lights: out of memory\n");
         return 1;
     }
-    if (!art_init(argv0, true))
-        fprintf(stderr, "kilix-lights: generated art unavailable; using fallback\n");
+    if (!art_init(argv0, false)) {
+        /* Report before taking over the terminal, as the other games do. */
+        fprintf(stderr, "kilix-lights: art assets missing (set "
+                        "KILIX_LIGHTS_ASSETS); using plain backdrops\n");
+    }
     if (term_init() != 0) {
         art_shutdown();
         canvas_free(&canvas);
@@ -402,9 +581,10 @@ static int run_interactive(const char *argv0)
     }
     atexit(term_shutdown);
     install_signal_handlers();
-    if (!sound_init(argv0, false))
-        fprintf(stderr, "kilix-lights: switch audio unavailable; continuing silently\n");
+    (void)sound_init(argv0, false);
     app_init(&app);
+    app_load(&app, NULL);
+    sound_music(true);
     next_frame = now_ms();
 
     while (running) {
@@ -427,9 +607,11 @@ static int run_interactive(const char *argv0)
         if (mouse_view) draw_cursor(&canvas, mouse_x, mouse_y);
         if (!term_present_canvas(&canvas)) break;
         next_frame += frame_ms;
+        if (next_frame < now_ms() - 250) next_frame = now_ms();
         sleep_ms(next_frame - now_ms());
     }
 
+    app_save(&app);
     sound_shutdown();
     term_shutdown();
     art_shutdown();
@@ -442,12 +624,14 @@ static void usage(void)
     printf("kilix-lights " KILIX_LIGHTS_VERSION "\n"
            "usage: kilix-lights [option]\n\n"
            "  (no option)           play\n"
-           "  --rules-test          verify puzzle rules and generation\n"
+           "  --rules-test          verify wirings, solver, generation, play\n"
+           "  --levels-test         verify every campaign level and mode\n"
+           "  --save-test           verify settings/progress persistence\n"
            "  --input-test          verify SGR mouse/key parsing\n"
            "  --interaction-test    verify exact clicks and controls\n"
            "  --asset-test          validate graphical and audio assets\n"
            "  --sound-test          offline-mix the click cue\n"
-           "  --render-test DIR     write visual review frames\n"
+           "  --render-test DIR     write a review frame of every screen\n"
            "  --selftest [S] [N]    deterministic state soak\n"
            "  --version             print version\n");
 }
@@ -464,6 +648,8 @@ int main(int argc, char **argv)
         return 0;
     }
     if (strcmp(argv[1], "--rules-test") == 0) return cmd_rules_test();
+    if (strcmp(argv[1], "--levels-test") == 0) return cmd_levels_test();
+    if (strcmp(argv[1], "--save-test") == 0) return cmd_save_test();
     if (strcmp(argv[1], "--input-test") == 0) return cmd_input_test();
     if (strcmp(argv[1], "--interaction-test") == 0)
         return cmd_interaction_test(argv[0]);

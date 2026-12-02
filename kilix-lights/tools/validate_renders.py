@@ -10,12 +10,14 @@ from PIL import Image
 
 
 EXPECTED = {
-    "classic.ppm",
-    "classic-hover.ppm",
-    "starter.ppm",
-    "expert.ppm",
-    "help.ppm",
-    "victory.ppm",
+    f"{name}.ppm"
+    for name in (
+        "title", "title-focus", "levels", "classic", "classic-hover",
+        "starter", "expert", "greenhouse", "observatory-hint", "theatre",
+        "power-station", "win-cascade", "victory", "pause", "quick",
+        "settings", "stats", "help", "help-wirings", "help-controls",
+        "help-modes", "rush", "rush-end", "daily", "demo",
+    )
 }
 
 
