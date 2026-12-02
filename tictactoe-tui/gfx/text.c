@@ -75,7 +75,7 @@ static const VGlyph VFONT[] = {
     { '&', 6.4f, "M6.4 10 L1.2 3.8 A2.6 2.3 1.6 2.3 160 380 L0.7 7.4 A2.8 7.6 2.2 2.4 180 60 L5.6 5.6" },
 };
 
-#define SPACE_W 4.0f
+#define SPACE_W 5.0f
 #define TRACK 2.7f      /* space between glyphs, in units */
 
 static const VGlyph *vglyph(char ch)

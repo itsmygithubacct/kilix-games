@@ -198,6 +198,7 @@ static void begin_turn(App *a)
 {
     a->turn_t = 0.0;
     a->hint = -1;
+    a->digit_board = -1;
     if (a->pos.result || a->round_over) return;
     int s = mover_slot(a);
     if (!slot_human(a, s)) {
@@ -731,6 +732,7 @@ static int digit_cell(const App *a, int d)
     case VAR_CLASSIC: return local;
     case VAR_ULTIMATE:
         if (p->forced >= 0) return ult_cell(p->forced, local);
+        if (a->digit_board >= 0) return ult_cell(a->digit_board, local);
         return -1;
     case VAR_GRAVITY: return d <= p->w ? pos_drop_cell(p, d - 1) : -1;
     default: return -1;
@@ -770,6 +772,12 @@ static void play_input(App *a, const AppInput *in)
     bool human = slot_human(a, slot);
     switch (in->type) {
     case IN_BACK:
+        if (a->digit_board >= 0) {     /* Esc first takes back a board choice */
+            a->digit_board = -1;
+            sound(a, SFX_BACK, 0.5f, 1.0f, 0.0f);
+            return;
+        }
+        /* fall through */
     case IN_PAUSE:
         a->overlay = OV_PAUSE;
         a->focus = 0;
@@ -791,7 +799,18 @@ static void play_input(App *a, const AppInput *in)
         if (human) place(a, cursor_cell(a));
         break;
     case IN_DIGIT:
-        if (human) {
+        if (human && a->pos.variant == VAR_ULTIMATE && a->pos.forced < 0 && a->digit_board < 0) {
+            /* free to play anywhere: the first digit picks the board */
+            int b = (2 - (in->value - 1) / 3) * 3 + (in->value - 1) % 3;
+            if (pos_board_active(&a->pos, b)) {
+                a->digit_board = b;
+                a->cursor = ult_cell(b, 4);
+                a->mouse_active = false;
+                sound(a, SFX_SELECT, 0.5f, 1.0f, 0.0f);
+            } else {
+                sound(a, SFX_DENY, 0.5f, 1.0f, 0.0f);
+            }
+        } else if (human) {
             int c = digit_cell(a, in->value);
             if (c >= 0) {
                 a->cursor = a->pos.variant == VAR_GRAVITY ? c % a->pos.w : c;
@@ -970,6 +989,7 @@ void app_init(App *a, uint32_t seed, bool headless)
     settings_default(&a->set);
     a->hover = -1;
     a->hint = -1;
+    a->digit_board = -1;
     a->winner_slot = -1;
     a->kind[0] = -1;
     a->kind[1] = OPP_WREN;

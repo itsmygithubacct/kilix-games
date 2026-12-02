@@ -647,7 +647,9 @@ static void draw_board(sr_canvas *c, const App *a, const Art *art, const Pos *p,
             Rect r0 = cell_rect(&lay, p, ult_cell(bd, 0)), r8 = cell_rect(&lay, p, ult_cell(bd, 8));
             float x0 = r0.x - 4 * s, y0 = r0.y - 4 * s;
             float w = r8.x + r8.w - r0.x + 8 * s, h = r8.y + r8.h - r0.y + 8 * s;
-            if (pos_board_active(p, bd) && !p->result) {
+            bool picked = interactive && a->digit_board >= 0;
+            if (pos_board_active(p, bd) && !p->result && (!picked || bd == a->digit_board)) {
+                if (picked) rr_fill(c, x0, y0, w, h, 10 * s, mark_col(mover), 0.10f);
                 rr_fill(c, x0, y0, w, h, 10 * s, mark_col(mover), 0.06f + 0.05f * pulse);
                 rr_stroke(c, x0, y0, w, h, 10 * s, 2.0f * s, mark_col(mover), 0.35f + 0.35f * pulse);
             }
@@ -1257,7 +1259,7 @@ static void draw_help(sr_canvas *c, const App *a, const Art *art)
         static const char *const rows[][2] = {
             { "ARROWS  WASD", "move the cursor / the menu selection" },
             { "ENTER  SPACE", "place a mark / choose" },
-            { "1 - 9", "place by number (numpad layout; GRAVITY: column)" },
+            { "1 - 9", "place by number, numpad layout (GRAVITY: column; ULTIMATE: board, then cell)" },
             { "MOUSE", "hover to aim, click to place or choose" },
             { "U  BACKSPACE", "take back your last move" },
             { "H", "ask VESPER for a hint" },
@@ -1552,7 +1554,7 @@ static void draw_overlay(sr_canvas *c, const App *a, const Art *art)
         float pop = 0.7f + 0.3f * ease_back(t);
         text_draw_glow(c, w / 2, by + 6 * s, title, 54 * s * pop, C_GOLD_HI, col, t, ALIGN_CENTER);
         char line[96];
-        snprintf(line, sizeof line, "%s %d   -   %d %s     DRAWS %d", slot_name(a, 0), a->score[0],
+        snprintf(line, sizeof line, "%s  %d : %d  %s      DRAWS %d", slot_name(a, 0), a->score[0],
                  a->score[1], slot_name(a, 1), a->draws);
         text_draw_shadow(c, w / 2, by + 78 * s, line, 17 * s, C_TEXT, t, ALIGN_CENTER);
         if (a->lantern_new) {
@@ -1560,8 +1562,13 @@ static void draw_overlay(sr_canvas *c, const App *a, const Art *art)
             lantern_icon(c, art, w / 2 - 150 * s, by + 128 * s, 44 * s, true, lt);
             text_draw_glow(c, w / 2 + 10 * s, by + 118 * s, "A NEW LANTERN IS LIT", 20 * s, C_GOLD_HI, C_X, t,
                            ALIGN_CENTER);
-        } else if (a->mode == MODE_CPU && a->winner_slot == 1) {
-            text_draw_shadow(c, w / 2, by + 118 * s, opponent(a->kind[1])->line, 16 * s, C_DIM, t, ALIGN_CENTER);
+        } else if (a->mode == MODE_CPU && a->say[1]) {
+            char said[96];
+            snprintf(said, sizeof said, "%s: \"%s\"", opponent(a->kind[1])->name, a->say[1]);
+            text_draw_shadow(c, w / 2, by + 120 * s, said, 16 * s, opponent(a->kind[1])->color, t, ALIGN_CENTER);
+        } else if (a->mode == MODE_CPU && a->winner_slot == 0 && a->stats.streak > 1) {
+            snprintf(line, sizeof line, "WIN STREAK %d", a->stats.streak);
+            text_draw_glow(c, w / 2, by + 118 * s, line, 20 * s, C_GOLD_HI, C_GOLD, t, ALIGN_CENTER);
         }
         draw_items(c, a);
     } else if (a->overlay == OV_RESULT && a->view_board) {

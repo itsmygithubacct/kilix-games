@@ -88,7 +88,7 @@ menu.
 |---|---|
 | arrows, WASD | move the cursor or the menu selection |
 | Enter, Space | place a mark; choose |
-| 1-9 | place by number (numpad layout); in gravity, the column; in ultimate, the cell of the board you must play |
+| 1-9 | place by number (numpad layout); in gravity, the column; in ultimate, the cell of the board you must play, and when you may play anywhere the first digit picks the board (Esc undoes the pick) |
 | mouse | hover to aim, click to place or choose; right-click goes back; wheel changes a setting |
 | U, Backspace | take back your last move (and the computer's reply) |
 | H, ? | ask VESPER for a hint |

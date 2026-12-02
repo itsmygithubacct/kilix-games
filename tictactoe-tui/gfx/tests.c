@@ -349,6 +349,24 @@ static void rules_app(void)
     in(&a, IN_OK, 0);
     EXPECT(a.pos.moves == 2, "gravity: keyboard aim and drop");
 
+    /* ultimate by number: when free, the first digit picks a board */
+    app_init(&a, 3, true);
+    app_resize(&a, 1280, 800);
+    a.set.mode = MODE_HOTSEAT;
+    a.set.variant = VAR_ULTIMATE;
+    a.set.you = YOU_X;
+    app_start_match(&a);
+    in(&a, IN_DIGIT, 5);
+    EXPECT(a.pos.moves == 0 && a.digit_board == 4, "ultimate: a free first digit picks the board");
+    in(&a, IN_BACK, 0);
+    EXPECT(a.digit_board == -1 && a.overlay == OV_NONE, "ultimate: esc takes back the board choice");
+    in(&a, IN_DIGIT, 5);
+    in(&a, IN_DIGIT, 9);
+    EXPECT(a.pos.cell[ult_cell(4, 2)] == P_X, "ultimate: the second digit places in the picked board");
+    EXPECT(a.pos.forced == 2 && a.digit_board == -1, "ultimate: the rival is sent to the matching board");
+    in(&a, IN_DIGIT, 1);
+    EXPECT(a.pos.cell[ult_cell(2, 6)] == P_O, "ultimate: a forced digit plays in the forced board");
+
     /* settings: sliders clamp, toggles flip */
     app_init(&a, 3, true);
     app_resize(&a, 1280, 800);
