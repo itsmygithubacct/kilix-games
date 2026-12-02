@@ -102,7 +102,6 @@ static void spawn_player_at(int platform_index)
     r->invuln = 1.55f;
     if (platform_index) G.partner_left = G.partner_right = G.partner_respawn = 0;
     else G.left_input = G.right_input = G.respawn_timer = 0;
-    G.step_sound_timer = 0;
     burst(r->x + RIDER_W * 0.5f, r->y + RIDER_H * 0.5f,
           0xd9f6ff, 18, 28.0f);
 }
@@ -238,7 +237,7 @@ void game_init(int w, int h, uint32_t seed)
 void game_start(void)
 {
     FlightLog log = G.log;
-    int mode = G.mode;
+    int mode = G.mode, departure = G.departure;
     bool headless = G.headless, demo = G.demo;
     int high = G.mode == DUEL ? 0 : G.log.best[G.mode];
     int difficulty = G.difficulty;
@@ -251,6 +250,8 @@ void game_start(void)
     G.H = h;
     G.rng = rng ? rng : 1;
     G.mode = mode;
+    G.departure = departure;
+    if (mode != DUEL) G.wave = departure;
     G.log = log;
     G.headless = headless;
     G.demo = demo;
@@ -356,8 +357,8 @@ static void kill_player(Rider *r)
         G.state = GS_GAMEOVER;
         G.duel_winner = second ? 1 : 2;
         if (G.mode == DUEL) {
-            if (second) G.log.best[DUEL]++;
-            else G.log.furthest[DUEL]++;
+            if (second) G.log.duel_wins[0]++;
+            else G.log.duel_wins[1]++;
         }
         G.gameover_choice = GAMEOVER_RESTART;
         /* a computer rider plays on by itself after a pause; you choose */
@@ -406,7 +407,8 @@ static void update_player(bool second)
     } else {
         *left = fmaxf(0, *left - TICK_DT);
         *right = fmaxf(0, *right - TICK_DT);
-        axis = (*right > 0) - (*left > 0);
+        axis = ((*right > 0) || (second ? G.partner_held_right : G.held_right)) -
+               ((*left > 0) || (second ? G.partner_held_left : G.held_left));
     }
     if (axis) {
         p->dir = axis;
@@ -417,7 +419,7 @@ static void update_player(bool second)
         else p->vx = fminf(0, p->vx + drag);
     }
     p->vx = clampf(p->vx, -PLAYER_MAX_SPEED, PLAYER_MAX_SPEED);
-    if (G.held_controls && (second ? G.partner_flap : G.held_flap)) flap_player(p);
+    if (second ? G.partner_flap : G.held_flap) flap_player(p);
     bool was_on_platform = p->on_platform;
     float landing_speed = p->vy;
     bool hit_lava = update_rider_physics(p);
@@ -428,14 +430,14 @@ static void update_player(bool second)
         if (landing_speed > 52.0f) G.shake = fmaxf(G.shake, .035f);
     }
     if (p->spawn_timer <= 0 && p->on_platform && fabsf(p->vx) > 12.0f) {
-        G.step_sound_timer -= TICK_DT;
-        if (G.step_sound_timer <= 0) {
-            G.step_sound_side ^= 1;
-            sound_play(SFX_STEP, 0.20f, G.step_sound_side ? 0.94f : 1.04f);
-            G.step_sound_timer = clampf(.34f - fabsf(p->vx) * .0024f, .17f, .30f);
+        p->step_sound_timer -= TICK_DT;
+        if (p->step_sound_timer <= 0) {
+            p->step_sound_side ^= 1;
+            sound_play(SFX_STEP, 0.20f, p->step_sound_side ? 0.94f : 1.04f);
+            p->step_sound_timer = clampf(.34f - fabsf(p->vx) * .0024f, .17f, .30f);
         }
     } else {
-        G.step_sound_timer = 0;
+        p->step_sound_timer = 0;
     }
     if (hit_lava) kill_player(p);
 }
@@ -631,6 +633,7 @@ static void update_lava_troll(void)
 
 void game_tick(void)
 {
+    if (G.state == GS_PAUSED) return;
     G.ticks++;
     G.scene_time += TICK_DT;
     G.shake = fmaxf(0, G.shake - TICK_DT);
@@ -727,8 +730,11 @@ static void go_to_title(void)
 static void change_row(int step)
 {
     if (G.menu_row == MENU_DIFFICULTY) G.difficulty = (G.difficulty + 3 + step) % 3;
-    else if (G.menu_row == MENU_PILOT) G.pilot = (G.pilot + PILOT_COUNT + step) % PILOT_COUNT;
-    else if (G.menu_row == MENU_MODE) G.mode = (G.mode + MODE_COUNT + step) % MODE_COUNT;
+    else if (G.menu_row == MENU_PILOT && G.mode == SOLO) G.pilot = (G.pilot + PILOT_COUNT + step) % PILOT_COUNT;
+    else if (G.menu_row == MENU_MODE) {
+        G.mode = (G.mode + MODE_COUNT + step) % MODE_COUNT;
+        G.departure = 0;
+    }
     else return;
     sound_play(SFX_MENU, 0.5f, step > 0 ? 1.1f : 0.9f);
 }
@@ -800,13 +806,17 @@ void game_handle_key(int key)
 {
     if (key == 'm' || key == 'M') { toggle_sound(); return; }
     if (G.state == GS_SETTINGS) {
-        if (menu_up(key) || menu_down(key)) G.settings_row = (G.settings_row + (menu_up(key) ? 3 : 1)) % 4;
-        else if (key == KEY_ESC || (G.settings_row == 3 && menu_ok(key))) G.state = GS_TITLE;
+        if (menu_up(key) || menu_down(key)) G.settings_row = (G.settings_row + (menu_up(key) ? 4 : 1)) % 5;
+        else if (key == KEY_ESC || (G.settings_row == 4 && menu_ok(key))) G.state = GS_TITLE;
         else if (menu_left(key) || menu_right(key) || menu_ok(key)) {
             int step = menu_left(key) ? -1 : 1;
             if (G.settings_row == 0) G.log.volume = (G.log.volume + 5 + step) % 5;
             if (G.settings_row == 1) G.difficulty = (G.difficulty + 3 + step) % 3;
             if (G.settings_row == 2) G.log.simple ^= 1;
+            if (G.settings_row == 3 && G.mode != DUEL) {
+                int unlocked = (int)clampf(G.log.furthest[G.mode], 1, 12);
+                G.departure = (G.departure + unlocked + step) % unlocked;
+            }
             sound_play(SFX_MENU, .6f, 1);
         }
         return;

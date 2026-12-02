@@ -54,18 +54,24 @@ check-policy:
 	@PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/neural/check-policy.py
 	@PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/neural/test-check-policy.py
 
-test: $(BIN) validate-assets validate-audio check-policy test-cli
+test: $(BIN) validate-assets validate-audio check-policy test-cli test-profile
 	./$(BIN) --rules-test
 	./$(BIN) --menu-test
 	./$(BIN) --pilot-test
 	./$(BIN) --selftest 1337 12000
 	./$(BIN) --selftest 42 12000
-	@render_dir=$$(mktemp -d); \
+	@set -eu; render_dir=$$(mktemp -d); \
 	trap 'rm -rf "$$render_dir"' EXIT HUP INT TERM; \
 	JOUSTIX_RENDER_DIR="$$render_dir" ./$(BIN) --render-test 7; \
 	set -- "$$render_dir"/render_*.ppm; \
-	[ "$$#" -eq 4 ]; \
+	[ "$$#" -eq 10 ]; \
 	for image do [ -s "$$image" ]; done
+
+test-profile: src/profile.o tests/profile.c
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc -o build/profile-test tests/profile.c src/profile.o $(LDFLAGS)
+	@set -eu; scratch=$$(mktemp -d); trap 'find "$$scratch" -depth -delete' EXIT; \
+		XDG_DATA_HOME="$$scratch/data" build/profile-test
 
 test-cli: $(BIN)
 	@set -eu; \
@@ -166,7 +172,7 @@ sanitize:
 	./$(BIN) --menu-test
 	./$(BIN) --pilot-test
 	./$(BIN) --selftest 1337 12000
-	@render_dir=$$(mktemp -d); trap 'rm -rf "$$render_dir"' EXIT HUP INT TERM; \
+	@set -eu; render_dir=$$(mktemp -d); trap 'rm -rf "$$render_dir"' EXIT HUP INT TERM; \
 		JOUSTIX_RENDER_DIR="$$render_dir" ./$(BIN) --render-test 7 >/dev/null
 	$(MAKE) clean
 

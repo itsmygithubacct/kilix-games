@@ -389,11 +389,11 @@ static void draw_hud(void)
 static void panel(float x, float y, float w, float h)
 {
     rect_l(x + 1.5f, y + 1.5f, w, h, 0x000000, .45f);
-    rect_l(x, y, w, h, 0x080d1d, .92f);
-    line_l(x, y, x + w, y, .8f, 0xe0b752, 1);
-    line_l(x, y + h, x + w, y + h, .8f, 0x5e4725, 1);
-    line_l(x, y, x, y + h, .8f, 0xa27d38, 1);
-    line_l(x + w, y, x + w, y + h, .8f, 0xa27d38, 1);
+    rect_l(x, y, w, h, 0x08272b, .95f);
+    line_l(x, y, x + w, y, .8f, 0xffd795, 1);
+    line_l(x, y + h, x + w, y + h, .8f, 0x517273, 1);
+    line_l(x, y, x, y + h, .8f, 0x9e967a, 1);
+    line_l(x + w, y, x + w, y + h, .8f, 0x9e967a, 1);
 }
 
 static void draw_game_scene(void)
@@ -418,7 +418,7 @@ static void draw_game_scene(void)
     draw_particles();
     draw_hud();
     if (G.message_timer > 0 && G.message[0] &&
-        G.state != GS_PAUSED && G.state != GS_GAMEOVER) {
+        G.state == GS_PLAYING) {
         float a = clampf(G.message_timer * 2, 0, 1);
         text_center_l(160, 19, G.message, 0xffdf61, a, 1.05f);
     }
@@ -462,7 +462,9 @@ static void draw_title(void)
         desk_row(0, G.settings_row, "VOLUME", volume);
         desk_row(1, G.settings_row, "WIND", difficulty_names[G.difficulty]);
         desk_row(2, G.settings_row, "RENDERER", G.log.simple ? "FLAT" : "ART");
-        desk_row(3, G.settings_row, "BACK", NULL);
+        snprintf(volume, sizeof volume, "%02d", G.departure + 1);
+        desk_row(3, G.settings_row, "DEPARTURE", G.mode == DUEL ? "DUEL" : volume);
+        desk_row(4, G.settings_row, "BACK", NULL);
         text_l(11, 162, "LEFT / RIGHT TO ADJUST", 0xaccac1, 1, .55f);
     } else if (G.state == GS_RECORDS) {
         text_l(11, 60, "FLIGHT RECORDS", 0xffd795, 1, 1);
@@ -472,7 +474,7 @@ static void draw_title(void)
             snprintf(line, sizeof line, "%06d PTS   WAVE %02d", G.log.best[i], G.log.furthest[i]);
             text_l(11, 89 + i * 26, line, 0xffe8c6, 1, .7f);
         }
-        snprintf(line, sizeof line, "DUELS WON   P1 %d   P2 %d", G.log.best[DUEL], G.log.furthest[DUEL]);
+        snprintf(line, sizeof line, "DUELS WON   P1 %d   P2 %d", G.log.duel_wins[0], G.log.duel_wins[1]);
         text_l(11, 138, line, 0xffd795, 1, .65f);
         text_l(11, 162, "ENTER / CLICK  BACK", 0xaccac1, 1, .55f);
     } else {
@@ -481,13 +483,21 @@ static void draw_title(void)
             "SOLO ALSO USES ARROW KEYS.", "CLICK TO STEER AND FLAP.", "P PAUSE   M MUTE   N HANDOVER",
             "ENTER / CLICK  BACK" };
         for (int i = 0; i < 9; i++)
-            text_l(11, 60 + i * 12, lines[i], i ? 0xffe8c6 : 0xffd795, 1, i ? .57f : 1);
+            text_l(11, 60 + i * 12, lines[i], i ? 0xffe8c6 : 0xffd795, 1, i ? .7f : 1);
     }
 }
 
 static void draw_overlay(void)
 {
-    if (G.state == GS_PAUSED) {
+    if (G.state == GS_WAVE) {
+        panel(81, 58, 158, 60);
+        text_center_l(160, 67, G.escaped ? "PASSAGE OPEN" : "CLEAN SWEEP", 0xffdda0, 1, 1.45f);
+        char line[48];
+        snprintf(line, sizeof line, "%s    +%d", wave_name(), (G.escaped ? 0 : 1000) + G.wave * 100);
+        text_center_l(160, 88, line, 0xffe8c6, 1, .76f);
+        snprintf(line, sizeof line, "NEXT DEPARTURE   %02d", G.wave + 1);
+        text_center_l(160, 103, line, 0x9bcebf, 1, .68f);
+    } else if (G.state == GS_PAUSED) {
         static const char *items[PAUSE_ROWS] = { "RESUME", "RESTART", "MAIN MENU", "QUIT" };
         panel(96, 46, 128, 86);
         text_center_l(160, 54, "PAUSED", 0xffdb58, 1, 1.35f);
@@ -503,8 +513,10 @@ static void draw_overlay(void)
         text_center_l(160, 42, G.mode == DUEL ? (G.duel_winner == 1 ? "GOLD WINS" : "BLUE WINS") : "FLIGHT ENDED", 0xffad77, 1, 1.55f);
         char b[64];
         snprintf(b, sizeof b, "SCORE %06d", G.score);
+        if (G.mode == DUEL) snprintf(b, sizeof b, "GOLD %d   BLUE %d", G.lives, G.partner_lives);
         text_center_l(160, 68, b, 0xf8fafc, 1, .64f);
         snprintf(b, sizeof b, "BEST  %06d", G.high_score);
+        if (G.mode == DUEL) snprintf(b, sizeof b, "DUELS WON   %d - %d", G.log.duel_wins[0], G.log.duel_wins[1]);
         text_center_l(160, 80, b, 0xcbd5e1, 1, .60f);
         static const char *items[GAMEOVER_OPTION_COUNT] = { "RIDE AGAIN", "MAIN MENU", "QUIT" };
         for (int row = 0; row < GAMEOVER_OPTION_COUNT; row++) {
@@ -601,6 +613,12 @@ bool render_validate_assets(char *error, size_t error_len)
         !expect_bitmap(&props_img, "props.ppm", 512, 512, error, error_len) ||
         !expect_bitmap(&platform_img, "platform.ppm", 640, 128, error, error_len))
         return false;
+    for (int i = 0; i < 4; i++) {
+        if (!wing_bounds[i].ok || (i < 2 && !specialist_bounds[i].ok)) {
+            snprintf(error, error_len, "empty courier or specialist sprite %d", i);
+            return false;
+        }
+    }
     for (int set = 0; set < 3; set++)
         for (int cell = 0; cell < RIDER_POSES; cell++)
             if (!rider_bounds[set][cell].ok) {
@@ -631,7 +649,7 @@ void render_frame(void)
     clip_y1 = (int)ceilf(origin_y + LOGICAL_H * scale_px);
     sr_canvas_set_clip(&canvas, clip_x0, clip_y0,
                        clip_x1 - clip_x0, clip_y1 - clip_y0);
-    if (G.shake > 0) {
+    if (G.shake > 0 && G.state != GS_PAUSED) {
         float strength = G.shake * 3.2f;
         shake_x = sinf(G.ticks * 2.17f) * strength * scale_px;
         shake_y = cosf(G.ticks * 1.61f) * strength * .55f * scale_px;

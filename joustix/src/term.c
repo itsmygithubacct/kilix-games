@@ -9,7 +9,7 @@
 static kittyts_session terminal;
 static kittyin_gamepads pads;
 static bool pad_connected[2], pad_flap[2], pointer_down, activity;
-static int pad_axis[2];
+static int pad_axes[2][2];
 static float pointer_x;
 
 
@@ -80,7 +80,7 @@ bool term_next_key_event(kittykb_event *event)
         int row = (int)floorf((y - 54) / 12);
         if (G.state == GS_TITLE && x >= 10 && x <= 144 && row >= 0 && row < MENU_ROWS)
             G.menu_row = row;
-        else if (G.state == GS_SETTINGS && x >= 10 && x <= 144 && row >= 0 && row < 4)
+        else if (G.state == GS_SETTINGS && x >= 10 && x <= 144 && row >= 0 && row < 5)
             G.settings_row = row;
         else if (G.state == GS_PAUSED && x >= 96 && x <= 224 && y >= 73 && y < 121)
             G.pause_row = (int)(y - 73) / 12;
@@ -118,13 +118,16 @@ void term_poll_pads(int64_t ms)
         int seat = e.gamepad;
         if (e.kind == KITTYIN_GAMEPAD_DISCONNECTED) {
             pad_connected[seat] = pad_flap[seat] = false;
-            pad_axis[seat] = 0;
+            pad_axes[seat][0] = pad_axes[seat][1] = 0;
         } else if (e.kind == KITTYIN_GAMEPAD_CONNECTED) pad_connected[seat] = true;
         else if (e.kind == KITTYIN_GAMEPAD_AXIS) {
             int direction = (e.value > 12000) - (e.value < -12000);
-            if (e.control == 0) pad_axis[seat] = direction;
-            if (!e.initial && direction && e.control < 2 && G.state != GS_PLAYING && G.state != GS_WAVE) {
-                activity = true;
+            if (e.control >= 2) continue;
+            int previous = pad_axes[seat][e.control];
+            pad_axes[seat][e.control] = direction;
+            if (e.initial || !direction || direction == previous) continue;
+            activity = true;
+            if (G.state != GS_PLAYING && G.state != GS_WAVE) {
                 game_handle_key(e.control ? (direction > 0 ? KEY_DOWN : KEY_UP)
                                           : (direction > 0 ? KEY_RIGHT : KEY_LEFT));
             }
@@ -144,7 +147,7 @@ bool term_flight_input(int seat, int axis)
         float delta = pointer_x - (G.player.x + 9);
         if (!axis || (axis < 0 ? delta < -3 : delta > 3)) return true;
     }
-    return pad_connected[seat] && (axis ? pad_axis[seat] == axis : pad_flap[seat]);
+    return pad_connected[seat] && (axis ? pad_axes[seat][0] == axis : pad_flap[seat]);
 }
 
 void term_shutdown(void)

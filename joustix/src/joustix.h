@@ -51,7 +51,8 @@ typedef struct {
     float x, y, prev_y;
     float vx, vy;
     float spawn_timer, invuln, flap_anim, flap_cooldown, collide_cooldown;
-    int dir;
+    int dir, step_sound_side;
+    float step_sound_timer;
     bool active, on_platform;
 } Rider;
 
@@ -75,7 +76,7 @@ typedef struct {
 
 enum { SOLO, CREW, DUEL, MODE_COUNT };
 typedef struct {
-    int volume, simple, best[MODE_COUNT], furthest[MODE_COUNT];
+    int volume, simple, best[DUEL], furthest[DUEL], duel_wins[2];
 } FlightLog;
 extern const char *const mode_names[MODE_COUNT];
 const char *wave_name(void);
@@ -88,7 +89,7 @@ typedef struct {
     float scene_time;
 
     Rider player, partner;
-    int mode, partner_lives, settings_row, duel_winner;
+    int departure, mode, partner_lives, settings_row, duel_winner;
     float bell_timer;
     int escaped;
     bool demo;
@@ -108,8 +109,6 @@ typedef struct {
     float autoplay_timer;   /* game over while a computer rode: seconds to the next game */
     float wave_timer, respawn_timer, left_input, right_input;
     float shake, flash, message_timer, lava_troll_timer, lava_troll_phase;
-    float step_sound_timer;
-    int step_sound_side;
     float lava_troll_x;
     bool held_controls, held_left, held_right, held_flap;
     char message[80];

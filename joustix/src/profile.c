@@ -32,12 +32,12 @@ static bool read_profile(Profile *p)
     int n = fscanf(f, "JX1 %9d %9d %9d %9d %9d %9d %9d %9d %9d %9d",
                    &q.log.volume, &q.log.simple, &q.difficulty, &q.sound,
                    &q.log.best[0], &q.log.furthest[0], &q.log.best[1],
-                   &q.log.furthest[1], &q.log.best[2], &q.log.furthest[2]);
+                   &q.log.furthest[1], &q.log.duel_wins[0], &q.log.duel_wins[1]);
     fclose(f);
     if (n != 10 || (unsigned)q.log.volume > 4 || (unsigned)q.log.simple > 1 ||
         (unsigned)q.difficulty > 2 || (unsigned)q.sound > 1) return false;
-    for (int i = 0; i < MODE_COUNT; i++)
-        if (q.log.best[i] < 0 || q.log.furthest[i] < 0) return false;
+    for (int i = 0; i < DUEL; i++)
+        if (q.log.best[i] < 0 || q.log.furthest[i] < 0 || q.log.duel_wins[i] < 0) return false;
     *p = q;
     return true;
 }
@@ -86,8 +86,8 @@ bool profile_save(void)
             if (next.log.best[i] > disk.log.best[i]) disk.log.best[i] = next.log.best[i];
             if (next.log.furthest[i] > disk.log.furthest[i]) disk.log.furthest[i] = next.log.furthest[i];
         }
-        disk.log.best[DUEL] += next.log.best[DUEL] - previous.log.best[DUEL];
-        disk.log.furthest[DUEL] += next.log.furthest[DUEL] - previous.log.furthest[DUEL];
+        disk.log.duel_wins[0] += next.log.duel_wins[0] - previous.log.duel_wins[0];
+        disk.log.duel_wins[1] += next.log.duel_wins[1] - previous.log.duel_wins[1];
         if (next.log.volume != previous.log.volume) disk.log.volume = next.log.volume;
         if (next.log.simple != previous.log.simple) disk.log.simple = next.log.simple;
         if (next.difficulty != previous.difficulty) disk.difficulty = next.difficulty;
@@ -101,7 +101,7 @@ bool profile_save(void)
         int written = dprintf(fd, "JX1 %d %d %d %d %d %d %d %d %d %d\n",
             disk.log.volume, disk.log.simple, disk.difficulty, disk.sound,
             disk.log.best[0], disk.log.furthest[0], disk.log.best[1],
-            disk.log.furthest[1], disk.log.best[2], disk.log.furthest[2]);
+            disk.log.furthest[1], disk.log.duel_wins[0], disk.log.duel_wins[1]);
         ok = close(fd) == 0 && written > 0 && rename(tmp, path) == 0;
         if (!ok) unlink(tmp);
     }
