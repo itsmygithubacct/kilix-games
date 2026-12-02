@@ -1,0 +1,56 @@
+{
+  "bg_title.png": {
+    "tool": "image_gen.imagegen",
+    "prompts": [
+      "Original game asset for Lantern Garden. Painterly digital storybook illustration, quiet and cosy at night, soft edges, no hard outlines, deep indigo and blue-green shadows, warm amber lantern light, subtle cool teal glints. No text, letters, numerals, signatures, watermarks, logos, or graphic X or O motifs. Wide 16:9 full-bleed title-screen backdrop. Quiet nighttime garden, still pond reflecting several small floating paper lanterns mostly to the left, moss-covered stones and soft foliage framing the near sides, distant silhouettes of trees. Tiny scattered fireflies, subtle bokeh. Leave the upper middle third as calm, dark open indigo sky for a title. Leave the lower middle as dark, open, almost flat lawn for a menu. Keep lanterns, reflections and distinct texture out of both central UI areas."
+    ]
+  },
+  "bg_play.png": {
+    "tool": "image_gen.imagegen",
+    "prompts": [
+      "Original game asset for Lantern Garden. Painterly digital storybook illustration, quiet and cosy at night, soft edges, no hard outlines, deep indigo and blue-green shadows, warm amber lantern light, subtle cool teal glints. No text, letters, numerals, signatures, watermarks, logos, or graphic X or O motifs. Wide 16:9 full-bleed gameplay backdrop for the same quiet lantern garden with a still pond, moss-covered stones and distant trees. Extremely dark, softly defocused, low contrast. The central 56% of the width and 89% of the height should read as almost perfectly uniform dark indigo. Keep any dim, blurry amber lantern glow, soft leaves and cool teal hints near the edges and corners, with no recognizable shapes in the middle."
+    ]
+  },
+  "board_stone.png": {
+    "tool": "image_gen.imagegen",
+    "prompts": [
+      "Original game asset for Lantern Garden. Painterly digital storybook illustration, quiet and cosy at night, soft edges, no hard outlines, deep indigo and blue-green shadows, warm amber lantern light, subtle cool teal glints. No text, letters, numerals, signatures, watermarks, logos, or graphic X or O motifs. Square seamless repeatable texture swatch, straight-on orthographic flat surface of smooth dark blue-grey slate. Extremely low contrast and evenly lit, with only faint mineral flecks and a subtle moss tint. Texture should continue seamlessly across all four edges. No directional light, focal point, border, vignette, seams, grout lines, large cracks, objects or cast shadows. This is a dark game board surface beneath bright marks."
+    ]
+  },
+  "lantern.png": {
+    "tool": "image_gen.imagegen",
+    "prompts": [
+      "Original game asset for Lantern Garden. Painterly digital storybook illustration, quiet and cosy at night, soft edges, no hard outlines, deep indigo and blue-green shadows, warm amber lantern light, subtle cool teal glints. No text, letters, numerals, signatures, watermarks, logos, or graphic X or O motifs. One round softly ribbed amber paper lantern with an unmarked paper surface and a short simple hanging cord at the top. Vertical 2:3 sprite, whole lantern and cord centered with clean generous margins on all sides. Warm glow may softly fade into actual transparent alpha. Isolated on a genuinely transparent background, no backdrop, scene, dust, floor, drop shadow or checkerboard pattern."
+    ]
+  },
+  "portrait_sprout.png": {
+    "tool": "image_gen.imagegen",
+    "prompts": [
+      "Original game asset for Lantern Garden. Painterly digital storybook illustration, quiet and cosy at night, soft edges, no hard outlines, deep indigo and blue-green shadows, warm amber lantern light, subtle cool teal glints. No text, letters, numerals, signatures, watermarks, logos, or graphic X or O motifs. Square bust portrait. The complete bust including head, ears or feathers and shoulders is small enough to fit inside a centered circle 80% of the canvas width, with plenty of background margin on every side and below. Friendly, expressive, soft warm amber lantern lighting from the upper left, with cool shadows. Soft dark indigo background with faint dim bokeh and no props other than those specified. A tiny sprouting-seed spirit, a soft little seed body, two distinct green leaf ears and big curious eyes, looking friendly and eager."
+    ]
+  },
+  "portrait_wren.png": {
+    "tool": "image_gen.imagegen",
+    "prompts": [
+      "Original game asset for Lantern Garden. Painterly digital storybook illustration, quiet and cosy at night, soft edges, no hard outlines, deep indigo and blue-green shadows, warm amber lantern light, subtle cool teal glints. No text, letters, numerals, signatures, watermarks, logos, or graphic X or O motifs. Square bust portrait. The complete bust including head, ears or feathers and shoulders is small enough to fit inside a centered circle 80% of the canvas width, with plenty of background margin on every side and below. Friendly, expressive, soft warm amber lantern lighting from the upper left, with cool shadows. Soft dark indigo background with faint dim bokeh and no props other than those specified. A small round brown wren wearing a knitted scarf, sweet alert expression, delicate fine feather texture."
+    ]
+  },
+  "portrait_fennel.png": {
+    "tool": "image_gen.imagegen",
+    "prompts": [
+      "Original game asset for Lantern Garden. Painterly digital storybook illustration, quiet and cosy at night, soft edges, no hard outlines, deep indigo and blue-green shadows, warm amber lantern light, subtle cool teal glints. No text, letters, numerals, signatures, watermarks, logos, or graphic X or O motifs. Square bust portrait. The complete bust including head, ears or feathers and shoulders is small enough to fit inside a centered circle 80% of the canvas width, with plenty of background margin on every side and below. Friendly, expressive, soft warm amber lantern lighting from the upper left, with cool shadows. Soft dark indigo background with faint dim bokeh and no props other than those specified. A clever red fox with a sly friendly smile and a small glowing paper lantern charm on a cord around its neck. Keep the fox's ears and the charm fully visible."
+    ]
+  },
+  "portrait_basalt.png": {
+    "tool": "image_gen.imagegen",
+    "prompts": [
+      "Original game asset for Lantern Garden. Painterly digital storybook illustration, quiet and cosy at night, soft edges, no hard outlines, deep indigo and blue-green shadows, warm amber lantern light, subtle cool teal glints. No text, letters, numerals, signatures, watermarks, logos, or graphic X or O motifs. Square bust portrait. The complete bust including head, ears or feathers and shoulders is small enough to fit inside a centered circle 80% of the canvas width, with plenty of background margin on every side and below. Friendly, expressive, soft warm amber lantern lighting from the upper left, with cool shadows. Soft dark indigo background with faint dim bokeh and no props other than those specified. An old tortoise with a mossy stone-like shell and round spectacles, with a patient and kindly look. Let part of the shell read clearly behind its shoulders."
+    ]
+  },
+  "portrait_vesper.png": {
+    "tool": "image_gen.imagegen",
+    "prompts": [
+      "Original game asset for Lantern Garden. Painterly digital storybook illustration, quiet and cosy at night, soft edges, no hard outlines, deep indigo and blue-green shadows, warm amber lantern light, subtle cool teal glints. No text, letters, numerals, signatures, watermarks, logos, or graphic X or O motifs. Square bust portrait. The complete bust including head, ears or feathers and shoulders is small enough to fit inside a centered circle 80% of the canvas width, with plenty of background margin on every side and below. Friendly, expressive, soft warm amber lantern lighting from the upper left, with cool shadows. Soft dark indigo background with faint dim bokeh and no props other than those specified. A mysterious friendly snowy owl with softly glowing pale-gold eyes and a faint scattering of tiny star specks among its feathers. Calm, quietly confident expression."
+    ]
+  }
+}
