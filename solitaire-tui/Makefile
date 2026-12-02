@@ -81,7 +81,7 @@ run-graphical: $(BIN)
 render: $(BIN)
 	@d=$$(mktemp -d); trap 'rm -rf "$$d"' EXIT; \
 	 ./$(BIN) --render-test "$$d" && \
-	 $(PYTHON) tools/validate_renders.py "$$d" --png docs/screenshots
+	 $(PYTHON) tools/validate_renders.py "$$d" --docs docs/screenshots
 
 simulate:
 	./bin/solitaire-tui --simulate greedy --games 200

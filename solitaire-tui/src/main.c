@@ -457,6 +457,8 @@ static int ui_test(void)
         CHECK(a->g.moves == mv + 1 && a->held_pile < 0, "keyboard put-down");
         run_for(a, 1.0f);
     }
+    app_key(a, '3', 0);
+    CHECK(a->focus_pile == a->g.tab0 + 2, "3 jumps to the third column");
     for (int i = 0; i < 12; i++) app_key(a, i % 2 ? K_RIGHT : K_DOWN, 0);
     CHECK(a->focus_pile >= 0 && a->focus_pile < a->g.npiles, "cursor stays on the table");
     /* pause menu, settings round trip */
@@ -497,6 +499,10 @@ static int ui_test(void)
         free(ap);
         app_render(a, &fb);
         CHECK(game_check(&a->g, err, sizeof err), "%s: %s", variant_key((Variant)v), err);
+        if (a->g.ntab >= 10) {
+            app_key(a, '0', 0);
+            CHECK(a->focus_pile == a->g.tab0 + 9, "0 jumps to the tenth column");
+        }
     }
     /* winning: stats, fountain, the win panel */
     app_new_game(a, V_KLONDIKE1, 3);

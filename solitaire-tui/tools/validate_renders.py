@@ -3,9 +3,10 @@
 
 Every expected frame must exist at its expected size, and none may be flat
 (a broken renderer tends to produce one colour). With --png DIR the frames
-are also written there as PNG (Pillow), for review and the README.
+are also written there as PNG (Pillow), for review; with --docs DIR the
+frames the README shows are written there as JPEG.
 
-    python3 tools/validate_renders.py RENDER_DIR [--png OUT_DIR]
+    python3 tools/validate_renders.py RENDER_DIR [--png OUT_DIR] [--docs DIR]
 """
 import argparse
 import os
@@ -21,6 +22,15 @@ EXPECTED = {
     "18_help_controls": (1280, 800), "19_small_klondike": (800, 500), "20_small_title": (800, 500),
     "21_large_spider2_fourcolour": (1920, 1200), "22_tiny_freecell": (640, 400),
     "23_burgundy_pyramid": (1280, 800),
+}
+
+
+# frame -> README file name
+DOCS = {
+    "01_title": "title", "02_picker": "picker", "04_klondike_hint": "klondike",
+    "05_klondike_drag": "drag", "07_spider1": "spider", "09_freecell": "freecell",
+    "10_pyramid_select": "pyramid", "11_tripeaks": "tripeaks", "13_win_fountain": "win",
+    "15_settings": "settings",
 }
 
 
@@ -53,6 +63,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("dir")
     ap.add_argument("--png")
+    ap.add_argument("--docs")
     a = ap.parse_args()
     bad = 0
     for name, size in EXPECTED.items():
@@ -74,6 +85,11 @@ def main():
             from PIL import Image
             os.makedirs(a.png, exist_ok=True)
             Image.frombytes("RGB", (w, h), px).save(os.path.join(a.png, name + ".png"), compress_level=6)
+        if a.docs and name in DOCS:
+            from PIL import Image
+            os.makedirs(a.docs, exist_ok=True)
+            Image.frombytes("RGB", (w, h), px).save(os.path.join(a.docs, DOCS[name] + ".jpg"), quality=88,
+                                                    optimize=True, progressive=True)
     if bad:
         sys.exit(f"validate_renders: {bad} problem(s)")
     print(f"validate_renders: {len(EXPECTED)} frames ok")

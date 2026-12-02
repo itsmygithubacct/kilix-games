@@ -1109,23 +1109,20 @@ static void game_key(App *a, uint32_t key, uint32_t mods)
     }
     default: break;
     }
-    if (key >= '1' && key <= '9' && g->ntab) {
-        int col = (int)(key - '1');
-        if (col < g->ntab) {
-            int t = g->tab0 + col;
-            if (a->held_pile >= 0) {
-                a->focus_pile = t;
-                a->focus_idx = g->p[t].n - 1;
-                focus_activate(a);
-            } else {
-                a->focus_pile = t;
-                a->focus_idx = g->p[t].n ? g->p[t].n - 1 : -1;
-                fix_focus(a);
-            }
+    /* 1-9 and 0 pick a column (0 is the tenth, in Spider) */
+    int col = key >= '1' && key <= '9' ? (int)(key - '1') : key == '0' ? 9 : -1;
+    if (col >= 0 && col < g->ntab) {
+        int t = g->tab0 + col;
+        a->focus_pile = t;
+        a->focus_idx = g->p[t].n - 1;
+        if (a->held_pile >= 0) {
+            focus_activate(a);
+        } else {
+            if (!g->p[t].n) a->focus_idx = -1;
+            fix_focus(a);
         }
         a->dirty = true;
     }
-    if (key == '0' && g->ntab >= 10) app_key(a, '9' + 1, 0);
 }
 
 void app_key(App *a, uint32_t key, uint32_t mods)

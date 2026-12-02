@@ -1040,7 +1040,7 @@ static void draw_overlay(App *a, sr_canvas *fb)
     if (a->overlay == OV_PAUSE) {
         sr_fill_rect(fb, 0, 0, (float)fb->w, (float)fb->h, 0x000000, 0.45f * fade);
         panel_rect(a, 0.34f, 0.78f, &x, &y, &w, &h);
-        draw_panel(fb, x, y, w, h, 16, PANEL, 0.92f, GOLD, 0.55f);
+        draw_panel(fb, x, y, w, h, 16, PANEL, 0.975f, GOLD, 0.55f);
         int px = (int)clampf(h * 0.075f, 18, 56);
         text_draw_center_shadow(fb, FONT_SERIF, px, a->L.W / 2.0f, y + h * 0.035f, "Paused", IVORY, 1.0f);
         char sub[64];
@@ -1054,7 +1054,7 @@ static void draw_overlay(App *a, sr_canvas *fb)
         float rise = (1 - fade) * 30;
         y += rise;
         draw_glow(fb, x, y, w, h, 16, GOLD, 0.45f * fade, 3);
-        draw_panel(fb, x, y, w, h, 16, PANEL, 0.93f * fade, GOLD, 0.7f * fade);
+        draw_panel(fb, x, y, w, h, 16, PANEL, 0.975f * fade, GOLD, 0.7f * fade);
         int px = (int)clampf(h * 0.13f, 22, 90);
         text_draw_center_shadow(fb, FONT_SERIF, px, a->L.W / 2.0f, y + h * 0.04f, "Solved!", GOLD, fade);
         const VStats *s = &a->stats[a->g.variant];
@@ -1072,7 +1072,7 @@ static void draw_overlay(App *a, sr_canvas *fb)
     } else if (a->overlay == OV_CONFIRM) {
         sr_fill_rect(fb, 0, 0, (float)fb->w, (float)fb->h, 0x000000, 0.5f * fade);
         panel_rect(a, 0.36f, 0.3f, &x, &y, &w, &h);
-        draw_panel(fb, x, y, w, h, 14, PANEL, 0.95f, GOLD, 0.6f);
+        draw_panel(fb, x, y, w, h, 14, PANEL, 0.975f, GOLD, 0.6f);
         int px = text_fit(FONT_UI, "Clear every statistic?", (int)(w * 0.86f), (int)clampf(h * 0.14f, 12, 34), 8);
         text_draw_center(fb, FONT_UI, px, a->L.W / 2.0f, y + h * 0.18f, "Clear every statistic?", IVORY, 1.0f);
     }

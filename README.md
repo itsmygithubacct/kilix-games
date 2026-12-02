@@ -12,7 +12,7 @@ self-test argument parsing and the command-line tests.
 
 | Game | What it is | Language |
 |---|---|---|
-| [solitaire-tui](solitaire-tui/) | Klondike solitaire in the terminal, with mouse play, auto-place and a learning interface | Python |
+| [solitaire-tui](solitaire-tui/) | Solitaire in two editions: kilix-solitaire, graphical Klondike, Spider, FreeCell, Pyramid and TriPeaks; and curses Klondike with a learning interface | C, Python |
 | [kilix-lander](kilix-lander/) | Lunar lander with a software-rendered framebuffer and a trained neural pilot | C |
 | [joustix](joustix/) | Fast flying-joust arcade game with a trained neural rider | C |
 | [kilix-brokeout](kilix-brokeout/) | Breakout/Arkanoid-style brick breaker with a trained neural player | C |
@@ -40,7 +40,7 @@ make -C kilix-pong test   # one game
 
 `make all` builds every C game; `make -C <game> all` builds one, and the game's
 README says how to run it. The C games need a C compiler, make and zlib, and
-most also libm and pthreads; solitaire-tui needs only Python 3.
+most also libm and pthreads; solitaire-tui's curses edition needs only Python 3.
 
 ## Usage
 
@@ -99,7 +99,8 @@ this repository and names each game's directory and binary.
 
 The graphical games draw with soft-raster, present frames through the Kitty
 graphics protocol and play sound through pcm-mixer, all supplied by
-kilix-game-kit. solitaire-tui is pure Python with curses, and tictactoe-tui runs
+kilix-game-kit, as does kilix-solitaire, solitaire-tui's graphical edition;
+solitaire-tui's curses edition is pure Python, and tictactoe-tui runs
 in text mode in the terminal it starts from. Six of the C games (bashed-earth,
 joustix, kilix-brokeout, kilix-lander, kilix-pong and tictactoe-tui) ship a small
 trained neural player that runs inside the game through kilix-game-kit's
