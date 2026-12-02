@@ -424,8 +424,7 @@ uint32_t color_lerp(uint32_t a, uint32_t b, float t)
     return sr_mix(a & 0xFFFFFF, b & 0xFFFFFF, t < 0 ? 0 : t > 1 ? 1 : t);
 }
 
-void draw_soft_shadow(sr_canvas *c, float x, float y, float w, float h, float r,
-                      float spread, float alpha)
+static void shadow_direct(sr_canvas *c, float x, float y, float w, float h, float r, float spread, float alpha)
 {
     int steps = (int)(spread / 1.5f);
     if (steps < 2) steps = 2;
@@ -459,6 +458,60 @@ void draw_soft_shadow(sr_canvas *c, float x, float y, float w, float h, float r,
     c->clip_y0 = sy0;
     c->clip_x1 = sx1;
     c->clip_y1 = sy1;
+}
+
+/* Panels and tiles redraw every frame at the same few sizes, so each soft
+ * shadow is drawn once into a sprite and blitted after that. */
+enum { SHADOW_CACHE = 10 };
+static struct {
+    int w, h, r, spread, alpha;
+    unsigned use;
+    sr_canvas img;
+} shadow_cache[SHADOW_CACHE];
+static unsigned shadow_tick;
+
+void draw_soft_shadow(sr_canvas *c, float x, float y, float w, float h, float r,
+                      float spread, float alpha)
+{
+    int iw = (int)lroundf(w), ih = (int)lroundf(h);
+    int ir = (int)lroundf(r * 4), is = (int)lroundf(spread * 4), ia = (int)lroundf(alpha * 1000);
+    if (iw <= 0 || ih <= 0 || !(alpha > 0.0f)) return;
+    int m = (int)ceilf(spread) + 3;
+    int slot = -1, oldest = 0;
+    for (int i = 0; i < SHADOW_CACHE; i++) {
+        if (shadow_cache[i].img.px && shadow_cache[i].w == iw && shadow_cache[i].h == ih && shadow_cache[i].r == ir &&
+            shadow_cache[i].spread == is && shadow_cache[i].alpha == ia) {
+            slot = i;
+            break;
+        }
+        if (shadow_cache[i].use < shadow_cache[oldest].use) oldest = i;
+    }
+    if (slot < 0) {
+        slot = oldest;
+        sr_canvas *img = &shadow_cache[slot].img;
+        sr_canvas_free(img);
+        if (!sr_canvas_init(img, iw + 2 * m, ih + 2 * m)) {
+            shadow_direct(c, x, y, w, h, r, spread, alpha);
+            return;
+        }
+        memset(img->px, 0, (size_t)img->w * img->h * 4);
+        shadow_direct(img, (float)m, (float)m, (float)iw, (float)ih, ir / 4.0f, is / 4.0f, alpha);
+        shadow_cache[slot].w = iw;
+        shadow_cache[slot].h = ih;
+        shadow_cache[slot].r = ir;
+        shadow_cache[slot].spread = is;
+        shadow_cache[slot].alpha = ia;
+    }
+    shadow_cache[slot].use = ++shadow_tick;
+    gfx_blit_alpha(c, &shadow_cache[slot].img, (int)lroundf(x) - m, (int)lroundf(y) - m, 1.0f);
+}
+
+void gfx_cache_free(void)
+{
+    for (int i = 0; i < SHADOW_CACHE; i++) {
+        sr_canvas_free(&shadow_cache[i].img);
+        shadow_cache[i].w = 0;
+    }
 }
 
 void draw_panel(sr_canvas *c, float x, float y, float w, float h, float r,

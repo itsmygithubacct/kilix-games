@@ -218,6 +218,7 @@ void cards_free(CardSet *cs)
     for (int i = 0; i < 52; i++) sr_canvas_free(&cs->face[i]);
     for (int i = 0; i < BACK_COUNT; i++) sr_canvas_free(&cs->backs[i]);
     sr_canvas_free(&cs->shadow);
+    sr_canvas_free(&cs->shadow_rim);
     memset(cs, 0, sizeof *cs);
 }
 
@@ -251,6 +252,13 @@ bool cards_build(CardSet *cs, int w, int h, int back, bool four_color)
                            0x000000, 0.9f / p);
     }
     gfx_fill_round_rect(&cs->shadow, (float)p, (float)p, (float)w, (float)h, cs->radius, 0x000000, 0.3f);
+    /* The card covers the middle of its own shadow even when lifted (the
+     * offset is at most 0.075w, inside the radius-plus-two inset). */
+    if (!sr_canvas_init(&cs->shadow_rim, w + 2 * p, h + 2 * p)) { cards_free(cs); return false; }
+    memcpy(cs->shadow_rim.px, cs->shadow.px, (size_t)(w + 2 * p) * (h + 2 * p) * 4);
+    int in = (int)ceilf(cs->radius) + 2;
+    for (int y = p + in; y < p + h - in; y++)
+        memset(cs->shadow_rim.px + (size_t)y * (w + 2 * p) + p + in, 0, (size_t)(w - 2 * in > 0 ? w - 2 * in : 0) * 4);
     cs->built = true;
     return true;
 }
@@ -275,6 +283,15 @@ void card_draw_shadow(sr_canvas *c, const CardSet *cs, float x, float y, float l
     float a = alpha * (0.55f - 0.15f * lift);
     gfx_blit_alpha(c, &cs->shadow, (int)lroundf(x - cs->shadow_pad + off * 0.6f),
                   (int)lroundf(y - cs->shadow_pad + off), a);
+}
+
+void card_draw_shadow_rim(sr_canvas *c, const CardSet *cs, float x, float y, float lift, float alpha)
+{
+    if (!cs->built) return;
+    float off = cs->w * (0.015f + 0.06f * lift);
+    float a = alpha * (0.55f - 0.15f * lift);
+    gfx_blit_alpha(c, &cs->shadow_rim, (int)lroundf(x - cs->shadow_pad + off * 0.6f),
+                   (int)lroundf(y - cs->shadow_pad + off), a);
 }
 
 void card_draw_mini(sr_canvas *c, int face, float x, float y, float w, float h, bool four_color)

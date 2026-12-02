@@ -12,6 +12,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
 
 #ifndef KILIX_SOLITAIRE_VERSION
 #define KILIX_SOLITAIRE_VERSION "dev"
@@ -321,6 +323,49 @@ static void round_rect_equivalence(void)
     sr_canvas_free(&b);
 }
 
+/* settings, statistics and the game in progress survive a restart, and a
+ * damaged save file is ignored rather than trusted */
+static void play_some(App *a, int moves);
+
+static void save_round_trip(void)
+{
+    char dir[] = "/tmp/kilix-solitaire-test-XXXXXX";
+    if (!mkdtemp(dir)) { CHECK(false, "mkdtemp"); return; }
+    setenv("KILIX_SOLITAIRE_DATA", dir, 1);
+    App *a = &app;
+    app_init(a, true);
+    CHECK(!a->has_saved_game, "fresh start has no game");
+    app_new_game(a, V_FREECELL, 4321);
+    play_some(a, 5);
+    a->set.back = 3;
+    a->set.table = 2;
+    a->stats[V_PYRAMID].played = 9;
+    Game before = a->g;
+    app_shutdown(a);
+    app_init(a, true);
+    CHECK(a->has_saved_game && memcmp(&a->g, &before, sizeof before) == 0, "game restored");
+    CHECK(a->set.back == 3 && a->set.table == 2 && a->stats[V_PYRAMID].played == 9, "settings and stats restored");
+    app_shutdown(a);
+    char path[128];
+    snprintf(path, sizeof path, "%s/kilix-solitaire/save.dat", dir);
+    FILE *f = fopen(path, "r+b");
+    CHECK(f != NULL, "save file at %s", path);
+    if (f) {
+        fseek(f, 200, SEEK_SET);
+        fputs("this is not a save file", f);
+        fclose(f);
+    }
+    app_init(a, true);
+    CHECK(!a->has_saved_game && a->set.back == 0, "a damaged save is ignored");
+    a->game_live = false;
+    app_shutdown(a);
+    unlink(path);
+    snprintf(path, sizeof path, "%s/kilix-solitaire", dir);
+    rmdir(path);
+    rmdir(dir);
+    unsetenv("KILIX_SOLITAIRE_DATA");
+}
+
 static int ui_test(void)
 {
     round_rect_equivalence();
@@ -495,6 +540,7 @@ static int ui_test(void)
     }
     app_shutdown(a);
     sr_canvas_free(&fb);
+    save_round_trip();
     if (fail_count) {
         fprintf(stderr, "ui-test: %d failure(s)\n", fail_count);
         return 1;
@@ -510,14 +556,6 @@ static bool shot(App *a, sr_canvas *fb, const char *dir, const char *name)
     char path[1200];
     snprintf(path, sizeof path, "%s/%s.ppm", dir, name);
     app_render(a, fb);
-    if (getenv("KILIX_SOLITAIRE_BENCH")) {
-        int64_t t0 = kilix_game_monotonic_ns();
-        for (int i = 0; i < 20; i++) { a->layer_key = 0; app_render(a, fb); }
-        int64_t t1 = kilix_game_monotonic_ns();
-        for (int i = 0; i < 20; i++) app_render(a, fb);
-        int64_t t2 = kilix_game_monotonic_ns();
-        fprintf(stderr, "%-28s %6.2f ms full  %6.2f ms cached\n", name, (t1 - t0) / 20 / 1e6, (t2 - t1) / 20 / 1e6);
-    }
     if (!sr_write_ppm(fb, path)) {
         fprintf(stderr, "render-test: cannot write %s\n", path);
         return false;
@@ -720,6 +758,72 @@ static int render_test(const char *dir)
     return 0;
 }
 
+/* ------------------------------------------------------------ frame test */
+
+static double cpu_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t);
+    return t.tv_sec * 1e3 + t.tv_nsec / 1e6;
+}
+
+/* Best of five batches of CPU time per frame: other processes do not count. */
+static double frame_cost(App *a, sr_canvas *fb, bool full)
+{
+    double best = 1e9;
+    for (int batch = 0; batch < 5; batch++) {
+        double t0 = cpu_ms();
+        for (int i = 0; i < 10; i++) {
+            if (full) a->layer_key = 0;
+            app_update(a, 1 / 60.0f);
+            app_render(a, fb);
+        }
+        double each = (cpu_ms() - t0) / 10;
+        if (each < best) best = each;
+    }
+    return best;
+}
+
+static int frame_test(void)
+{
+    char err[256];
+    if (!load_common(err, sizeof err)) { fprintf(stderr, "frame-test: %s\n", err); return 1; }
+    App *a = &app;
+    app_init(a, true);
+    sr_canvas fb;
+    sr_canvas_init(&fb, 1280, 800);
+    app_resize(a, 1280, 800);
+    typedef struct { const char *what; double ms, budget; } Cost;
+    Cost r[4];
+    int n = 0;
+    app_new_game(a, V_SPIDER2, 8080);
+    play_some(a, 45);
+    /* a drag in progress: the table comes from the cached layer */
+    Move m;
+    if (first_move(&a->g, &m)) {
+        int id = a->g.p[m.src].c[m.idx];
+        app_mouse_down(a, a->vis[id].x + 10, a->vis[id].y + 10, 0);
+        app_mouse_move(a, a->vis[id].x + 60, a->vis[id].y + 90);
+    }
+    r[n++] = (Cost){"dragging a run in Spider", frame_cost(a, &fb, false), 10.0};
+    r[n++] = (Cost){"redrawing the whole Spider table", frame_cost(a, &fb, true), 50.0};
+    app_mouse_leave(a);
+    a->screen = SCR_PICK;
+    r[n++] = (Cost){"the game picker", frame_cost(a, &fb, false), 50.0};
+    a->screen = SCR_TITLE;
+    r[n++] = (Cost){"the title screen", frame_cost(a, &fb, false), 50.0};
+    app_shutdown(a);
+    sr_canvas_free(&fb);
+    int bad = 0;
+    for (int i = 0; i < n; i++) {
+        bool ok = r[i].ms <= r[i].budget;
+        bad += !ok;
+        printf("%s: %s at 1280x800 costs %.1f ms of CPU (budget %.0f ms)\n", ok ? "PASS" : "FAIL", r[i].what,
+               r[i].ms, r[i].budget);
+    }
+    return bad ? 1 : 0;
+}
+
 /* ------------------------------------------------------------ asset test */
 
 static int asset_test(void)
@@ -817,12 +921,15 @@ static void on_event(kilix_game_host *host, void *user, const kittyin_event *e)
         if (k->modifiers & KITTYKB_MOD_ALT) mods |= KM_ALT;
         if (k->modifiers & KITTYKB_MOD_CTRL) mods |= KM_CTRL;
         uint32_t key = translate_key(k);
-        if ((mods & KM_CTRL) && (key == 'c' || key == 'C' || key == 3)) {
+        /* legacy terminals send Ctrl+C and Ctrl+Z as bare control bytes */
+        if (key == 3 || ((mods & KM_CTRL) && (key == 'c' || key == 'C'))) {
             kilix_game_host_request_stop(host);
             return;
         }
-        if (key == 26) key = 'z';                         /* ^Z as text */
-        if ((mods & KM_CTRL) && key == 'z') { app_key(&app, 'z', KM_CTRL); return; }
+        if (key == 26 || ((mods & KM_CTRL) && (key == 'z' || key == 'Z'))) {
+            app_key(&app, 'z', KM_CTRL);
+            return;
+        }
         if (key >= 'A' && key <= 'Z') key = key - 'A' + 'a';
         if (key == '\r' || key == '\n') key = K_ENTER;
         if (key == 127 || key == 8) key = K_BACKSPACE;
@@ -948,6 +1055,7 @@ static void usage(FILE *f)
             "  kilix-solitaire --selftest [SEED] [DEALS]  the auto-player plays every game\n"
             "  kilix-solitaire --render-test DIR          write screenshots (PPM) of every screen\n"
             "  kilix-solitaire --asset-test               check every asset loads\n"
+            "  kilix-solitaire --frame-test               check frames fit their CPU budget\n"
             "  kilix-solitaire --version | --help\n\n"
             "Games: klondike1 klondike3 spider1 spider2 spider4 freecell pyramid tripeaks\n\n"
             "Environment:\n"
@@ -969,6 +1077,7 @@ int main(int argc, char **argv)
         if (!strcmp(s, "--rules-test")) return rules_test();
         if (!strcmp(s, "--ui-test")) return ui_test();
         if (!strcmp(s, "--asset-test")) return asset_test();
+        if (!strcmp(s, "--frame-test")) return frame_test();
         if (!strcmp(s, "--render-test")) {
             if (i + 1 >= argc) { fprintf(stderr, "kilix-solitaire: --render-test needs a directory\n"); return 2; }
             return render_test(argv[i + 1]);

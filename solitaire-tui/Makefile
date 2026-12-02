@@ -63,6 +63,7 @@ test-graphical: $(BIN)
 	./$(BIN) --asset-test
 	./$(BIN) --rules-test
 	./$(BIN) --ui-test
+	./$(BIN) --frame-test
 	@a=$$(./$(BIN) --selftest 1337 40); b=$$(./$(BIN) --selftest 1337 40); \
 	 test "$$a" = "$$b" || { echo "selftest is not deterministic" >&2; exit 1; }; \
 	 echo "$$a"

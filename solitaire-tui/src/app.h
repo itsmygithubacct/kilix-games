@@ -97,6 +97,9 @@ typedef struct App {
     sr_canvas layer;          /* cached table + resting cards (see draw_game) */
     uint64_t layer_key;       /* what the cached layer shows; 0 = nothing */
     uint32_t layout_gen;      /* bumped whenever the layout or theme changes */
+    sr_canvas bg_dim;         /* the background under a menu's dimming, cached */
+    float bg_dim_val;
+    uint32_t bg_dim_gen;
     sr_canvas mini[V_COUNT];  /* picker previews, drawn once per tile size */
     uint32_t mini_key[V_COUNT];
     int bg_key;               /* table index + size the bg was built for */

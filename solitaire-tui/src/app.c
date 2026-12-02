@@ -1384,6 +1384,8 @@ void app_shutdown(App *a)
 {
     sr_canvas_free(&a->layer);
     a->layer_key = 0;
+    gfx_cache_free();
+    sr_canvas_free(&a->bg_dim);
     for (int v = 0; v < V_COUNT; v++) {
         sr_canvas_free(&a->mini[v]);
         a->mini_key[v] = 0;

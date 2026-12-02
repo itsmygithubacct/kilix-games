@@ -81,4 +81,7 @@ void gfx_stroke_round_rect(sr_canvas *c, float x, float y, float w, float h, flo
 /* Bit-identical, faster sr_blit_alpha for distinct canvases. */
 void gfx_blit_alpha(sr_canvas *dst, const sr_canvas *src, int x, int y, float alpha);
 
+/* Frees the sprites the drawing helpers keep between frames. */
+void gfx_cache_free(void);
+
 #endif

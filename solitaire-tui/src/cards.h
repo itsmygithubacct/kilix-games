@@ -19,6 +19,7 @@ typedef struct CardSet {
     sr_canvas face[52];
     sr_canvas backs[BACK_COUNT];
     sr_canvas shadow;          /* soft shadow mask, shadow_pad larger all round */
+    sr_canvas shadow_rim;      /* the same with the middle cut out (the card hides it) */
     int shadow_pad;
     bool built;
 } CardSet;
@@ -39,6 +40,8 @@ void card_draw(sr_canvas *c, const CardSet *cs, int face, float x, float y, floa
                float alpha);
 void card_draw_shadow(sr_canvas *c, const CardSet *cs, float x, float y, float lift,
                       float alpha);
+/* The shadow of a card drawn full width and opaque over it: only the rim. */
+void card_draw_shadow_rim(sr_canvas *c, const CardSet *cs, float x, float y, float lift, float alpha);
 /* A tiny card without art (picker thumbnails, title fan at small sizes). */
 void card_draw_mini(sr_canvas *c, int face, float x, float y, float w, float h,
                     bool four_color);

@@ -241,7 +241,28 @@ static void draw_buttons(App *a, sr_canvas *fb)
 
 static void draw_background(App *a, sr_canvas *fb, float dim)
 {
-    if (a->bg.px && a->bg.w == fb->w && a->bg.h == fb->h) sr_blit(fb, &a->bg, 0, 0);
+    bool have = a->bg.px && a->bg.w == fb->w && a->bg.h == fb->h;
+    if (have && dim > 0) {
+        /* menus sit on a dimmed table: dim it once, not every frame */
+        sr_canvas *d = &a->bg_dim;
+        if (d->w != fb->w || d->h != fb->h || a->bg_dim_val != dim || a->bg_dim_gen != a->layout_gen) {
+            if (d->w != fb->w || d->h != fb->h) {
+                sr_canvas_free(d);
+                sr_canvas_init(d, fb->w, fb->h);
+            }
+            if (d->px) {
+                memcpy(d->px, a->bg.px, (size_t)fb->w * fb->h * 4);
+                sr_fill_rect(d, 0, 0, (float)fb->w, (float)fb->h, 0x000000, dim);
+                a->bg_dim_val = dim;
+                a->bg_dim_gen = a->layout_gen;
+            }
+        }
+        if (d->px) {
+            memcpy(fb->px, d->px, (size_t)fb->w * fb->h * 4);
+            return;
+        }
+    }
+    if (have) sr_blit(fb, &a->bg, 0, 0);
     else sr_clear(fb, 0x123524);
     if (dim > 0) sr_fill_rect(fb, 0, 0, (float)fb->w, (float)fb->h, 0x000000, dim);
 }
@@ -321,7 +342,8 @@ static void draw_one(App *a, sr_canvas *fb, int id, float ox, float oy, bool air
         if (sx < 0.02f) return;
     }
     float lift = air ? 1.0f : 0.0f;
-    card_draw_shadow(fb, &a->cs, x, y, lift, air ? 0.9f : 0.55f);
+    if (sx >= 0.999f) card_draw_shadow_rim(fb, &a->cs, x, y, lift, air ? 0.9f : 0.55f);
+    else card_draw_shadow(fb, &a->cs, x, y, lift, air ? 0.9f : 0.55f);
     card_draw(fb, &a->cs, up ? a->g.face[id] : -1, x, y, sx, 1.0f);
 }
 
