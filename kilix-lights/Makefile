@@ -48,7 +48,7 @@ SRC := $(sort $(wildcard src/*.c))
 OBJ := $(SRC:src/%.c=$(O)/%.o)
 DEP := $(OBJ:.o=.d)
 
-.PHONY: all run clean dist-clean test test-code test-render validate-assets \
+.PHONY: screenshots all run clean dist-clean test test-code test-render validate-assets \
 	check-headers sanitize release-binary dist verify-dist release-check \
 	prepare-assets
 
@@ -74,6 +74,9 @@ prepare-assets:
 	python3 tools/prepare_assets.py
 	python3 tools/generate_lightswitch.py assets/sfx/light-switch.wav
 	python3 tools/generate_audio.py assets
+
+screenshots: $(BIN)
+	python3 tools/screenshots.py
 
 validate-assets: $(BIN)
 	python3 tools/validate_assets.py

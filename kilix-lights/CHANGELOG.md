@@ -28,7 +28,7 @@ A full overhaul: Kilix Lights grows from a single board into a complete puzzle g
 - **Settings:** master/effects/music volume, mute, reduced motion, screen shake, timer and
   title demo, all saved.
 - **Persistence:** settings, stars, best moves, streaks, totals and Rush scores are saved
-  atomically under `$XDG_DATA_HOME/kilix-lights` (override with `KILIX_LIGHTS_DATA_DIR`).
+  atomically under `$XDG_DATA_HOME/kilix-lights` (or under `KILIX_LIGHTS_DATA_DIR`).
 - **Juice:** lights switch off in a ripple outward from the pressed switch, levers travel,
   switches bounce, sparks fly, the room darkens as lights go out, a cascade and star
   pop-in reward each solve, and the screen shakes gently on a win (all optional).
