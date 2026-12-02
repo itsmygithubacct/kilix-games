@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         game: [solitaire-tui, kilix-lander, joustix, kilix-brokeout, bashed-earth,
-               kilix-lights, kilix-jpak, kilix-pong, chess-bash, kilix-rancher,
+               kilix-lights, kilix-minesweeper, kilix-jpak, kilix-pong, chess-bash, kilix-rancher,
                kilix-fishtank, tictactoe-tui]
     steps:
       - uses: actions/checkout@v4
@@ -20,6 +20,6 @@ jobs:
       - name: Install build dependencies
         run: >-
           sudo apt-get update && sudo apt-get install -y build-essential
-          zlib1g-dev imagemagick python3-pil binutils
+          zlib1g-dev libcairo2-dev pkg-config imagemagick python3-pil binutils
       - name: Test ${{ matrix.game }}
         run: make -C ${{ matrix.game }} test

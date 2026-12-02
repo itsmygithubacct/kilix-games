@@ -17,6 +17,7 @@ self-test argument parsing and the command-line tests.
 | [joustix](joustix/) | Fast flying-joust arcade game with a trained neural rider | C |
 | [kilix-brokeout](kilix-brokeout/) | Breakout/Arkanoid-style brick breaker with a trained neural player | C |
 | [bashed-earth](bashed-earth/) | Turn-based artillery combat | C |
+| [kilix-minesweeper](kilix-minesweeper/) | Coastal mine charts with solver-verified layouts and a daily passage | C |
 | [kilix-lights](kilix-lights/) | Full-colour Lights Out puzzle | C |
 | [kilix-jpak](kilix-jpak/) | Clean-room action-puzzle game | C |
 | [kilix-pong](kilix-pong/) | Paddle-ball with three beatable CPU levels and a trained neural player | C |
@@ -60,7 +61,9 @@ kilix games list                          # games available in Kilix 95
 | `joustix` | [joustix](joustix/README.md) | `joustix/joustix` | Joustix |
 | `kilix-fishtank` | [kilix-fishtank](kilix-fishtank/README.md) | `kilix-fishtank/kilix-fishtank` | Kilix Fishtank |
 | `kilix-jpak` | [kilix-jpak](kilix-jpak/README.md) | `kilix-jpak/kilix-jpak` | Kilix JPAK |
-| `kilix-lights` | [kilix-lights](kilix-lights/README.md) | `kilix-lights/bin/kilix-lights` | Kilix Lights |
+| `kilix-minesweeper` | [kilix-minesweeper](kilix-minesweeper/README.md) | `kilix-minesweeper/kilix-minesweeper` | Kilix Minesweeper (pending catalog publication) |
+| `kilix-lights` | [kilix-minesweeper](kilix-minesweeper/) | Coastal mine charts with solver-verified layouts and a daily passage | C |
+| [kilix-lights](kilix-lights/README.md) | `kilix-lights/bin/kilix-lights` | Kilix Lights |
 | `kilix-pong` | [kilix-pong](kilix-pong/README.md) | `kilix-pong/kilix-pong` | Kilix Pong |
 | `kilix-rancher` | [kilix-rancher](kilix-rancher/README.md) | `kilix-rancher/kilix-rancher` | Kilix Rancher |
 | `kitty-brokeout` | [kilix-brokeout](kilix-brokeout/README.md) | `kilix-brokeout/kitty-brokeout` | Kilix Brokeout |
@@ -140,6 +143,7 @@ commits.
 | [kilix-fishtank](https://github.com/itsmygithubacct/kilix-fishtank) | [kilix-fishtank/](kilix-fishtank/) |
 | [kilix-jpak](https://github.com/itsmygithubacct/kilix-jpak) | [kilix-jpak/](kilix-jpak/) |
 | [kilix-lander](https://github.com/itsmygithubacct/kilix-lander) | [kilix-lander/](kilix-lander/) |
+| [kilix-minesweeper](kilix-minesweeper/) | Coastal mine charts with solver-verified layouts and a daily passage | C |
 | [kilix-lights](https://github.com/itsmygithubacct/kilix-lights) | [kilix-lights/](kilix-lights/) |
 | [kilix-pong](https://github.com/itsmygithubacct/kilix-pong) | [kilix-pong/](kilix-pong/) |
 | [kilix-rancher](https://github.com/itsmygithubacct/kilix-rancher) | [kilix-rancher/](kilix-rancher/) |
