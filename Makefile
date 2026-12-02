@@ -12,6 +12,7 @@ $(GAMES):
 
 all:
 	@for g in $(filter-out solitaire-tui,$(GAMES)); do $(MAKE) -C $$g all || exit 1; done
+	$(MAKE) -C solitaire-tui graphical
 
 clean:
 	@for g in $(GAMES); do $(MAKE) -C $$g clean || exit 1; done
