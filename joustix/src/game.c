@@ -18,9 +18,9 @@ GameState G;
 
 const char *PILOT_NAMES[PILOT_COUNT] = { "YOU", "NEURAL", "AUTOPILOT" };
 
-static const float enemy_speed[EN_TYPE_COUNT] = { 32.0f, 43.0f, 54.0f };
-static const float enemy_flap_delay[EN_TYPE_COUNT] = { 0.62f, 0.45f, 0.30f };
-static const int enemy_points[EN_TYPE_COUNT] = { 500, 750, 1500 };
+static const float enemy_speed[EN_TYPE_COUNT] = { 32.0f, 43.0f, 54.0f, 76.0f, 26.0f };
+static const float enemy_flap_delay[EN_TYPE_COUNT] = { 0.62f, 0.45f, 0.30f, 0.48f, 0.35f };
+static const int enemy_points[EN_TYPE_COUNT] = { 500, 750, 1500, 950, 1100 };
 
 float clampf(float v, float lo, float hi)
 {
@@ -90,25 +90,20 @@ static void landing_dust(float x, float y, float impact)
 static void spawn_player_at(int platform_index)
 {
     Platform *p = &G.platforms[platform_index];
-    G.player = (Rider){0};
-    G.player.x = p->x + p->w * 0.5f - RIDER_W * 0.5f;
-    G.player.y = p->y - RIDER_H;
-    G.player.prev_y = G.player.y;
-    G.player.dir = p->x < LOGICAL_W * 0.5f ? 1 : -1;
-    G.player.active = true;
-    G.player.on_platform = true;
-    G.player.spawn_timer = 0.85f;
-    G.player.invuln = 1.55f;
-    G.respawn_timer = 0;
-    G.left_input = G.right_input = 0;
-    G.step_sound_timer = 0;
-    burst(G.player.x + RIDER_W * 0.5f, G.player.y + RIDER_H * 0.5f,
+    Rider *r = platform_index ? &G.partner : &G.player;
+    *r = (Rider){0};
+    r->x = p->x + p->w * 0.5f - RIDER_W * 0.5f;
+    r->y = p->y - RIDER_H;
+    r->prev_y = r->y;
+    r->dir = p->x < LOGICAL_W * 0.5f ? 1 : -1;
+    r->active = true;
+    r->on_platform = true;
+    r->spawn_timer = 0.85f;
+    r->invuln = 1.55f;
+    if (platform_index) G.partner_left = G.partner_right = G.partner_respawn = 0;
+    else G.left_input = G.right_input = G.respawn_timer = 0;
+    burst(r->x + RIDER_W * 0.5f, r->y + RIDER_H * 0.5f,
           0xd9f6ff, 18, 28.0f);
-}
-
-static void respawn_player(void)
-{
-    spawn_player_at(0);
 }
 
 static Enemy *spawn_enemy(int type, float x, float y)
@@ -168,28 +163,48 @@ int game_active_eggs(void)
     return n;
 }
 
+const char *const mode_names[MODE_COUNT] = { "SOLO", "CO-OP", "VERSUS" };
+static const struct {
+    const char *name;
+    int counts[EN_TYPE_COUNT];
+} circuit[] = {
+    {"SUN GATE", {3}}, {"REED SPAN", {3,1}}, {"VENT PASS", {2,1,0,1}},
+    {"BELL ARCH", {2,2,0,1}}, {"HIGH ROOST", {2,1,0,1,1}},
+    {"SPLIT SPIRE", {1,2,1,2}}, {"ASH STEPS", {2,1,2,0,2}},
+    {"SALT BRIDGE", {1,3,1,2,1}}, {"COPPER REACH", {0,2,2,3,1}},
+    {"NORTH NEEDLE", {1,1,2,2,3}}, {"FORKED SKY", {0,2,3,3,2}},
+    {"CROWN ROOST", {1,2,3,3,3}}
+};
+
+const char *wave_name(void)
+{
+    return circuit[(G.wave > 0 ? G.wave - 1 : 0) % 12].name;
+}
+
 static void begin_wave(void)
 {
-    static const int waves[5][EN_TYPE_COUNT] = {
-        { 3, 0, 0 }, { 4, 1, 0 }, { 3, 2, 0 }, { 2, 3, 1 }, { 2, 4, 2 },
-    };
     G.wave++;
-    /* Player 1 owns the left pad; the matching right pad is reserved for P2. */
-    spawn_player_at(0);
-    /* Never carry an active troll attack across a wave boundary. */
+    int stop = (G.wave - 1) % 12;
+    init_platforms();
+    for (int i = 2; i < PLATFORM_COUNT; i++) {
+        G.platforms[i].x += ((i + stop) % 3 - (i % 3)) * 7;
+        G.platforms[i].y += ((i * stop) % 5 - 2) * (stop ? 3 : 0);
+    }
+    G.bell_timer = 48;
+    G.escaped = 0;
+    G.vent_clock = 0;
+    G.vent_x = 57 + (stop * 47) % 210;
+    if (G.mode != DUEL && G.log.furthest[G.mode] < G.wave) G.log.furthest[G.mode] = G.wave;
+    if (G.lives) spawn_player_at(0);
+    if (G.mode != SOLO && G.partner_lives) spawn_player_at(1);
     G.lava_troll_phase = 0;
     G.lava_troll_timer = fmaxf(G.lava_troll_timer, 4.0f);
     int counts[EN_TYPE_COUNT];
-    if (G.wave <= 5) {
-        memcpy(counts, waves[G.wave - 1], sizeof counts);
-    } else {
-        counts[EN_BOUNDER] = 2 + G.wave / 3;
-        counts[EN_HUNTER] = 1 + G.wave / 2;
-        counts[EN_SHADOW] = 1 + (G.wave - 4) / 2;
-    }
+    memcpy(counts, circuit[stop].counts, sizeof counts);
+    counts[EN_SHADOW] += (int)fminf(G.wave / 13, 5);
     counts[EN_HUNTER] += G.difficulty >= 2 && G.wave > 1;
     int slot = 0;
-    for (int type = 0; type < EN_TYPE_COUNT; type++) {
+    for (int type = 0; type < EN_TYPE_COUNT && G.mode != DUEL; type++) {
         for (int j = 0; j < counts[type] && game_active_enemies() < MAX_ENEMIES; j++) {
             const Platform *p = &G.platforms[5 + (slot % 3)];
             float x = p->x + 5.0f + fmodf(slot * 23.0f, fmaxf(1.0f, p->w - 26.0f));
@@ -200,7 +215,7 @@ static void begin_wave(void)
     }
     G.state = GS_PLAYING;
     char text[32];
-    snprintf(text, sizeof text, "WAVE %d", G.wave);
+    snprintf(text, sizeof text, "%s", G.mode == DUEL ? "LAST RIDER WINS" : wave_name());
     set_message(text, 1.5f);
     sound_play(SFX_WAVE, 0.8f, 1.0f + G.wave * 0.012f);
 }
@@ -214,13 +229,17 @@ void game_init(int w, int h, uint32_t seed)
     G.state = GS_TITLE;
     G.sound_on = true;
     G.difficulty = 1;
+    G.log.volume = 4;
     G.lava_troll_timer = 8.0f + game_randf() * 8.0f;
     init_platforms();
 }
 
 void game_start(void)
 {
-    int high = G.high_score;
+    FlightLog log = G.log;
+    int mode = G.mode, departure = G.departure;
+    bool headless = G.headless, demo = G.demo;
+    int high = G.mode == DUEL ? 0 : G.log.best[G.mode];
     int difficulty = G.difficulty;
     int pilot = G.pilot;
     bool sound_on = G.sound_on;
@@ -230,10 +249,17 @@ void game_start(void)
     G.W = w;
     G.H = h;
     G.rng = rng ? rng : 1;
+    G.mode = mode;
+    G.departure = departure;
+    if (mode != DUEL) G.wave = departure;
+    G.log = log;
+    G.headless = headless;
+    G.demo = demo;
+    G.partner_lives = mode == SOLO ? 0 : 3;
     G.high_score = high;
     G.difficulty = difficulty;
     G.pilot = pilot >= 0 && pilot < PILOT_COUNT ? pilot : PILOT_YOU;
-    G.flying = G.pilot;
+    G.flying = G.mode == SOLO ? G.pilot : PILOT_YOU;
     G.sound_on = sound_on;
     G.lives = 3;
     G.state = GS_PLAYING;
@@ -306,34 +332,42 @@ static void flap(Rider *r, float power)
     r->flap_cooldown = 0.105f;
 }
 
-static void flap_player(void)
+static void flap_player(Rider *p)
 {
-    if (!G.player.active || G.player.flap_cooldown > 0 ||
-        G.player.spawn_timer > 0) return;
-    flap(&G.player, 62.0f);
+    if (!p->active || p->flap_cooldown > 0 ||
+        p->spawn_timer > 0) return;
+    flap(p, 62.0f);
     sound_play(SFX_FLAP, 0.42f, 0.92f + game_randf() * 0.12f);
 }
 
-static void kill_player(void)
+static void kill_player(Rider *r)
 {
-    if (!G.player.active || G.player.invuln > 0) return;
-    float x = G.player.x + RIDER_W * 0.5f;
-    float y = G.player.y + RIDER_H * 0.5f;
-    G.player.active = false;
-    G.lives--;
+    if (!r->active || r->invuln > 0 || G.state != GS_PLAYING) return;
+    bool second = r == &G.partner;
+    int *lives = second ? &G.partner_lives : &G.lives;
+    float x = r->x + RIDER_W * 0.5f;
+    float y = r->y + RIDER_H * 0.5f;
+    r->active = false;
+    (*lives)--;
     G.shake = 0.38f;
     G.flash = 0.18f;
     burst(x, y, 0xfacc15, 26, 43.0f);
     sound_play(SFX_HURT, 0.9f, 1.0f);
-    if (G.lives <= 0) {
+    if (*lives == 0 && (G.mode != CREW || !(G.lives + G.partner_lives))) {
         G.state = GS_GAMEOVER;
+        G.duel_winner = second ? 1 : 2;
+        if (G.mode == DUEL) {
+            if (second) G.log.duel_wins[0]++;
+            else G.log.duel_wins[1]++;
+        }
         G.gameover_choice = GAMEOVER_RESTART;
         /* a computer rider plays on by itself after a pause; you choose */
         G.autoplay_timer = G.flying != PILOT_YOU ? AUTOPLAY_SECONDS : 0;
         if (G.score > G.high_score) G.high_score = G.score;
         set_message("GAME OVER", 99.0f);
     } else {
-        G.respawn_timer = 1.05f;
+        if (second) G.partner_respawn = 1.05f;
+        else G.respawn_timer = 1.05f;
         set_message("RIDER LOST", 1.0f);
     }
 }
@@ -357,20 +391,24 @@ static void kill_enemy(Enemy *e, bool make_egg)
     }
 }
 
-static void update_player(void)
+static void update_player(bool second)
 {
-    Rider *p = &G.player;
+    Rider *p = second ? &G.partner : &G.player;
+    float *respawn = second ? &G.partner_respawn : &G.respawn_timer;
+    float *left = second ? &G.partner_left : &G.left_input;
+    float *right = second ? &G.partner_right : &G.right_input;
     if (!p->active) {
-        if (G.lives > 0 && (G.respawn_timer -= TICK_DT) <= 0) respawn_player();
+        if ((second ? G.partner_lives : G.lives) > 0 && (*respawn -= TICK_DT) <= 0) spawn_player_at(second);
         return;
     }
     int axis;
     if (G.held_controls) {
-        axis = (G.held_right ? 1 : 0) - (G.held_left ? 1 : 0);
+        axis = second ? G.partner_held_right - G.partner_held_left : G.held_right - G.held_left;
     } else {
-        G.left_input = fmaxf(0, G.left_input - TICK_DT);
-        G.right_input = fmaxf(0, G.right_input - TICK_DT);
-        axis = (G.right_input > 0) - (G.left_input > 0);
+        *left = fmaxf(0, *left - TICK_DT);
+        *right = fmaxf(0, *right - TICK_DT);
+        axis = ((*right > 0) || (second ? G.partner_held_right : G.held_right)) -
+               ((*left > 0) || (second ? G.partner_held_left : G.held_left));
     }
     if (axis) {
         p->dir = axis;
@@ -381,7 +419,7 @@ static void update_player(void)
         else p->vx = fminf(0, p->vx + drag);
     }
     p->vx = clampf(p->vx, -PLAYER_MAX_SPEED, PLAYER_MAX_SPEED);
-    if (G.held_controls && G.held_flap) flap_player();
+    if (second ? G.partner_flap : G.held_flap) flap_player(p);
     bool was_on_platform = p->on_platform;
     float landing_speed = p->vy;
     bool hit_lava = update_rider_physics(p);
@@ -392,16 +430,16 @@ static void update_player(void)
         if (landing_speed > 52.0f) G.shake = fmaxf(G.shake, .035f);
     }
     if (p->spawn_timer <= 0 && p->on_platform && fabsf(p->vx) > 12.0f) {
-        G.step_sound_timer -= TICK_DT;
-        if (G.step_sound_timer <= 0) {
-            G.step_sound_side ^= 1;
-            sound_play(SFX_STEP, 0.20f, G.step_sound_side ? 0.94f : 1.04f);
-            G.step_sound_timer = clampf(.34f - fabsf(p->vx) * .0024f, .17f, .30f);
+        p->step_sound_timer -= TICK_DT;
+        if (p->step_sound_timer <= 0) {
+            p->step_sound_side ^= 1;
+            sound_play(SFX_STEP, 0.20f, p->step_sound_side ? 0.94f : 1.04f);
+            p->step_sound_timer = clampf(.34f - fabsf(p->vx) * .0024f, .17f, .30f);
         }
     } else {
-        G.step_sound_timer = 0;
+        p->step_sound_timer = 0;
     }
-    if (hit_lava) kill_player();
+    if (hit_lava) kill_player(p);
 }
 
 void game_set_held_controls(bool available, bool left, bool right, bool flap_held)
@@ -425,11 +463,24 @@ static void update_enemy(Enemy *e)
 {
     Rider *r = &e->rider;
     if (!r->active) return;
-    if (r->spawn_timer <= 0 && G.player.active) {
+    if (G.bell_timer <= 0 && G.mode != DUEL) {
+        r->spawn_timer = 0;
+        r->y -= 38 * TICK_DT;
+        r->x += r->dir * 12 * TICK_DT;
+        if (r->y < -RIDER_H) { r->active = false; G.escaped++; }
+        return;
+    }
+    Rider *target = &G.player;
+    if (G.partner.active && (!target->active ||
+        fabsf(wrapped_dx(r->x, G.partner.x)) < fabsf(wrapped_dx(r->x, target->x))))
+        target = &G.partner;
+    if (r->spawn_timer <= 0 && target->active) {
         e->think_timer -= TICK_DT;
         e->flap_timer -= TICK_DT;
+        bool guarding = e->type == EN_SENTINEL && fmodf(G.scene_time, 8) < 3;
         if (e->think_timer <= 0) {
-            float dx = wrapped_dx(r->x, G.player.x);
+            float dx = wrapped_dx(r->x, target->x);
+            if (guarding) dx = wrapped_dx(r->x, 144 + 44 * sinf(G.scene_time));
             float reaction = e->type == EN_BOUNDER ? 0.14f :
                              e->type == EN_HUNTER ? 0.09f : 0.045f;
             e->think_timer = reaction + game_randf() * reaction;
@@ -439,7 +490,12 @@ static void update_enemy(Enemy *e)
         float desired = r->dir * speed;
         r->vx += clampf(desired - r->vx, -110.0f * TICK_DT, 110.0f * TICK_DT);
 
-        bool needs_height = r->y > G.player.y - (e->type * 3.0f + 4.0f);
+        bool needs_height = r->y > target->y - (e->type * 3.0f + 4.0f);
+        if (e->type == EN_DART && fabsf(wrapped_dx(r->x, target->x)) < 44 && r->y < target->y - 4) {
+            r->vy = 49;
+            e->flap_timer = .24f;
+        }
+        if (guarding) needs_height = r->y > 44;
         bool lava_panic = r->y > 135.0f;
         if (e->flap_timer <= 0 && (needs_height || lava_panic || game_randf() < 0.045f)) {
             flap(r, 54.0f + e->type * 4.0f);
@@ -450,32 +506,32 @@ static void update_enemy(Enemy *e)
     if (update_rider_physics(r)) kill_enemy(e, false);
 }
 
-static void check_jousts(void)
+static void check_jousts(Rider *p)
 {
-    if (!G.player.active || G.player.spawn_timer > 0 || G.player.invuln > 0) return;
+    if (!p->active || p->spawn_timer > 0 || p->invuln > 0) return;
     for (int i = 0; i < MAX_ENEMIES; i++) {
         Enemy *e = &G.enemies[i];
         Rider *r = &e->rider;
         if (!r->active || r->spawn_timer > 0 || r->collide_cooldown > 0 ||
-            G.player.collide_cooldown > 0) continue;
-        if (!boxes_overlap(G.player.x + 1, G.player.y + 1, RIDER_W - 2, RIDER_H - 1,
+            p->collide_cooldown > 0) continue;
+        if (!boxes_overlap(p->x + 1, p->y + 1, RIDER_W - 2, RIDER_H - 1,
                            r->x + 1, r->y + 1, RIDER_W - 2, RIDER_H - 1)) continue;
-        float py = G.player.y + RIDER_H * 0.42f;
+        float py = p->y + RIDER_H * 0.42f;
         float ey = r->y + RIDER_H * 0.42f;
         if (py < ey - 1.65f) {
-            G.player.vy = fminf(G.player.vy, -20.0f);
+            p->vy = fminf(p->vy, -20.0f);
             kill_enemy(e, true);
         } else if (ey < py - 1.65f) {
             r->vy = fminf(r->vy, -18.0f);
-            kill_player();
+            kill_player(p);
             return;
         } else {
-            float pv = G.player.vx;
-            G.player.vx = r->vx * 0.72f;
+            float pv = p->vx;
+            p->vx = r->vx * 0.72f;
             r->vx = pv * 0.72f;
-            G.player.vy -= 8.0f;
+            p->vy -= 8.0f;
             r->vy -= 8.0f;
-            G.player.collide_cooldown = r->collide_cooldown = 0.24f;
+            p->collide_cooldown = r->collide_cooldown = 0.24f;
             sound_play(SFX_JOUST, 0.45f, 1.35f);
         }
     }
@@ -522,12 +578,14 @@ static void update_eggs(void)
             burst(e->x, LAVA_TOP, 0xff8a25, 8, 18.0f);
             continue;
         }
-        if (e->collect_delay <= 0 && G.player.active && G.player.spawn_timer <= 0 &&
-            boxes_overlap(G.player.x, G.player.y, RIDER_W, RIDER_H,
-                          e->x, e->y, EGG_W, EGG_H)) {
-            collect_egg(e);
-            continue;
+        Rider *riders[] = { &G.player, &G.partner };
+        for (int j = 0; j < 2 && e->active; j++) {
+            Rider *p = riders[j];
+            if (p->active && p->spawn_timer <= 0 && e->collect_delay <= 0 &&
+                boxes_overlap(p->x, p->y, RIDER_W, RIDER_H, e->x, e->y, EGG_W, EGG_H))
+                collect_egg(e);
         }
+        if (!e->active) continue;
         if (e->hatch_timer <= 0) {
             float x = e->x, y = e->y;
             int type = e->type;
@@ -559,11 +617,13 @@ static void update_lava_troll(void)
         if (G.lava_troll_phase > 2.8f) {
             G.lava_troll_phase = 0;
             G.lava_troll_timer = 8.0f + game_randf() * 10.0f;
-        } else if (G.lava_troll_phase > 0.9f && G.lava_troll_phase < 1.75f &&
-                   G.player.active && G.player.y + RIDER_H > LAVA_TOP - 13.0f) {
-            if (fabsf(wrapped_dx(G.lava_troll_x,
-                                 G.player.x + RIDER_W * 0.5f)) < 11.0f)
-                kill_player();
+        } else if (G.lava_troll_phase > 0.9f && G.lava_troll_phase < 1.75f) {
+            Rider *riders[] = { &G.player, &G.partner };
+            for (int i = 0; i < 2; i++) {
+                Rider *p = riders[i];
+                if (p->y + RIDER_H > LAVA_TOP - 13 && fabsf(wrapped_dx(G.lava_troll_x, p->x + 9)) < 11)
+                    kill_player(p);
+            }
         }
     } else if ((G.lava_troll_timer -= TICK_DT) <= 0) {
         G.lava_troll_phase = 0.001f;
@@ -573,6 +633,7 @@ static void update_lava_troll(void)
 
 void game_tick(void)
 {
+    if (G.state == GS_PAUSED) return;
     G.ticks++;
     G.scene_time += TICK_DT;
     G.shake = fmaxf(0, G.shake - TICK_DT);
@@ -584,25 +645,57 @@ void game_tick(void)
         game_start();
         return;
     }
-    if (G.state == GS_TITLE || G.state == GS_PAUSED || G.state == GS_GAMEOVER)
+    if (G.state != GS_PLAYING && G.state != GS_WAVE)
         return;
     if (G.state == GS_WAVE) {
         if ((G.wave_timer -= TICK_DT) <= 0) begin_wave();
         return;
     }
+    if (G.mode != DUEL && G.bell_timer > 0) {
+        G.bell_timer -= TICK_DT;
+        if (G.bell_timer <= 0) {
+            set_message("LAST BELL - FLOCK DEPARTING", 2);
+            sound_play(SFX_WAVE, .6f, .74f);
+        }
+    }
     update_lava_troll();
-    update_player();
+    update_player(false);
+    if (G.mode != SOLO) update_player(true);
+    if (G.wave >= 3 || G.mode == DUEL) {
+        G.vent_clock += TICK_DT;
+        if (G.vent_clock >= 8) { G.vent_clock = 0; G.vent_x = 48 + game_randf() * 224; }
+        if (G.vent_clock >= 6 && G.vent_clock < 7) {
+            Rider *riders[] = { &G.player, &G.partner };
+            for (int i = 0; i < 2; i++) {
+                Rider *r = riders[i];
+                if (fabsf(r->x + 9 - G.vent_x) < 7 && r->y + 13 > 100) kill_player(r);
+            }
+        }
+    }
+    if (G.mode == DUEL && G.player.active && G.partner.active &&
+        G.player.invuln <= 0 && G.partner.invuln <= 0 && G.player.collide_cooldown <= 0 &&
+        boxes_overlap(G.player.x, G.player.y, 16, 12, G.partner.x, G.partner.y, 16, 12)) {
+        float delta = G.player.y - G.partner.y;
+        if (fabsf(delta) > 1.65f) kill_player(delta > 0 ? &G.player : &G.partner);
+        else {
+            G.player.vx = G.player.x < G.partner.x ? -52 : 52;
+            G.partner.vx = -G.player.vx;
+            G.player.collide_cooldown = .3f;
+        }
+    }
     for (int i = 0; i < MAX_ENEMIES; i++) update_enemy(&G.enemies[i]);
-    check_jousts();
+    check_jousts(&G.player);
+    if (G.mode == CREW) check_jousts(&G.partner);
     update_eggs();
-    if (G.state == GS_PLAYING && game_active_enemies() == 0 && game_active_eggs() == 0) {
-        G.score += 1000 + G.wave * 100;
+    if (G.mode != DUEL && G.state == GS_PLAYING && game_active_enemies() == 0 && game_active_eggs() == 0) {
+        G.score += (G.escaped ? 0 : 1000) + G.wave * 100;
         if (G.score > G.high_score) G.high_score = G.score;
         G.state = GS_WAVE;
         G.wave_timer = 2.15f;
-        set_message("WAVE CLEARED", 2.15f);
+        set_message(G.escaped ? "PASSAGE OPEN" : "CLEAN SWEEP", 2.15f);
         sound_play(SFX_WAVE, 0.9f, 1.22f);
     }
+    if (G.mode != DUEL && G.score > G.log.best[G.mode]) G.log.best[G.mode] = G.score;
 }
 
 static bool menu_up(int key)   { return key == KEY_UP || key == 'w' || key == 'W'; }
@@ -637,8 +730,11 @@ static void go_to_title(void)
 static void change_row(int step)
 {
     if (G.menu_row == MENU_DIFFICULTY) G.difficulty = (G.difficulty + 3 + step) % 3;
-    else if (G.menu_row == MENU_PILOT) G.pilot = (G.pilot + PILOT_COUNT + step) % PILOT_COUNT;
-    else if (G.menu_row == MENU_SOUND) { toggle_sound(); return; }
+    else if (G.menu_row == MENU_PILOT && G.mode == SOLO) G.pilot = (G.pilot + PILOT_COUNT + step) % PILOT_COUNT;
+    else if (G.menu_row == MENU_MODE) {
+        G.mode = (G.mode + MODE_COUNT + step) % MODE_COUNT;
+        G.departure = 0;
+    }
     else return;
     sound_play(SFX_MENU, 0.5f, step > 0 ? 1.1f : 0.9f);
 }
@@ -658,6 +754,9 @@ static void title_key(int key)
         sound_play(SFX_MENU, 0.4f, 0.9f);
     } else if (menu_ok(key)) {
         if (G.menu_row == MENU_START) { sound_play(SFX_MENU, 0.7f, 1.35f); game_start(); }
+        else if (G.menu_row == MENU_SETTINGS) { G.state = GS_SETTINGS; G.settings_row = 0; }
+        else if (G.menu_row == MENU_RECORDS) G.state = GS_RECORDS;
+        else if (G.menu_row == MENU_HELP) G.state = GS_HELP;
         else if (G.menu_row == MENU_QUIT) G.quit = true;
         else change_row(1);
     }
@@ -706,6 +805,26 @@ static void gameover_key(int key)
 void game_handle_key(int key)
 {
     if (key == 'm' || key == 'M') { toggle_sound(); return; }
+    if (G.state == GS_SETTINGS) {
+        if (menu_up(key) || menu_down(key)) G.settings_row = (G.settings_row + (menu_up(key) ? 4 : 1)) % 5;
+        else if (key == KEY_ESC || (G.settings_row == 4 && menu_ok(key))) G.state = GS_TITLE;
+        else if (menu_left(key) || menu_right(key) || menu_ok(key)) {
+            int step = menu_left(key) ? -1 : 1;
+            if (G.settings_row == 0) G.log.volume = (G.log.volume + 5 + step) % 5;
+            if (G.settings_row == 1) G.difficulty = (G.difficulty + 3 + step) % 3;
+            if (G.settings_row == 2) G.log.simple ^= 1;
+            if (G.settings_row == 3 && G.mode != DUEL) {
+                int unlocked = (int)clampf(G.log.furthest[G.mode], 1, 12);
+                G.departure = (G.departure + unlocked + step) % unlocked;
+            }
+            sound_play(SFX_MENU, .6f, 1);
+        }
+        return;
+    }
+    if (G.state == GS_RECORDS || G.state == GS_HELP) {
+        if (key == KEY_ESC || menu_ok(key)) G.state = GS_TITLE;
+        return;
+    }
     if (G.state == GS_TITLE) { title_key(key); return; }
     if (G.state == GS_GAMEOVER) { gameover_key(key); return; }
     if (G.state == GS_PAUSED) { pause_key(key); return; }
@@ -719,7 +838,7 @@ void game_handle_key(int key)
         }
         return;
     }
-    if ((key == 'n' || key == 'N') && G.pilot != PILOT_YOU &&
+    if ((key == 'n' || key == 'N') && G.mode == SOLO && G.pilot != PILOT_YOU &&
         (G.state == GS_PLAYING || G.state == GS_WAVE)) {
         /* hand the rider over, or take it back */
         G.flying = G.flying == PILOT_YOU ? G.pilot : PILOT_YOU;
@@ -729,6 +848,11 @@ void game_handle_key(int key)
         return;
     }
     if (G.state != GS_PLAYING || G.flying != PILOT_YOU) return;
+    if (G.mode != SOLO) {
+        if (key == KEY_LEFT) { G.partner_left = DIRECTION_LATCH; G.partner_right = 0; return; }
+        if (key == KEY_RIGHT) { G.partner_right = DIRECTION_LATCH; G.partner_left = 0; return; }
+        if (key == KEY_UP) { flap_player(&G.partner); return; }
+    }
     if (key == KEY_LEFT || key == 'a' || key == 'A') {
         G.left_input = DIRECTION_LATCH;
         G.right_input = 0;
@@ -738,7 +862,7 @@ void game_handle_key(int key)
         G.left_input = 0;
         G.player.dir = 1;
     } else if (key == KEY_UP || key == 'w' || key == 'W' || key == ' ') {
-        flap_player();
+        flap_player(&G.player);
     }
 }
 
@@ -837,7 +961,7 @@ void game_policy_features(float out[POLICY_FEATURES])
         out[i++] = (e->rider.y - p->y) / (LOGICAL_H * 0.5f);   /* < 0: the enemy is higher */
         out[i++] = e->rider.vx / 60.0f;
         out[i++] = e->rider.vy / 82.0f;
-        out[i++] = (float)e->type / (EN_TYPE_COUNT - 1);
+        out[i++] = fminf(e->type, EN_SHADOW) / EN_SHADOW;
         out[i++] = e->rider.spawn_timer > 0.0f ? 1.0f : 0.0f;
     }
 

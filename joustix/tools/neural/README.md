@@ -61,9 +61,9 @@ The one held-out run, 4800 waves:
 | rider lost | 515 (10.7%) [9.9, 11.6] | 4743 (98.8%) |
 | mean share of points | 94.2% | 1.7% |
 
-The shipped blob reproduces the run exactly:
+The original release simulation produced these historical results. The Basalt Circuit adds formations, vents and last-bell departures. To evaluate the same seeds with the current rules:
 
 ```sh
 tools/neural/joustix-lab --pilot neural --blob assets/policy/joustix-neural.kxpol \
-    --seed 9000000 --episodes 4800        # 4284 cleared
+    --seed 9000000 --episodes 4800
 ```

@@ -22,15 +22,15 @@ enum {
     KEY_UP, KEY_DOWN, KEY_RIGHT, KEY_LEFT
 };
 
-enum { GS_TITLE, GS_PLAYING, GS_WAVE, GS_PAUSED, GS_GAMEOVER };
-enum { EN_BOUNDER, EN_HUNTER, EN_SHADOW, EN_TYPE_COUNT };
+enum { GS_TITLE, GS_PLAYING, GS_WAVE, GS_PAUSED, GS_GAMEOVER, GS_SETTINGS, GS_RECORDS, GS_HELP };
+enum { EN_BOUNDER, EN_HUNTER, EN_SHADOW, EN_DART, EN_SENTINEL, EN_TYPE_COUNT };
 enum { GAMEOVER_RESTART, GAMEOVER_MENU, GAMEOVER_QUIT, GAMEOVER_OPTION_COUNT };
 /* Who rides. YOU is the keyboard, NEURAL the trained network in pilot.c,
    AUTOPILOT the scripted game_autopilot(). */
 enum { PILOT_YOU, PILOT_NEURAL, PILOT_AUTOPILOT, PILOT_COUNT };
 /* The title is a main menu and P/Esc opens a pause menu; the game is left
    through QUIT (or Ctrl+C), not a key. */
-enum { MENU_START, MENU_DIFFICULTY, MENU_PILOT, MENU_SOUND, MENU_QUIT, MENU_ROWS };
+enum { MENU_START, MENU_DIFFICULTY, MENU_PILOT, MENU_MODE, MENU_SETTINGS, MENU_RECORDS, MENU_HELP, MENU_QUIT, MENU_ROWS };
 enum { PAUSE_RESUME, PAUSE_RESTART, PAUSE_MENU, PAUSE_QUIT, PAUSE_ROWS };
 enum {
     SFX_MENU, SFX_FLAP, SFX_STEP, SFX_LAND, SFX_JOUST, SFX_HURT, SFX_EGG,
@@ -51,7 +51,8 @@ typedef struct {
     float x, y, prev_y;
     float vx, vy;
     float spawn_timer, invuln, flap_anim, flap_cooldown, collide_cooldown;
-    int dir;
+    int dir, step_sound_side;
+    float step_sound_timer;
     bool active, on_platform;
 } Rider;
 
@@ -73,6 +74,12 @@ typedef struct {
     bool active;
 } Particle;
 
+enum { SOLO, CREW, DUEL, MODE_COUNT };
+typedef struct {
+    int volume, simple, best[DUEL], furthest[DUEL], duel_wins[2];
+} FlightLog;
+extern const char *const mode_names[MODE_COUNT];
+const char *wave_name(void);
 typedef struct {
     int state;
     int W, H;
@@ -81,7 +88,14 @@ typedef struct {
     uint64_t ticks;
     float scene_time;
 
-    Rider player;
+    Rider player, partner;
+    int departure, mode, partner_lives, settings_row, duel_winner;
+    float bell_timer;
+    int escaped;
+    bool demo;
+    float partner_respawn, partner_left, partner_right, vent_clock, vent_x;
+    bool partner_flap, partner_held_left, partner_held_right;
+    FlightLog log;
     Enemy enemies[MAX_ENEMIES];
     Egg eggs[MAX_EGGS];
     Particle particles[MAX_PARTICLES];
@@ -95,8 +109,6 @@ typedef struct {
     float autoplay_timer;   /* game over while a computer rode: seconds to the next game */
     float wave_timer, respawn_timer, left_input, right_input;
     float shake, flash, message_timer, lava_troll_timer, lava_troll_phase;
-    float step_sound_timer;
-    int step_sound_side;
     float lava_troll_x;
     bool held_controls, held_left, held_right, held_flap;
     char message[80];
@@ -139,6 +151,8 @@ int  pilot_neural_action(void);
    Returns true when it did (the keyboard is then ignored). */
 bool pilot_tick(void);
 
+void profile_load(void);
+bool profile_save(void);
 void render_init(int w, int h);
 void render_resize(int w, int h);
 void render_shutdown(void);
@@ -151,6 +165,9 @@ bool term_init(int *out_w, int *out_h);
 bool term_check_resize(int *out_w, int *out_h);
 void term_present(const uint8_t *rgba, int w, int h);
 int term_read_input(void);
+void term_poll_pads(int64_t ms);
+bool term_flight_input(int seat, int axis);
+bool term_take_activity(void);
 bool term_next_key_event(kittykb_event *event);
 bool term_key_down(uint32_t key);
 bool term_has_release_events(void);

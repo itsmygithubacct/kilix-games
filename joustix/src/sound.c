@@ -356,6 +356,6 @@ void sound_play(int id, float volume, float pitch)
 {
     if (!enabled || id < 0 || id >= SFX_COUNT || !mixer_started) return;
     (void)pcmmix_bank_play(&mixer, &sound_bank, (uint32_t)id,
-                           clampf(volume, 0, 1),
+                           clampf(volume * G.log.volume * .25f, 0, 1),
                            clampf(pitch, .45f, 2.2f));
 }

@@ -164,6 +164,7 @@ static int run_interactive(void)
     atexit(term_shutdown);
 
     game_init(w, h, (uint32_t)time(NULL));
+    profile_load();
     render_init(w, h);
     char asset_error[192];
     if (!render_validate_assets(asset_error, sizeof asset_error)) {
@@ -176,6 +177,10 @@ static int run_interactive(void)
     sound_set_enabled(G.sound_on);
 
     const double frame_ms = 1000.0 / 30.0;
+    bool demo = false;
+    GameState desk = {0};
+    float idle = 0;
+    bool saved = true;
     double next_frame = now_ms();
     while (!G.quit) {
         kittykb_event event;
@@ -196,9 +201,36 @@ static int run_interactive(void)
             game_handle_key(key);
         }
         if (G.quit) break;
-        bool left = term_key_down('a') || term_key_down(KITTYKB_KEY_LEFT);
-        bool right = term_key_down('d') || term_key_down(KITTYKB_KEY_RIGHT);
-        bool flap_key = term_key_down('w') || term_key_down(' ') || term_key_down(KITTYKB_KEY_UP);
+        term_poll_pads((int64_t)now_ms());
+        if (term_take_activity()) {
+            idle = 0;
+            if (demo) {
+                desk.W = G.W;
+                desk.H = G.H;
+                G = desk;
+                G.quit = false;
+                sound_set_enabled(G.sound_on);
+                demo = false;
+            }
+        }
+        if (G.state == GS_TITLE && (idle += 1.0f / 30) >= 24) {
+            desk = G;
+            G.demo = true;
+            G.mode = SOLO;
+            G.pilot = PILOT_NEURAL;
+            G.departure = 0;
+            G.sound_on = false;
+            sound_set_enabled(false);
+            game_start();
+            demo = true;
+            idle = 0;
+        }
+        bool arrows_left = term_key_down(KITTYKB_KEY_LEFT);
+        bool arrows_right = term_key_down(KITTYKB_KEY_RIGHT);
+        bool arrows_flap = term_key_down(KITTYKB_KEY_UP);
+        bool left = term_key_down('a') || (G.mode == SOLO && arrows_left);
+        bool right = term_key_down('d') || (G.mode == SOLO && arrows_right);
+        bool flap_key = term_key_down('w') || term_key_down(' ') || (G.mode == SOLO && arrows_flap);
         int nw, nh;
         if (term_check_resize(&nw, &nh) && (nw != G.W || nh != G.H)) {
             G.W = nw; G.H = nh;
@@ -207,9 +239,18 @@ static int run_interactive(void)
         /* Two simulation ticks per frame; a computer rider decides on each
            one, exactly as it was trained. */
         for (int tick = 0; tick < 2; tick++) {
-            if (!pilot_tick()) game_set_held_controls(held_input, left, right, flap_key);
+            G.partner_held_left = (held_input && arrows_left) || term_flight_input(1, -1);
+            G.partner_held_right = (held_input && arrows_right) || term_flight_input(1, 1);
+            G.partner_flap = (held_input && arrows_flap) || term_flight_input(1, 0);
+            if (!pilot_tick()) {
+                game_set_held_controls(held_input, left, right, flap_key);
+                G.held_left |= term_flight_input(0, -1);
+                G.held_right |= term_flight_input(0, 1);
+                G.held_flap |= term_flight_input(0, 0);
+            }
             game_tick();
         }
+        if (!demo) saved = profile_save();
         render_frame();
         term_present(render_fb(), G.W, G.H);
         next_frame += frame_ms;
@@ -217,9 +258,12 @@ static int run_interactive(void)
         if (wait < -100.0) next_frame = now_ms();
         else sleep_ms(wait);
     }
+    if (demo) G = desk;
+    saved = profile_save();
     sound_shutdown();
     render_shutdown();
     term_shutdown();
+    if (!saved) fprintf(stderr, "joustix: could not save flight log\n");
     return 0;
 }
 
@@ -586,7 +630,7 @@ static int rules_test(void)
     G.state = GS_PLAYING;
     game_set_held_controls(false, false, false, false);
     G.left_input = G.right_input = 0;
-    G.player = (Rider){ .x = 130, .y = 85.5f, .prev_y = 85.5f, .vy = 35,
+    G.player = (Rider){ .x = G.platforms[4].x + 6, .y = G.platforms[4].y - 13.5f, .prev_y = G.platforms[4].y - 13.5f, .vy = 35,
                         .dir = 1, .active = true, .invuln = 10 };
     G.enemies[0] = (Enemy){
         .rider = { .x = 250, .y = 30, .prev_y = 30, .active = true,
@@ -630,6 +674,83 @@ static int rules_test(void)
     game_handle_key(KEY_ENTER);
     EXPECT(G.state == GS_TITLE,
            "Enter confirms main menu and returns to the title screen");
+
+    game_init(960, 540, 12);
+    G.mode = CREW;
+    game_start_wave(5);
+    EXPECT(G.partner.active && G.partner.x > 270 && G.partner_lives == 3,
+           "blue courier takes the opposite launch pad");
+    EXPECT(game_active_enemies() == 5 && G.enemies[4].type == EN_SENTINEL &&
+           G.enemies[3].type == EN_DART, "High Roost mixes both specialist flights");
+    memset(G.enemies, 0, sizeof G.enemies);
+    G.enemies[0] = (Enemy){.rider = {.active=true, .x=180, .y=40, .spawn_timer=99}};
+    G.player.spawn_timer = G.partner.spawn_timer = 0;
+    game_handle_key('d');
+    game_handle_key(KEY_LEFT);
+    game_tick();
+    EXPECT(G.player.vx > 0 && G.partner.vx < 0, "couriers steer independently");
+    G.player = G.partner;
+    G.partner.invuln = G.player.invuln = 0;
+    game_tick();
+    EXPECT(G.lives == 3 && G.partner_lives == 3, "crew riders can cross safely");
+    G.player.active = false;
+    G.lives = 0;
+    G.eggs[0] = (Egg){ .active=true, .grounded=true, .x=G.partner.x + 5,
+                         .y=G.partner.y + 3, .hatch_timer=4 };
+    game_tick();
+    EXPECT(!G.eggs[0].active && G.score > 250 && G.state == GS_PLAYING,
+           "surviving partner collects eggs for the crew");
+    G.partner = (Rider){.active=true, .x=G.vent_x-9, .y=113};
+    G.vent_clock = 5;
+    game_tick();
+    EXPECT(G.partner.active, "the vent warning is safe to cross");
+    G.vent_clock = 6;
+    game_tick();
+    EXPECT(!G.partner.active && G.partner_lives == 2 && G.state == GS_PLAYING,
+           "an erupting vent costs the exposed courier one life");
+    G.partner_respawn = 0;
+    game_tick();
+    EXPECT(G.partner.active && G.partner.x > 270 && !G.player.active,
+           "only the surviving courier respawns");
+    G.bell_timer = .001f;
+    G.enemies[0].rider.y = -13;
+    game_tick();
+    EXPECT(G.escaped == 1 && G.state == GS_WAVE && G.score < 1000,
+           "a departing flock opens passage without the sweep bonus");
+    G.mode = DUEL;
+    game_start();
+    EXPECT(game_active_enemies() == 0 && G.partner.active, "versus launches an empty duel arena");
+    G.player = (Rider){.active=true, .x=150, .y=70};
+    G.partner = G.player;
+    game_tick();
+    EXPECT(G.lives == 3 && G.partner_lives == 3 && G.player.vx != G.partner.vx,
+           "level duel contact separates both couriers");
+    G.player.collide_cooldown = 0;
+    G.partner.y += 5;
+    G.partner_lives = 1;
+    game_tick();
+    EXPECT(G.state == GS_GAMEOVER && G.duel_winner == 1 && G.log.duel_wins[0] == 1,
+           "the higher duelist wins the final life and records a win");
+    game_tick();
+    EXPECT(G.log.duel_wins[0] == 1, "a finished duel records exactly once");
+    G.mode = SOLO;
+    game_start_wave(3);
+    memset(G.enemies, 0, sizeof G.enemies);
+    G.player = (Rider){.active=true, .x=100, .y=95, .invuln=9};
+    G.enemies[0] = (Enemy){.type=EN_DART,.rider={.active=true,.x=86,.y=72}};
+    game_tick();
+    EXPECT(G.enemies[0].rider.vy > 40, "barbwing dives when above a nearby courier");
+    G.enemies[0] = (Enemy){.type=EN_SENTINEL,.rider={.active=true,.x=120,.y=75}};
+    G.scene_time = 0;
+    game_tick();
+    EXPECT(G.enemies[0].rider.dir == 1 && G.enemies[0].rider.vy < 0,
+           "bellguard climbs toward its patrol before chasing");
+    G.state = GS_SETTINGS;
+    G.settings_row = 3;
+    game_handle_key(KEY_LEFT);
+    EXPECT(G.departure == 2, "departure wraps to the furthest unlocked stop");
+    game_start();
+    EXPECT(G.wave == 3, "launch uses the selected departure");
 
     char error[160];
     EXPECT(game_validate(error, sizeof error), "game invariants hold after rule fixtures");
@@ -691,6 +812,13 @@ static int render_test(unsigned seed)
         return 1;
     }
     if (!snapshot(dir, "render_title.ppm")) return 1;
+    G.state = GS_SETTINGS;
+    if (!snapshot(dir, "render_settings.ppm")) return 1;
+    G.state = GS_HELP;
+    if (!snapshot(dir, "render_help.ppm")) return 1;
+    G.state = GS_RECORDS;
+    if (!snapshot(dir, "render_records.ppm")) return 1;
+    G.mode = CREW;
     game_start();
     memset(G.enemies, 0, sizeof G.enemies);
     memset(G.eggs, 0, sizeof G.eggs);
@@ -717,19 +845,40 @@ static int render_test(unsigned seed)
                        .active = true, .grounded = true };
     G.lava_troll_x = 280;
     G.lava_troll_phase = 1.2f;
+    G.wave = 5;
+    G.message_timer = 0;
+    G.partner = (Rider){.active=true, .x=61, .y=81, .dir=1, .flap_anim=.18f};
+    G.enemies[EN_SENTINEL].rider.x = 162;
+    G.enemies[EN_SENTINEL].rider.y = 52;
+    G.enemies[EN_DART].rider.x = 274;
+    G.vent_x = 103;
+    G.vent_clock = 6.4f;
     if (!snapshot(dir, "render_game.ppm")) return 1;
+    G.state = GS_PAUSED;
+    if (!snapshot(dir, "render_pause.ppm")) return 1;
+    memset(G.enemies, 0, sizeof G.enemies);
+    memset(G.eggs, 0, sizeof G.eggs);
+    G.score += 1500;
     G.state = GS_WAVE; G.wave_timer = 1.5f;
     snprintf(G.message, sizeof G.message, "WAVE CLEARED"); G.message_timer = 1.5f;
     if (!snapshot(dir, "render_wave.ppm")) return 1;
     G.state = GS_GAMEOVER; G.lives = 0; G.high_score = G.score;
     if (!snapshot(dir, "render_gameover.ppm")) return 1;
+    G.mode = DUEL;
+    G.duel_winner = 2;
+    G.log.duel_wins[1] = 1;
+    if (!snapshot(dir, "render_duel.ppm")) return 1;
+    render_resize(640, 480);
+    G.state = GS_SETTINGS;
+    if (!snapshot(dir, "render_compact.ppm")) return 1;
     render_shutdown();
-    printf("wrote %s/render_title.ppm, render_game.ppm, render_wave.ppm, render_gameover.ppm\n", dir);
+    printf("wrote ten scene snapshots under %s\n", dir);
     return 0;
 }
 
 static int sound_test(void)
 {
+    G.log.volume = 4;
     if (!sound_init()) {
         printf("sound-test: no pacat, pw-play, aplay, or play sink; silent mode is available\n");
         sound_shutdown();
@@ -754,14 +903,16 @@ static void usage(void)
          "  (no option)                 play interactively\n"
          "  --selftest [seed] [ticks]   deterministic headless simulation\n"
          "  --rules-test                deterministic gameplay regressions\n"
-         "  --render-test [seed]        write four PPM scene snapshots\n"
+         "  --menu-test                 menu and pause regressions\n"
+         "  --pilot-test                600-wave pilot evaluation\n"
+         "  --render-test [seed]        write deterministic PPM scenes\n"
          "  --sound-test                play every production sound bank\n"
          "  --version                   print version\n"
          "  --help                      show this help\n"
          "\nenvironment:\n"
          "  JOUSTIX_SKIP_PROBE=1        skip Kitty graphics capability probe\n"
          "  JOUSTIX_RENDER_DIR=/path    render-test output directory\n"
-         "\nkeys: arrows/A/D fly, Up/W/Space flap, P/Esc pause, M sound, Q quit");
+         "\nkeys: arrows/A/D fly, Up/W/Space flap, P/Esc pause, M sound, select Quit to exit");
 }
 
 int main(int argc, char **argv)
@@ -769,7 +920,7 @@ int main(int argc, char **argv)
     asset_paths_init();
     if (argc == 1) return run_interactive();
     if (!strcmp(argv[1], "--help") || !strcmp(argv[1], "-h")) { usage(); return 0; }
-    if (!strcmp(argv[1], "--version")) { puts("joustix 0.1.0"); return 0; }
+    if (!strcmp(argv[1], "--version")) { puts("joustix 0.2.0"); return 0; }
     if (!strcmp(argv[1], "--rules-test")) return rules_test();
     if (!strcmp(argv[1], "--selftest")) {
         unsigned seed = 1337;

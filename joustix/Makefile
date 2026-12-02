@@ -17,10 +17,10 @@ LDLIBS  ?= $(KILIX_GAME_KIT_LDLIBS)
 PREFIX  ?= /usr/local
 DESTDIR ?=
 
-SRC = src/main.c src/game.c src/pilot.c src/render.c src/term.c src/sound.c
+SRC = src/profile.c src/main.c src/game.c src/pilot.c src/render.c src/term.c src/sound.c
 OBJ = $(SRC:.c=.o)
 BIN = joustix
-ASSET_FILES = assets/stage.ppm assets/gameover.ppm assets/player.ppm assets/bounder.ppm \
+ASSET_FILES = assets/stage.ppm assets/gameover.ppm assets/cover.ppm assets/wings.ppm assets/specialists.ppm assets/bounder.ppm \
 	assets/hunter.ppm assets/shadow.ppm assets/props.ppm assets/platform.ppm
 SFX_ASSETS := $(sort $(wildcard assets/sfx/*.wav))
 EXPECTED_SFX = 40
@@ -54,22 +54,28 @@ check-policy:
 	@PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/neural/check-policy.py
 	@PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/neural/test-check-policy.py
 
-test: $(BIN) validate-assets validate-audio check-policy test-cli
+test: $(BIN) validate-assets validate-audio check-policy test-cli test-profile
 	./$(BIN) --rules-test
 	./$(BIN) --menu-test
 	./$(BIN) --pilot-test
 	./$(BIN) --selftest 1337 12000
 	./$(BIN) --selftest 42 12000
-	@render_dir=$$(mktemp -d); \
-	trap 'rm -rf "$$render_dir"' EXIT HUP INT TERM; \
+	@set -eu; render_dir=$$(mktemp -d); \
+	trap 'find "$$render_dir" -depth -delete' EXIT HUP INT TERM; \
 	JOUSTIX_RENDER_DIR="$$render_dir" ./$(BIN) --render-test 7; \
 	set -- "$$render_dir"/render_*.ppm; \
-	[ "$$#" -eq 4 ]; \
+	[ "$$#" -eq 10 ]; \
 	for image do [ -s "$$image" ]; done
+
+test-profile: src/profile.o tests/profile.c
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc -o build/profile-test tests/profile.c src/profile.o $(LDFLAGS)
+	@set -eu; scratch=$$(mktemp -d); trap 'find "$$scratch" -depth -delete' EXIT; \
+		XDG_DATA_HOME="$$scratch/data" build/profile-test
 
 test-cli: $(BIN)
 	@set -eu; \
-	TMPDIR=$$(mktemp -d); export TMPDIR; trap 'rm -rf "$$TMPDIR"' EXIT HUP INT TERM; \
+	TMPDIR=$$(mktemp -d); export TMPDIR; trap 'find "$$TMPDIR" -depth -delete' EXIT HUP INT TERM; \
 	check() { \
 		set +e; timeout 10 ./$(BIN) "$$@" >/dev/null 2>&1; rc=$$?; set -e; \
 		if [ "$$rc" -ne 2 ]; then \
@@ -104,13 +110,12 @@ test-cli: $(BIN)
 	check --render-test 1x; \
 	check --render-test ''; \
 	check --render-test 7 extra; \
-	check --bogus-option; \
-	rm -rf .render-cli
+	check --bogus-option
 
 validate-assets: $(ASSET_FILES)
 	@set -eu; \
-	[ "$$(find assets -maxdepth 1 -type f | wc -l)" -eq 8 ] || \
-		{ echo "assets/ must contain only the eight production images" >&2; exit 1; }; \
+	[ "$$(find assets -maxdepth 1 -name "*.ppm" | wc -l)" -eq 10 ] || \
+		{ echo "assets/ must contain only ten production images" >&2; exit 1; }; \
 	check_ppm() { \
 		file=$$1; width=$$2; height=$$3; \
 		test -f "$$file" || { echo "missing production image: $$file" >&2; return 1; }; \
@@ -126,7 +131,10 @@ validate-assets: $(ASSET_FILES)
 	}; \
 	check_ppm assets/stage.ppm 640 360; \
 	check_ppm assets/gameover.ppm 640 360; \
-	for image in player bounder hunter shadow; do check_ppm "assets/$$image.ppm" 512 768; done; \
+	check_ppm assets/cover.ppm 640 360; \
+	check_ppm assets/wings.ppm 384 288; \
+	check_ppm assets/specialists.ppm 320 144; \
+	for image in bounder hunter shadow; do check_ppm "assets/$$image.ppm" 512 768; done; \
 	check_ppm assets/props.ppm 512 512; \
 	check_ppm assets/platform.ppm 640 128
 
@@ -150,7 +158,9 @@ install: $(BIN) validate-assets validate-audio
 uninstall:
 	rm -f "$(DESTDIR)$(PREFIX)/bin/$(BIN)"
 	rm -f "$(DESTDIR)$(PREFIX)/share/man/man6/joustix.6"
-	rm -rf "$(DESTDIR)$(PREFIX)/share/joustix"
+	rm -f $(foreach file,$(notdir $(ASSET_FILES)),"$(ASSET_DEST)/$(file)")
+	rm -f $(foreach file,$(notdir $(SFX_ASSETS)),"$(ASSET_DEST)/sfx/$(file)")
+	rmdir --ignore-fail-on-non-empty "$(ASSET_DEST)/sfx" "$(ASSET_DEST)" "$(DESTDIR)$(PREFIX)/share/joustix" 2>/dev/null || true
 
 # The instrumented build uses its own SDK build directory, so the normal
 # SDK archive never holds sanitizer objects and a later plain make links.
@@ -163,11 +173,11 @@ sanitize:
 	./$(BIN) --menu-test
 	./$(BIN) --pilot-test
 	./$(BIN) --selftest 1337 12000
-	@render_dir=$$(mktemp -d); trap 'rm -rf "$$render_dir"' EXIT HUP INT TERM; \
+	@set -eu; render_dir=$$(mktemp -d); trap 'find "$$render_dir" -depth -delete' EXIT HUP INT TERM; \
 		JOUSTIX_RENDER_DIR="$$render_dir" ./$(BIN) --render-test 7 >/dev/null
 	$(MAKE) clean
 
 clean:
 	rm -f $(OBJ) $(BIN) $(LAB) render_*.ppm
 
-.PHONY: all test validate-assets validate-audio install uninstall clean lab check-policy sanitize test-cli
+.PHONY: all test validate-assets validate-audio install uninstall clean lab check-policy sanitize test-cli test-profile

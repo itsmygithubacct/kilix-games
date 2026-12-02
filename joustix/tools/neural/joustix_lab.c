@@ -153,7 +153,7 @@ static int act(const Net *net)
 /* The points a wave is worth: each rider's joust value plus a prompt egg. */
 static float wave_worth(void)
 {
-    static const float points[EN_TYPE_COUNT] = { 500, 750, 1500 };
+    static const float points[EN_TYPE_COUNT] = { 500, 750, 1500, 950, 1100 };
     float total = 0;
     for (int i = 0; i < MAX_ENEMIES; i++)
         if (G.enemies[i].rider.active) total += points[G.enemies[i].type] + 350;
