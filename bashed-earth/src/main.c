@@ -780,16 +780,18 @@ static int run(void)
         fprintf(stderr, "bashed-earth: %d art file%s missing under %s (%s); drawing plain stand-ins\n",
                 artMissing, artMissing == 1 ? "" : "s", art_root(), missing);
 
+    /* handlers first, so a signal while the terminal is being set up
+     * still puts it back */
+    signal(SIGINT, on_signal);
+    signal(SIGTERM, on_signal);
+    signal(SIGHUP, on_signal);
+    signal(SIGQUIT, on_signal);
     int w, h;
     if (!term_init(&w, &h)) {
         fprintf(stderr, "bashed-earth: needs an interactive terminal with the kitty\n");
         fprintf(stderr, "graphics protocol (kitty/kilix). Or try --selftest.\n");
         return 1;
     }
-    signal(SIGINT, on_signal);
-    signal(SIGTERM, on_signal);
-    signal(SIGHUP, on_signal);
-    signal(SIGQUIT, on_signal);
     atexit(term_shutdown);
 
     srand((unsigned)time(NULL));
@@ -806,6 +808,11 @@ static int run(void)
 
     const double FRAME_MS = 1000.0 / 30;   /* 30 fps render, 60 Hz logic */
     double next = now_ms();
+    /* BASHED_EARTH_TRACE=file: one line of state per frame, for the pty
+     * smoke test to check the real game against */
+    const char *tracePath = getenv("BASHED_EARTH_TRACE");
+    FILE *trace = tracePath && tracePath[0] ? fopen(tracePath, "w") : NULL;
+    long frameNo = 0;
 
     while (!G.quit) {
         int key;
@@ -842,6 +849,19 @@ static int run(void)
 
         render_frame();
         term_present(render_fb(), render_out_width(), render_out_height());
+        if (trace) {
+            const Tank *t = G.numPlayers > 0 ? &G.tanks[G.currentPlayer] : NULL;
+            fprintf(trace, "frame=%ld state=%d screen=%d cursor=%d mode=%d demo=%d inline=%d w=%d h=%d "
+                    "outw=%d volume=%d player=%d human=%d weapon=%d angle=%d power=%d x=%d\n",
+                    frameNo, G.gameState, G.screen,
+                    G.screen >= 0 && G.screen < SCR_COUNT ? G.menuCursor[G.screen] : -1,
+                    G.mode, G.mode == MODE_DEMO, G.inlineFrames, render_width(), render_height(),
+                    render_out_width(), G.settings.volume, G.currentPlayer,
+                    t ? !t->isAI : 0, G.currentWeapon, t ? (int)lroundf(t->angle) : 0,
+                    t ? (int)lroundf(t->power) : 0, t ? (int)lroundf(t->x) : 0);
+            fflush(trace);
+        }
+        frameNo++;
 
         next += FRAME_MS;
         double wait = next - now_ms();
@@ -849,6 +869,7 @@ static int run(void)
         sleep_ms(wait);
     }
 
+    if (trace) fclose(trace);
     if (G.profileDirty) profile_save();
     sound_shutdown();
     render_shutdown();
@@ -893,7 +914,8 @@ static void usage(void)
            "  --neural-test            check the neural gunner\n"
            "  --unit-test              rules, economy, campaign and profile checks\n\n"
            "Environment: BASHED_EARTH_ASSETS (asset folder), BASHED_EARTH_SKIP_PROBE,\n"
-           "BASHED_EARTH_RENDER_SIZE=WxH (render test). Progress is kept under\n"
+           "BASHED_EARTH_RENDER_SIZE=WxH (render test), BASHED_EARTH_TRACE=file (a line\n"
+           "of state per frame). Progress is kept under\n"
            "$XDG_DATA_HOME/bashed-earth.\n", BASHED_EARTH_VERSION);
 }
 

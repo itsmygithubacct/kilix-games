@@ -17,11 +17,14 @@ static bool padsActive;
 static int padAxisX, padAxisY;
 static unsigned padHeld;
 
+static volatile bool sessionInit;
+
 bool term_init(int *outW, int *outH)
 {
     kittyts_options options;
 
     kittyts_session_init(&session);
+    sessionInit = true;               /* from here a signal can restore it */
     kittyts_options_init(&options);
     /* The framebuffer defaults clamp the frame to 640x400..1600x1000, snapped
      * to whole cells and centred, with one row left for the prompt. */
@@ -68,7 +71,9 @@ void term_shutdown(void)
 /* async-signal path: the session writes one prebuilt restore sequence */
 void term_emergency_restore(void)
 {
-    if (sessionActive) kittyts_emergency_restore(&session);
+    /* also while kittyts_start is still setting the terminal up: the
+     * session's own guards know which layers need putting back */
+    if (sessionActive || sessionInit) kittyts_emergency_restore(&session);
 }
 
 static int game_key(const kittykb_event *ev)
@@ -133,7 +138,9 @@ int term_poll_key(void)
              ev->key == KITTYKB_KEY_UP || ev->key == KITTYKB_KEY_DOWN ||
              ev->key == 'a' || ev->key == 'd'))
             continue;
-        if ((ev->modifiers & KITTYKB_MOD_CTRL) && (ev->key == 'c' || ev->key == 'C')) {
+        /* Ctrl+C: as a kitty key event, or the bare ETX byte of a legacy
+         * keyboard (the terminal is raw, so it is not a signal) */
+        if (((ev->modifiers & KITTYKB_MOD_CTRL) && (ev->key == 'c' || ev->key == 'C')) || ev->key == 3) {
             G.quit = true;
             return -1;
         }

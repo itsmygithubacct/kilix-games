@@ -88,6 +88,9 @@ A ground-up overhaul of everything around the falling-sand battlefield.
   gunner still wins 10 of 10 fixed duels.
 - Cosmetic randomness has its own generator, so effects never change a
   match: the same seed plays the same game.
+- A pty smoke test runs the real game on a pseudo-terminal (frames, keys,
+  mouse wheel, a mid-match resize, pause, quit, saved settings);
+  `BASHED_EARTH_TRACE=file` writes the per-frame state it checks.
 - GitHub Actions CI.
 
 ### Fixes
@@ -99,6 +102,9 @@ A ground-up overhaul of everything around the falling-sand battlefield.
 - Thin slivers of hard stone left by a blast crumble instead of floating in
   the air (where falling ash piled up on them), and obsidian slumps when
   the ground under it is blasted away.
+- Ctrl+C quits cleanly on terminals without the kitty keyboard protocol,
+  and a signal that arrives while the terminal is being set up still
+  restores it.
 - A Fuel can drives over rough ground; climbing is judged by the whole
   tank, not by single pixels.
 

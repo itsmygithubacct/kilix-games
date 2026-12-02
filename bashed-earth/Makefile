@@ -79,6 +79,11 @@ test: $(BIN) $(LAB) check-policy test-cli
 		echo "FAIL: a test mode wrote to HOME, XDG_CONFIG_HOME or XDG_DATA_HOME:" >&2; \
 		find "$$sentinel/home" "$$sentinel/config" "$$sentinel/data" -mindepth 1 >&2; exit 1; \
 	fi; echo "PASS: no test mode touched HOME, XDG_CONFIG_HOME or XDG_DATA_HOME"
+	@$(MAKE) --no-print-directory pty-smoke
+
+# The real game on a pseudo-terminal, driven by keys, mouse and a resize.
+pty-smoke: $(BIN)
+	@PYTHONDONTWRITEBYTECODE=1 timeout 300 $(PYTHON) tests/pty_smoke.py ./$(BIN)
 
 test-cli: $(BIN)
 	@set -eu; \
@@ -143,4 +148,4 @@ sanitize:
 clean:
 	rm -f $(OBJ) $(BIN) $(LAB)
 
-.PHONY: all test clean lab check-policy sanitize test-cli
+.PHONY: all test clean lab check-policy sanitize test-cli pty-smoke

@@ -152,10 +152,14 @@ make test                          # every check below, plus the neural lab and 
 ./bashed-earth --selftest 42 3     # three headless CPU matches from seed 42
 ./bashed-earth --render-test 7 out # every screen as out/render_*.ppm
 BASHED_EARTH_RENDER_SIZE=640x400 ./bashed-earth --render-test 7 out   # at another size
+make pty-smoke                     # the real game on a pseudo-terminal: keys, mouse, resize, quit
 make sanitize                      # the checks under ASan and UBSan
 ```
 
-The tests need no terminal, so they run in CI. Each test mode runs with a
+The tests need no terminal, so they run in CI. The pty smoke test plays
+the real binary on a pseudo-terminal: it decodes the frames, drives the
+menus, a skirmish and a resize, and checks a per-frame state line that
+`BASHED_EARTH_TRACE=file` writes. Each test mode runs with a
 private `HOME` and data folder, and `make test` fails if any of them writes to
 the ones it was given.
 
