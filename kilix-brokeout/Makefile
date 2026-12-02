@@ -85,6 +85,11 @@ sentinel: $(BIN)
 test: $(BIN) check-policy test-cli
 	@$(MAKE) --no-print-directory sentinel
 	@PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tests/sentinel_coverage.py
+	@$(MAKE) --no-print-directory pty-smoke
+
+# The real game on a pseudo-terminal, driven by keys, mouse and a resize.
+pty-smoke: $(BIN)
+	@PYTHONDONTWRITEBYTECODE=1 timeout 300 $(PYTHON) tests/pty_smoke.py ./$(BIN)
 
 test-cli: $(BIN)
 	@set -eu; \
@@ -149,4 +154,4 @@ sanitize:
 clean:
 	rm -f $(OBJ) $(BIN) $(LAB) render_*.ppm render_*.png
 
-.PHONY: all lab check-policy sentinel test sanitize clean test-cli
+.PHONY: all lab check-policy sentinel test sanitize clean test-cli pty-smoke

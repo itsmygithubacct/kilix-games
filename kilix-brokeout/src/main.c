@@ -342,6 +342,12 @@ static int run_interactive(void)
     const double frameMs = 1000.0 / 30.0;
     double next = now_ms();
     bool mouseDown = false;
+    /* KITTY_BROKEOUT_TRACE=FILE: one line of state per frame, for the pty
+       smoke test (tests/pty_smoke.py) and for debugging. */
+    FILE *trace = NULL;
+    const char *tracePath = getenv("KITTY_BROKEOUT_TRACE");
+    if (tracePath && *tracePath) trace = fopen(tracePath, "w");
+    long frame = 0;
 
     while (!G.quit) {
         if (term_read_input() < 0) {
@@ -418,6 +424,18 @@ static int run_interactive(void)
 
         render_frame();
         term_present(render_fb(), G.W, G.H);
+        if (trace) {
+            float pc = G.paddle.x + G.paddle.w * 0.5f;
+            fprintf(trace, "frame=%ld state=%d w=%d h=%d mode=%d level=%d score=%d lives=%d "
+                    "menu=%d set=%d volume=%d paddle=%.1f playx=%.1f playw=%.1f attached=%d "
+                    "balls=%d demo=%d muted=%d\n",
+                    frame, G.state, G.W, G.H, G.mode, G.level, G.score, G.lives, G.menuRow,
+                    G.setRow, G.settings.volume, pc, G.playX, G.playW,
+                    G.balls[0].active && G.balls[0].attached, game_active_ball_count(),
+                    G.demo, G.settings.muted);
+            fflush(trace);
+        }
+        frame++;
 
         next += frameMs;
         double wait = next - now_ms();
@@ -425,6 +443,7 @@ static int run_interactive(void)
         sleep_ms(wait);
     }
 
+    if (trace) fclose(trace);
     game_abandon_run();
     profile_save();
     sound_shutdown();
@@ -514,7 +533,8 @@ static void usage(FILE *out)
             "  --rules-test               rules, levels, capsules, records and resize checks\n"
             "  --input-test | --menu-test | --player-test | --sound-test\n"
             "environment: KITTY_BROKEOUT_ASSETS (asset directory),\n"
-            "             KITTY_BROKEOUT_SKIP_PROBE (skip the graphics probe)\n");
+            "             KITTY_BROKEOUT_SKIP_PROBE (skip the graphics probe),\n"
+            "             KITTY_BROKEOUT_TRACE (write a state line per frame to a file)\n");
 }
 
 int main(int argc, char **argv)
