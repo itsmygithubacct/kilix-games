@@ -999,7 +999,7 @@ static void lantern_icon(sr_canvas *c, const Art *art, float cx, float cy, float
         else sr_fill_ellipse(c, cx, cy, w * 0.4f, h * 0.36f, 0xffb050u, 0.9f);
     } else {
         /* unlit: a cold paper silhouette */
-        if (art->lantern.px) blit_image_tint(c, &art->lantern, cx - w / 2, cy - h / 2, w, h, 0x56607eu, 0.55f);
+        if (art->lantern.px) blit_image_tint(c, &art->lantern, cx - w / 2, cy - h / 2, w, h, 0x7a86a8u, 0.7f);
         else sr_ring(c, cx, cy + h * 0.04f, w * 0.36f, 1.2f, C_FAINT, 0.6f);
     }
 }
@@ -1255,7 +1255,7 @@ static void draw_help(sr_canvas *c, const App *a, const Art *art)
     text_draw(c, px + pw - 20 * s, py + ph - 26 * s, buf, 13 * s, C_FAINT, 0.9f, ALIGN_RIGHT);
     if (pg == 0) {
         static const char *const rows[][2] = {
-            { "ARROWS  WASD  HJKL", "move the cursor / the menu selection" },
+            { "ARROWS  WASD", "move the cursor / the menu selection" },
             { "ENTER  SPACE", "place a mark / choose" },
             { "1 - 9", "place by number (numpad layout; GRAVITY: column)" },
             { "MOUSE", "hover to aim, click to place or choose" },
@@ -1273,10 +1273,12 @@ static void draw_help(sr_canvas *c, const App *a, const Art *art)
             y += fs * 1.75f;
         }
     } else if (pg == 1) {
-        static const int vs[4] = { VAR_CLASSIC, VAR_SQUARES, VAR_GRAVITY, VAR_FIVE };
-        for (int i = 0; i < 4; i++) {
+        static const int vs[5] = { VAR_CLASSIC, VAR_ULTIMATE, VAR_SQUARES, VAR_GRAVITY, VAR_FIVE };
+        for (int i = 0; i < 5; i++) {
             text_draw_shadow(c, x, y, variant_name(vs[i]), fs * 1.1f, C_GOLD_HI, 1, ALIGN_LEFT);
-            y = paragraph(c, x + tw * 0.22f, y, tw * 0.78f, variant_rule(vs[i]), fs, C_TEXT, 0.95f, 1.35f);
+            y = paragraph(c, x + tw * 0.22f, y, tw * 0.78f,
+                          vs[i] == VAR_ULTIMATE ? "Nine small boards in one; the next page explains."
+                                                : variant_rule(vs[i]), fs, C_TEXT, 0.95f, 1.35f);
             y += fs * 0.9f;
         }
         y = paragraph(c, x, y, tw, "X always moves first. Choose X, O, or ALTERNATE to swap who starts "
@@ -1288,8 +1290,6 @@ static void draw_help(sr_canvas *c, const App *a, const Art *art)
         float bs = fminf(ph - 60 * s, tw * 0.38f);
         mini.board = (Rect){ x + 10 * s, y + 10 * s, bs, bs };
         mini.scale = s * 0.6f;
-        App tmp_app;
-        memcpy(&tmp_app, a, sizeof tmp_app);
         draw_board(c, a, art, &prev, mini, false, NULL, 1.0f);
         paragraph(c, x + bs + 50 * s, y, tw - bs - 50 * s,
                   "The board is nine small boards.\n\n"
@@ -1373,13 +1373,13 @@ static void player_panel(sr_canvas *c, const App *a, const Art *art, int slot)
         if (a->round_over && a->winner_slot == slot && y + 16 * s < r.y + r.h)
             text_draw_glow(c, cx, y, "WINNER", 18 * s, C_GOLD_HI, C_GOLD, 1, ALIGN_CENTER);
         y += 36 * s;
-        if (a->mode == MODE_CPU && slot == 0 && a->kind[1] >= 0 && y + 110 * s < r.y + r.h) {
+        if (a->mode == MODE_CPU && slot == 0 && a->kind[1] >= 0 && y + 130 * s < r.y + r.h) {
             /* the lantern this match can light */
             bool lit = a->stats.win[a->variant][a->kind[1]] > 0;
-            float ly = y + 40 * s;
-            lantern_icon(c, art, cx, ly, 64 * s, lit, (float)a->time);
-            text_draw_shadow(c, cx, ly + 40 * s, lit ? "LANTERN LIT" : "WIN TO LIGHT", 13 * s,
-                             lit ? C_GOLD : C_DIM, 0.9f, ALIGN_CENTER);
+            float ly = y + 46 * s;
+            lantern_icon(c, art, cx, ly, 92 * s, lit, (float)a->time);
+            text_draw_shadow(c, cx, ly + 50 * s, lit ? "LANTERN LIT" : "WIN TO LIGHT IT", 15 * s,
+                             lit ? C_GOLD : C_DIM, 0.95f, ALIGN_CENTER);
         }
         if (a->say[slot] && y + 60 * s < r.y + r.h) {
             /* a speech card: fades in, stays a while, then settles dimmer */
