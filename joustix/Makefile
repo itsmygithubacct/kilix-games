@@ -61,7 +61,7 @@ test: $(BIN) validate-assets validate-audio check-policy test-cli test-profile
 	./$(BIN) --selftest 1337 12000
 	./$(BIN) --selftest 42 12000
 	@set -eu; render_dir=$$(mktemp -d); \
-	trap 'rm -rf "$$render_dir"' EXIT HUP INT TERM; \
+	trap 'find "$$render_dir" -depth -delete' EXIT HUP INT TERM; \
 	JOUSTIX_RENDER_DIR="$$render_dir" ./$(BIN) --render-test 7; \
 	set -- "$$render_dir"/render_*.ppm; \
 	[ "$$#" -eq 10 ]; \
@@ -75,7 +75,7 @@ test-profile: src/profile.o tests/profile.c
 
 test-cli: $(BIN)
 	@set -eu; \
-	TMPDIR=$$(mktemp -d); export TMPDIR; trap 'rm -rf "$$TMPDIR"' EXIT HUP INT TERM; \
+	TMPDIR=$$(mktemp -d); export TMPDIR; trap 'find "$$TMPDIR" -depth -delete' EXIT HUP INT TERM; \
 	check() { \
 		set +e; timeout 10 ./$(BIN) "$$@" >/dev/null 2>&1; rc=$$?; set -e; \
 		if [ "$$rc" -ne 2 ]; then \
@@ -110,8 +110,7 @@ test-cli: $(BIN)
 	check --render-test 1x; \
 	check --render-test ''; \
 	check --render-test 7 extra; \
-	check --bogus-option; \
-	rm -rf .render-cli
+	check --bogus-option
 
 validate-assets: $(ASSET_FILES)
 	@set -eu; \
@@ -159,7 +158,9 @@ install: $(BIN) validate-assets validate-audio
 uninstall:
 	rm -f "$(DESTDIR)$(PREFIX)/bin/$(BIN)"
 	rm -f "$(DESTDIR)$(PREFIX)/share/man/man6/joustix.6"
-	rm -rf "$(DESTDIR)$(PREFIX)/share/joustix"
+	rm -f $(foreach file,$(notdir $(ASSET_FILES)),"$(ASSET_DEST)/$(file)")
+	rm -f $(foreach file,$(notdir $(SFX_ASSETS)),"$(ASSET_DEST)/sfx/$(file)")
+	rmdir --ignore-fail-on-non-empty "$(ASSET_DEST)/sfx" "$(ASSET_DEST)" "$(DESTDIR)$(PREFIX)/share/joustix" 2>/dev/null || true
 
 # The instrumented build uses its own SDK build directory, so the normal
 # SDK archive never holds sanitizer objects and a later plain make links.
@@ -172,11 +173,11 @@ sanitize:
 	./$(BIN) --menu-test
 	./$(BIN) --pilot-test
 	./$(BIN) --selftest 1337 12000
-	@set -eu; render_dir=$$(mktemp -d); trap 'rm -rf "$$render_dir"' EXIT HUP INT TERM; \
+	@set -eu; render_dir=$$(mktemp -d); trap 'find "$$render_dir" -depth -delete' EXIT HUP INT TERM; \
 		JOUSTIX_RENDER_DIR="$$render_dir" ./$(BIN) --render-test 7 >/dev/null
 	$(MAKE) clean
 
 clean:
 	rm -f $(OBJ) $(BIN) $(LAB) render_*.ppm
 
-.PHONY: all test validate-assets validate-audio install uninstall clean lab check-policy sanitize test-cli
+.PHONY: all test validate-assets validate-audio install uninstall clean lab check-policy sanitize test-cli test-profile
