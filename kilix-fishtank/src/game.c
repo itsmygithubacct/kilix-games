@@ -525,6 +525,8 @@ void game_reset_world(void)
     memset(G.particles, 0, sizeof G.particles);
     G.numRocks = 0;
     G.paused = false;
+    G.clarity = 100;
+    G.filterTicks = 0;
     G.bubbleTimer = 0.0f;
     G.feedPulse = 0.0f;
     G.score = 0;
@@ -678,8 +680,11 @@ static void update_food(float dt)
         f->y += f->vy * dt;
         f->x += sinf(G.frameCount * 0.015f + f->x * 0.017f) * 0.08f * s;
         f->life -= dt;
-        if (f->life <= 0.0f || f->y > G.groundY - 4.0f * s)
+        if (f->life <= 0.0f || f->y > G.groundY - 4.0f * s) {
             f->active = false;
+            if (G.screen == WATER && G.mode == TANK)
+                G.clarity = fmaxf(0, G.clarity - 1.5f);
+        }
     }
 }
 
@@ -1783,6 +1788,8 @@ void game_tick(void)
     update_plants(TICK_DT);
     update_particles(TICK_DT);
     spawn_background_bubbles(TICK_DT);
+    if (G.filterTicks > 0 && G.frameCount % 4 == 0)
+        add_bubble_at(G.W*.08f, G.groundY-8*G.scale, 3*G.scale, 70*G.scale);
 
     if (game_count_fish() < 4 && (G.frameCount % 360) == 0)
         add_fish();

@@ -102,7 +102,11 @@ bool term_init(int *outW, int *outH)
     display_w = *outW; display_h = *outH;
     update_mouse_geometry(display_w, display_h);
     // A stable simulation space preserves a dive and its layout through resize.
-    *outW = 900; *outH = 540;
+    *outW = (int)clampf(display_w, 640, 1280);
+    *outH = (int)clampf(display_h, 390, 800);
+    // Limit extreme aspect ratios while filling ordinary terminal windows.
+    if (*outW > *outH * 2) *outW = *outH * 2;
+    if (*outH > *outW * 3 / 4) *outH = *outW * 3 / 4;
     configure_pad();
     return true;
 }
@@ -122,10 +126,28 @@ void term_present(const uint8_t *rgba, int width, int height)
     if (draw_h>display_h) { draw_h=display_h; draw_w=display_h*width/height; }
     if (draw_w < 1 || draw_h < 1) return;
     offset_x=(display_w-draw_w)/2; offset_y=(display_h-draw_h)/2;
-    for (int y=0;y<draw_h;++y) {
-        const uint32_t *src=(const uint32_t *)rgba+(size_t)(y*height/draw_h)*width;
-        uint32_t *dst=(uint32_t *)scaled+(size_t)(y+offset_y)*display_w+offset_x;
-        for (int x=0;x<draw_w;++x) dst[x]=src[x*width/draw_w];
+    if (draw_w == width && draw_h == height && display_w == width && display_h == height) {
+        (void)kittyts_present(&terminal, rgba, width, height);
+        pad_frame();
+        return;
+    }
+    for (int y = 0; y < draw_h; ++y) {
+        int v = y * (height-1) * 256 / (draw_h > 1 ? draw_h-1 : 1);
+        int sy = v >> 8, fy = v & 255;
+        const uint8_t *row = rgba + (size_t)sy*width*4;
+        const uint8_t *below = sy+1 < height ? row+width*4 : row;
+        uint8_t *dst = scaled + 4*((size_t)(y+offset_y)*display_w+offset_x);
+        for (int x = 0; x < draw_w; ++x) {
+            int u = x * (width-1) * 256 / (draw_w > 1 ? draw_w-1 : 1);
+            int ix = (u >> 8)*4, jx = ix+4 < width*4 ? ix+4 : ix, fx = u & 255;
+            for (int c=0;c<3;++c) {
+                int a = row[ix+c]*(256-fx) + row[jx+c]*fx;
+                int b = below[ix+c]*(256-fx) + below[jx+c]*fx;
+                dst[c] = (uint8_t)((a*(256-fy)+b*fy+32768)>>16);
+            }
+            dst[3]=255;
+            dst+=4;
+        }
     }
     (void)kittyts_present(&terminal,scaled,display_w,display_h);
     pad_frame();

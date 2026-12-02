@@ -1,5 +1,6 @@
 #include "fishtank.h"
 #include <math.h>
+#include <stdlib.h>
 
 const char *const species_names[] = {"Clownfish", "Blue tang", "Yellow tang", "Copperband",
                                     "Lionfish", "Mandarin", "Moorish idol", "Royal angel"};
@@ -66,7 +67,7 @@ float reef_tide_x(void)
 void reef_bite(Fish *fish)
 {
     if (G.screen != WATER) return;
-    fish->rested = 1.8f;
+    fish->rested = G.mode == TANK ? 1.8f + (100-G.clarity)*0.035f : 1.8f;
     int bit = 1 << fish->species;
     if (!(P.species & bit)) {
         P.species |= bit;
@@ -106,7 +107,13 @@ void reef_tick(void)
         if (G.frameCount % 300 == 0) game_add_food_at(G.W * frandf(), G.waterY, 3);
         return;
     }
-    if (G.mode != RUSH) return;
+    if (G.mode == TANK) {
+        if (G.filterTicks > 0) {
+            --G.filterTicks;
+            G.clarity = fminf(100, G.clarity + 0.13f);
+        }
+        return;
+    }
     if (G.progress >= reef_goal()) {
         ++G.completed;
         G.score += 150 + G.ticksLeft / 12;
@@ -115,7 +122,7 @@ void reef_tick(void)
         if (G.completed == 3) { end_tour(); return; }
         ++G.dive;
         begin_dive();
-        notice(dive_names[G.dive]);
+        notice(ornament_names[G.completed-1]);
         profile_save();
         return;
     }
@@ -166,7 +173,9 @@ static bool menu_input(int key)
     }
     if (key == KEY_MOUSE || key == KEY_MOUSE_MOVE) {
         int row = reef_menu_row(G.mouseY);
-        if (row < 0 || (G.screen == TITLE && G.mouseX > G.W * 0.48f)) return true;
+        int width = G.screen == TITLE ? G.W*38/100 : (int)fminf(G.W-32,584)-48;
+        int left = G.screen == TITLE ? G.W/16 : (G.W-width)/2;
+        if (row < 0 || G.mouseX < left || G.mouseX >= left+width) return true;
         G.choice = row;
     }
     if (key == KEY_ESC) {
@@ -184,7 +193,14 @@ static bool menu_input(int key)
         int dir = key == KEY_LEFT ? -1 : 1;
         switch (G.choice) {
         case 0: P.difficulty = (P.difficulty + dir + 3) % 3; break;
-        case 1: P.volume = (P.volume / 10 * 10 + dir * 10 + 110) % 110; audio_refresh_volume(); break;
+        case 1: {
+            const char *override = getenv("KILIX_FISHTANK_AUDIO_VOLUME");
+            if (!override || !*override) {
+                P.volume = (P.volume / 10 * 10 + dir * 10 + 110) % 110;
+                audio_refresh_volume();
+            }
+            break;
+        }
         case 2: P.simple ^= 1; break;
         case 3: toggle_panel(OPTIONS); break;
         }
@@ -210,6 +226,14 @@ bool reef_input(int key)
     if (G.paused) {
         if (key == 'p' || key == KEY_ENTER || key == KEY_MOUSE || key == KEY_ESC) G.paused = false;
         else if (key == 'h' || key == '?') G.showHelp = true;
+        return true;
+    }
+    if (key == 'w' && G.mode == TANK) {
+        if (!G.filterTicks) {
+            G.filterTicks = 300;
+            audio_play(AUDIO_FEED_SPLASH,0.38f,0.7f);
+            notice("Filter running");
+        }
         return true;
     }
     if (key == 'j') { toggle_panel(LOGBOOK); return true; }

@@ -11,6 +11,7 @@ static int checks;
 
 int main(void)
 {
+    unsetenv("KILIX_FISHTANK_AUDIO_VOLUME");
     game_init(900,540,19);
     G.screen = TITLE;
     for (int i=0;i<400;++i) game_tick();
@@ -65,7 +66,15 @@ int main(void)
     int record=P.record[1];
     reef_start(RUSH); G.ticksLeft=1; reef_tick();
     CHECK(G.completed==0 && G.screen==SUMMARY && P.record[1]==record);
-    reef_start(TANK); game_handle_key('d');
+    reef_start(TANK);
+    G.food[0] = (Food){.active=true,.x=45,.y=G.groundY,.life=3};
+    game_tick();
+    CHECK(G.clarity<100 && !G.food[0].active);
+    G.clarity=20;
+    reef_bite(&G.fish[0]); CHECK(G.fish[0].rested>4);
+    game_handle_key('w'); game_tick(); game_handle_key('w');
+    CHECK(G.filterTicks==299 && G.clarity>20);
+    game_handle_key('d');
     G.mouseX=G.W/2; game_handle_key(KEY_MOUSE);
     CHECK(P.place[0]==50 && !G.placing);
     game_handle_key('o'); game_handle_key(KEY_LEFT);

@@ -182,7 +182,8 @@ typedef struct {
     Mode mode;
     Screen screen, returnScreen;
     int choice, dive, ticksLeft, diveMask, progress, target, completed, ornament;
-    float rations;
+    float rations, clarity;
+    int filterTicks;
     int tideTicks, toastTicks;
     const char *toast;
     bool placing;

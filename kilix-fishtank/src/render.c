@@ -1666,7 +1666,9 @@ static void draw_card(void)
         const char *format = P.simple ? "Still water" : "Full detail";
         snprintf(line,sizeof line,"Difficulty      %s",difficulty_names[P.difficulty]);
         menu_row(left,w-48,0,line);
-        snprintf(line,sizeof line,"Volume          %d",P.volume);
+        const char *volume = getenv("KILIX_FISHTANK_AUDIO_VOLUME");
+        if (volume && *volume) snprintf(line,sizeof line,"Volume          %d (environment)",(int)clampf(atoi(volume),0,100));
+        else snprintf(line,sizeof line,"Volume          %d",P.volume);
         menu_row(left,w-48,1,line);
         snprintf(line,sizeof line,"Renderer        %s",format);
         menu_row(left,w-48,2,line); menu_row(left,w-48,3,"Back");
@@ -1704,10 +1706,17 @@ static void draw_hud(void)
     fill_rect(0,0,W,rush ? 82 : 59,INK,.96f);
     fill_rect(0,0,5,rush ? 82 : 59,GOLD,1);
     if (rush) snprintf(line,sizeof line,"DIVE %d / 3   %s",G.dive+1,dive_names[G.dive]);
-    else snprintf(line,sizeof line,"HOME AQUARIUM   %d fish",game_count_fish());
+    else snprintf(line,sizeof line,"HOME AQUARIUM   %d fish   Clarity %d%%",game_count_fish(),(int)G.clarity);
     draw_text(left,top,line,AQUA,1,1);
     snprintf(line,sizeof line,"%06d   x%d",G.score,G.combo);
     draw_text(W-left-text_width(line,1),top,line,GOLD,1,1);
+    if (G.combo > 1 || G.frenzyTimer > 0) {
+        float w = 70*G.scale;
+        int x = W-left-w;
+        fill_rect(x,top+18,w,3,0x365052,1);
+        fill_rect(x,top+18,w*(G.frenzyTimer>0 ? G.frenzyTimer/7.5f : G.frenzyMeter/100),3,
+                  G.frenzyTimer>0 ? GOLD : AQUA,1);
+    }
     if (rush) {
         const char *goal = G.dive == 0 ? "Feed the shoal" : G.dive == 1 ? "Feed distinct species" : species_names[G.target];
         snprintf(line,sizeof line,"%s   %d/%d",goal,G.progress,reef_goal());
@@ -1717,11 +1726,11 @@ static void draw_hud(void)
         fill_rect(left,70,W-2*left,3,0x345454,1);
         fill_rect(left,70,(W-2*left)*clampf((float)G.progress/reef_goal(),0,1),3,GOLD,1);
     } else {
-        snprintf(line,sizeof line,"J Logbook %d/8     D Arrange     H Help     T Menu",reef_count(P.species));
+        snprintf(line,sizeof line,"J Logbook %d/8    D Arrange    W Filter    H Help    T Menu",reef_count(P.species));
         draw_text(left,33,line,IVORY,1,1);
     }
     const char *msg = G.placing ? "Aim at the bed   D cycles   Click places   Esc cancels" :
-                      G.toastTicks ? G.toast : rush ? "Aim + feed    H Help    T Menu" : NULL;
+                      G.toastTicks ? G.toast : rush ? "Click fish or aim + Space    H Help    T Menu" : NULL;
     if (rush && !G.toastTicks && G.frenzyTimer > 0) msg = "Feeding frenzy   Bonus on every bite";
     if (msg) {
         fill_rect(left,H-37,text_width(msg,1)+20,27,INK,.90f);
@@ -1736,11 +1745,11 @@ static void draw_help(void)
     draw_text(x+20,y+12,"Field controls",IVORY,1,2);
     const char *lines[] = {"Mouse / arrows   Aim at a hungry fish",
         "Click / Space    Feed, or strike and reel",
-        "Reef Rush        Rested fish eat again after 2s",
+        "Reef Rush        Follow the goal above the water",
         "Pearl tide       Feed in the light for bonus points",
         "Home F / S / B   Add fish, shark, boat",
         "M / C / R        Fish from sole boat, clear sharks, reset",
-        "D / J / O        Place specimen, logbook, home settings",
+        "D / J / O / W    Place, logbook, settings, run filter",
         "P / I / A        Pause, HUD, audio",
         "T / Q            Return to menu, quit",
         "H or Enter       Close controls"};
@@ -1777,6 +1786,8 @@ void render_frame(void)
         memcpy(canvas.px, backdrop, (size_t)W * H * sizeof *backdrop);
     else
         draw_background();
+    if (G.mode == TANK && G.clarity < 95)
+        fill_rect(0,G.waterY,W,G.groundY-G.waterY,0x9da967,(100-G.clarity)*.003f);
     if (!P.simple) draw_caustics();
     if (G.screen == WATER && G.mode == RUSH && G.tideTicks) {
         float x = reef_tide_x(), span = W*.13f;
@@ -1798,11 +1809,30 @@ void render_frame(void)
     draw_sharks();
     draw_shark_bites();
     draw_particles();
-    if (G.screen == WATER) draw_cursor_marker();
-    if (G.mode == RUSH && G.dive == 2 && G.screen == WATER) {
+    if (G.screen == WATER) {
+        draw_cursor_marker();
+        const Fish *near = NULL;
+        float closest = 900 * G.scale * G.scale;
+        for (int i=0;i<MAX_FISH;++i) {
+            const Fish *f=&G.fish[i];
+            float dx=f->x-G.mouseX, dy=f->y-G.mouseY, distance=dx*dx+dy*dy;
+            if (f->active && distance < closest) { closest=distance; near=f; }
+        }
+        if (near && !G.placing && G.showInfo) {
+            char note[64];
+            snprintf(note,sizeof note,"%s / %s",species_names[near->species],
+                     near->rested>0 ? "Digesting" : "Hungry");
+            int w=text_width(note,1)+14;
+            int x=clampf(G.mouseX+13,4,W-w-4), y=clampf(G.mouseY-30,85,H-25);
+            fill_rect(x,y,w,22,INK,.89f);
+            draw_text(x+7,y+3,note,IVORY,1,1);
+        }
+    }
+    if (G.mode == RUSH && G.dive > 0 && G.screen == WATER) {
         for (int i=0;i<MAX_FISH;++i) {
             Fish *f = &G.fish[i];
-            if (f->active && f->species == G.target)
+            bool wanted = G.dive == 1 ? !(G.diveMask & (1<<f->species)) : f->species == G.target;
+            if (f->active && wanted)
                 ring(f->x,f->y-21*G.scale,4*G.scale,2,GOLD,.9f);
         }
     }
