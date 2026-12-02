@@ -1,42 +1,53 @@
-.TH JOUSTIX 6 "July 2026" "joustix 0.1.0" "Games"
+.TH JOUSTIX 6 "December 2026" "joustix 0.2.0" "Games"
 .SH NAME
-joustix \- flying-joust arcade game for Kitty-protocol terminals
+joustix \- sailwing jousts on the Basalt Circuit
 .SH SYNOPSIS
 .B joustix
 .RI [ option ]
 .SH DESCRIPTION
-Joustix renders a software framebuffer directly in Kilix or another terminal
-implementing the Kitty graphics protocol. Fly above enemy riders, defeat them
-in height-based collisions, and collect their eggs before they hatch.
+Fly solo or in a local two-player crew through twelve repeating stops.
+Strike from above, catch eggs, and avoid lava and marked vent columns.
+Versus pits two couriers against each other on three lives apiece.
 .SH CONTROLS
-Left/A and Right/D fly horizontally. Up/W/Space flaps. P or Escape pauses.
-M toggles sound. Direction keys select menu options; Enter confirms the
-selection. Q quits.
+A/D steer gold and W/Space flaps. Arrow keys steer blue and Up flaps.
+In solo the arrows also control gold. Click and hold to steer and flap.
+P or Escape pauses, M mutes, and N takes over a solo computer rider.
+Menus use arrows and Enter. Select Quit to exit.
 .SH OPTIONS
 .TP
 .B --selftest [seed] [ticks]
-Run a deterministic headless simulation.
+Run a deterministic simulation.
 .TP
 .B --rules-test
-Run deterministic gameplay regressions.
+Run gameplay regressions.
+.TP
+.B --menu-test
+Run menu and pause regressions.
+.TP
+.B --pilot-test
+Evaluate computer riders on 600 waves each.
 .TP
 .B --render-test [seed]
-Write four PPM scene snapshots.
+Write ten PPM scene snapshots.
 .TP
 .B --sound-test
-Play the procedural sound cues.
+Play the sound cue banks.
+.TP
+.B --version
+Print the version.
 .TP
 .B --help
-Show command-line help.
+Print usage.
 .SH ENVIRONMENT
 .TP
 .B JOUSTIX_SKIP_PROBE
-Skip the Kitty graphics capability query when set.
+Skip the Kitty graphics query when set.
 .TP
 .B JOUSTIX_RENDER_DIR
-Destination directory for render-test snapshots.
+Choose the render-test output directory.
 .TP
 .B JOUSTIX_ASSETS
-Override the production-image directory.
-.SH AUTHORS
-Joustix contributors.
+Override the runtime asset directory.
+.TP
+.B XDG_DATA_HOME
+Parent directory for joustix/flight-log. Defaults to ~/.local/share.
