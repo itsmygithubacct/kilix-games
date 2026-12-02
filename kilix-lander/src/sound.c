@@ -207,6 +207,12 @@ static void sound_asset_paths_init(void)
         snprintf(sound_asset_root, sizeof sound_asset_root, "%s", candidate);
 }
 
+const char *asset_root(void)
+{
+    sound_asset_paths_init();
+    return sound_asset_root;
+}
+
 static bool variant_filename(const char *base, int variant, char *out, size_t size)
 {
     if (variant == 0) return snprintf(out, size, "%s", base) < (int)size;
@@ -287,7 +293,7 @@ void sound_play(int id, float vol, float pitch)
     if (id < 0 || id >= SOUND_COUNT) return;
     if (!mixerStarted) return;
     (void)pcmmix_bank_play(&mixer, &sound_bank, (uint32_t)id,
-                           clampf(vol, 0, 1.5f), pitch);
+                           clampf(vol, 0, 1.5f) * G.volume / 4, pitch);
 }
 
 void sound_loop(int id, bool on, float vol, float pitch)
@@ -300,7 +306,7 @@ void sound_loop(int id, bool on, float vol, float pitch)
         loop_handles[id] = -1;
         return;
     }
-    vol = clampf(vol, 0, 1.2f);
+    vol = clampf(vol, 0, 1.2f) * G.volume / 4;
     if (pitch <= 0) pitch = 1.0f;
     /* an already-running loop is retuned in place, matching the old
      * mixer's keep-position semantics */

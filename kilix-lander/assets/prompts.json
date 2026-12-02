@@ -1,0 +1,38 @@
+[
+  {
+    "assets": [
+      "atlas/horizon.rgb.gz"
+    ],
+    "size": [
+      960,
+      600
+    ],
+    "format": "RGB8 gzip",
+    "prompt": "Original wide landscape illustration for a space flight field atlas. Vintage gouache and fine lithographic stipple, deep petrol blue night sky filling upper two thirds, a spectacular enormous pale apricot crescent planet on the far right, concentric fine orbital arcs, faint scattered stars, distant serrated teal and indigo mountains and pale golden haze on horizon across bottom third. Left half open dark sky for live lettering. Full bleed, no border, no lettering, no symbols, no vehicles or people. Wide 16:10."
+  },
+  {
+    "assets": [
+      "atlas/rill.rgb.gz",
+      "atlas/veil.rgb.gz",
+      "atlas/flint.rgb.gz",
+      "atlas/glass.rgb.gz"
+    ],
+    "size": [
+      640,
+      400
+    ],
+    "format": "RGB8 gzip, one quadrant per file",
+    "prompt": "A perfectly aligned atlas of FOUR DIFFERENT full bleed wide science-fiction landscape backgrounds in a strict 2 by 2 grid. No gutters, lines, text, ships, people or lettering. Each quadrant is a separate panoramic space vista, horizon near its bottom fifth and mostly unbroken dark sky for flying across. Upper left: jade planet, thin ivory ring seen edge-on, charcoal sea stacks and green haze. Upper right: lavender tidal moon, three small pale satellites, layered amethyst cliffs. Lower left: rust-hued volcanic caldera, tiny incandescent sun and copper mountains. Lower right: dark cobalt frozen basin, distant glacier, pale diagonal aurora. Fine vintage lithographic field atlas art, gouache and stipple. Four cleanly separated rectangular panels all exactly equal, entire sheet wide 16:10."
+  },
+  {
+    "assets": [
+      "atlas/capsule.rgba.gz"
+    ],
+    "size": [
+      48,
+      48
+    ],
+    "format": "RGBA8 gzip",
+    "prompt": "A single original lunar rescue lander sprite for a side-on 2D flight game, upright front elevation, perfectly bilateral symmetry, wide-set two splayed feet, squat amber pressure capsule with a single broad aqua-blue cockpit window, ivory ceramic nose, two small red side propellant tanks, central bell engine at bottom. Bold clean pixel art silhouette, thick navy outlines, four-tone shading, readable reduced to 32 pixels. Transparent background, no exhaust, no shadows below feet, no ground, no lettering, no logos, centered single sprite."
+  }
+]

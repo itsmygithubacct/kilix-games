@@ -41,7 +41,7 @@ enum { PILOT_YOU, PILOT_NEURAL, PILOT_AUTOPILOT, PILOT_COUNT };
 
 /* Menus: the title is a main menu; Esc in flight pauses; game over offers
    the same way out. The game is left through QUIT, not a key. */
-enum { MENU_START, MENU_DIFFICULTY, MENU_PILOT, MENU_CONTROLS, MENU_QUIT, MENU_ROWS };
+enum { MENU_START, MENU_DIFFICULTY, MENU_PILOT, MENU_ROUTE, MENU_VOLUME, MENU_DETAIL, MENU_DEMO, MENU_CONTROLS, MENU_QUIT, MENU_ROWS };
 enum { PAUSE_RESUME, PAUSE_RESTART, PAUSE_MENU, PAUSE_QUIT, PAUSE_ROWS };
 enum { OVER_AGAIN, OVER_MENU, OVER_QUIT, OVER_ROWS };
 
@@ -101,8 +101,23 @@ typedef struct {
     float y;
 } LandingPad;
 
+enum { SURVEY, FREIGHT, RESCUE, SITE_COUNT = 6 };
+typedef struct {
+    const char *name, *order;
+    int type, reserve;
+    float gravity, start, target;
+    uint32_t rock;
+    int relief[11];
+} Site;
+extern const Site sites[SITE_COUNT];
+const Site *current_site(void);
 typedef struct {
     int state;
+    const char *crashReason;
+    bool expedition, extracting, aboard, demo, simple, finished;
+    unsigned seals;
+    int volume, unlocked, departure, best, touchBonus, reserveBonus;
+
     int W, H;
     bool quit, headless;
 
@@ -191,12 +206,18 @@ int  pilot_neural_action(void);
 bool pilot_tick(void);
 
 /* ---------- render.c ---------- */
+const char *asset_root(void);
+void render_click(int x, int y);
 void render_init(int w, int h);
 void render_shutdown(void);
 void render_frame(void);
 uint8_t *render_fb(void);
 
 /* ---------- term.c ---------- */
+void logbook_open(void);
+void logbook_sync(void);
+void logbook_close(void);
+void term_controller(double now, bool *up, bool *left, bool *right);
 bool term_init(int *outW, int *outH);
 void term_present(const uint8_t *rgba, int w, int h);
 int term_read_input(void);

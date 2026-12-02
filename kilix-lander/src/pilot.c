@@ -58,6 +58,7 @@ int pilot_neural_action(void)
 bool pilot_tick(void)
 {
     if (G.state != GS_PLAYING || G.flying == PILOT_YOU) return false;
+    if (G.extracting) { game_apply_action(3); return true; }
     if (G.flying == PILOT_NEURAL && pilot_neural_ready()) {
         game_apply_action(pilot_neural_action());   /* every tick, as in training */
         return true;

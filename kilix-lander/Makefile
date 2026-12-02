@@ -14,7 +14,7 @@ override CPPFLAGS += -D_DEFAULT_SOURCE -D_POSIX_C_SOURCE=200809L \
 CFLAGS  ?= -O2 -Wall -Wextra -std=c11
 LDLIBS   = $(KILIX_GAME_KIT_LDLIBS)
 
-SRC = src/main.c src/game.c src/pilot.c src/render.c src/term.c src/sound.c
+SRC = src/logbook.c src/main.c src/game.c src/pilot.c src/render.c src/term.c src/sound.c
 OBJ = $(SRC:.c=.o)
 BIN = terminal-lander
 SFX_ASSETS := $(sort $(wildcard assets/sfx/*.wav))
@@ -61,11 +61,12 @@ check-policy:
 test: $(BIN) validate-audio check-policy test-cli
 	./$(BIN) --input-test
 	./$(BIN) --menu-test
+	./$(BIN) --route-test
 	./$(BIN) --pilot-test
 	./$(BIN) --selftest 1337 3600
 	@set -eu; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT HUP INT TERM; \
 		./$(BIN) --render-test 42 "$$dir"; \
-		[ "$$(ls "$$dir"/render_*.ppm | wc -l)" -eq 5 ] || { echo "expected 5 render fixtures" >&2; exit 1; }
+		[ "$$(ls "$$dir"/render_*.ppm | wc -l)" -eq 10 ] || { echo "expected 10 render fixtures" >&2; exit 1; }
 
 test-cli: $(BIN)
 	@set -eu; \
@@ -118,6 +119,7 @@ sanitize:
 		LDLIBS='$(KILIX_GAME_KIT_LDLIBS) -fsanitize=address,undefined' $(BIN)
 	./$(BIN) --input-test
 	./$(BIN) --menu-test
+	./$(BIN) --route-test
 	./$(BIN) --pilot-test
 	./$(BIN) --selftest 1337 3600
 	@dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT HUP INT TERM; ./$(BIN) --render-test 42 "$$dir" >/dev/null

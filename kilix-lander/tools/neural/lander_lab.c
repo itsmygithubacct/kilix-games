@@ -141,6 +141,7 @@ static void start_episode(unsigned seed, int k)
         game_init(sizes[k % SIZES][0], sizes[k % SIZES][1], seed);
     }
     G.difficulty = k % DIFF_COUNT;
+    G.expedition = false;
     game_start_run();
     if (random_sizes)                                    /* training: level from the seed */
         G.level = 1 + (int)((seed * 2246822519u ^ (seed >> 13)) % (unsigned)train_max_level);

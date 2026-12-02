@@ -1,128 +1,159 @@
-/* Terminal layer: kitty graphics presentation and key input.
- *
- * Presentation is delegated to the vendored kitty-framebuffer library,
- * which owns raw mode, the alternate screen, the graphics probe, the
- * presenter thread and the restore sequences.  This file keeps the
- * game-facing term_* API and the kitty-keyboard input glue.
- *
- * Composition order (per the kitty-framebuffer README): the framebuffer
- * session starts first so its graphics probe can read the terminal's
- * responses, then the keyboard layer starts with make_raw disabled
- * because the framebuffer already owns raw mode.  Shutdown reverses
- * that: the keyboard mode pop must happen inside the alternate screen
- * it was pushed on, so the keyboard stops before the framebuffer.
- */
+/* Keep simulation coordinates stable when the terminal changes shape. */
 #include "terminal_lander.h"
-#include "kitty_framebuffer.h"
-#include "kitty_keyboard_posix.h"
-
-#include <errno.h>
+#include "kitty_terminal_session.h"
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
-static kittyfb_session frame_session;
-static bool sessionActive = false;
-static bool keyboardActive = false;
-static kittykb_terminal keyboard;
-static volatile int shutdownClaimed = 0;
+static kittyts_session session;
+static kittyin_gamepads pads;
+static int width, height, vw, vh, ox, oy;
+static uint32_t *scaled, *previous;
+static bool mouseBurn, padBurn;
+static int mouseSide, stick, vertical;
+
+static void viewport(void)
+{
+    float scale = fminf(width/960.f, height/600.f);
+    vw = (int)fmaxf(1,960*scale);
+    vh = (int)fmaxf(1,600*scale);
+    ox = (width-vw)/2;
+    oy = (height-vh)/2;
+}
 
 bool term_init(int *outW, int *outH)
 {
-    kittyfb_options frameOptions;
-    kittykb_terminal_options keyboardOptions;
-
-    if (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO)) return false;
-
-    kittyfb_session_init(&frame_session);
-    kittyfb_options_init(&frameOptions);
-    /* the game's historical framebuffer bounds */
-    frameOptions.min_width = 640;
-    frameOptions.min_height = 400;
-    frameOptions.max_width = 1600;
-    frameOptions.max_height = 1000;
-    /* the game never polls for resizes, so keep SIGWINCH untouched */
-    frameOptions.install_winch_handler = false;
-    if (kittyfb_start(&frame_session, STDIN_FILENO, STDOUT_FILENO,
-                      &frameOptions) != 0)
-        return false;
-
-    kittykb_terminal_init(&keyboard);
-    kittykb_terminal_options_init(&keyboardOptions);
-    keyboardOptions.flags = KITTYKB_FLAGS_KEY_STATE;
-    keyboardOptions.make_raw = false;
-    keyboardOptions.make_nonblocking = false;
-    if (kittykb_terminal_start(&keyboard, STDIN_FILENO, STDOUT_FILENO,
-                               &keyboardOptions) != 0) {
-        int error = errno;
-        kittyfb_stop(&frame_session);
-        errno = error;
-        return false;
-    }
-    keyboardActive = true;
-    sessionActive = true;
-    shutdownClaimed = 0;
-    *outW = kittyfb_width(&frame_session);
-    *outH = kittyfb_height(&frame_session);
+    if (!isatty(0) || !isatty(1)) return false;
+    kittyts_options opts;
+    kittyts_options_init(&opts);
+    opts.framebuffer.min_width = 1;
+    opts.framebuffer.min_height = 1;
+    opts.framebuffer.max_width = 1600;
+    opts.framebuffer.max_height = 1000;
+    opts.mouse_tracking = KITTYIN_MOUSE_TRACKING_DRAG;
+    opts.focus_events = true;
+    kittyts_session_init(&session);
+    if (kittyts_start(&session,0,1,&opts)) return false;
+    kittyin_gamepads_init(&pads);
+    width = kittyts_width(&session);
+    height = kittyts_height(&session);
+    viewport();
+    *outW = 960;
+    *outH = 600;
     return true;
-}
-
-/* one-shot guard shared by the normal and signal-handler exit paths */
-static bool claim_shutdown(void)
-{
-    if (!sessionActive) return false;
-    return !__sync_lock_test_and_set(&shutdownClaimed, 1);
 }
 
 void term_shutdown(void)
 {
-    if (!claim_shutdown()) return;
-    if (keyboardActive) {
-        (void)kittykb_terminal_stop(&keyboard);
-        keyboardActive = false;
-    }
-    kittyfb_stop(&frame_session);
-    sessionActive = false;
+    kittyin_gamepads_close(&pads);
+    kittyts_stop(&session);
+    free(scaled);
+    free(previous);
+    scaled = previous = NULL;
 }
 
-/* async-signal path: no locks, no pthread_join.  The keyboard mode pop
- * goes out first (behind an ST that closes any half-written graphics
- * escape) so it lands inside the alternate screen; the library call then
- * fences the presenter thread and restores everything else. */
-void term_emergency_restore(void)
-{
-    static const char keyboardPop[] = "\x1b\\\x1b[<u";
-
-    if (!claim_shutdown()) return;
-    (void)write(STDOUT_FILENO, keyboardPop, sizeof keyboardPop - 1);
-    kittyfb_emergency_restore(&frame_session);
-}
+void term_emergency_restore(void) { kittyts_emergency_restore(&session); }
 
 void term_present(const uint8_t *rgba, int w, int h)
 {
-    if (!sessionActive) return;
-    (void)kittyfb_present(&frame_session, rgba, w, h);
-}
-
-int term_read_input(void)
-{
-    if (!keyboardActive) {
-        errno = EINVAL;
-        return -1;
+    int oldX = kittyts_origin_x(&session), oldY = kittyts_origin_y(&session);
+    if (kittyts_check_resize(&session, &width, &height)) {
+        viewport();
+        free(scaled);
+        free(previous);
+        scaled = previous = NULL;
     }
-    return kittykb_terminal_read(&keyboard);
+    const uint32_t *frame = (const uint32_t *)rgba;
+    size_t bytes = (size_t)width * height * sizeof *frame;
+    if (w != width || h != height) {
+        if (!scaled) scaled = calloc(1, bytes);
+        if (!scaled) return;
+        for (int y = 0; y < vh; y++) {
+            const uint32_t *row = frame + (y * h / vh) * w;
+            for (int x = 0; x < vw; x++) scaled[(oy+y)*width+ox+x] = row[x*w/vw];
+        }
+        frame = scaled;
+    }
+
+    /* A flight changes small regions of a detailed static plate. Let the
+       kit merge changed tiles and select full frames when those are cheaper. */
+    bool ok;
+    if (!previous || oldX != kittyts_origin_x(&session) || oldY != kittyts_origin_y(&session)) {
+        ok = kittyts_present(&session, (const uint8_t *)frame, width, height);
+        if (!previous) previous = malloc(bytes);
+    } else {
+        kittyfb_rect dirty[48];
+        size_t count = 0;
+        for (int ty = 0; ty < 6; ty++) for (int tx = 0; tx < 8; tx++) {
+            kittyfb_rect r = {tx*width/8, ty*height/6, (tx+1)*width/8, (ty+1)*height/6};
+            for (int y = r.y0; y < r.y1; y++) {
+                int off = y*width+r.x0;
+                if (memcmp(frame+off, previous+off, (size_t)(r.x1-r.x0)*sizeof *frame)) {
+                    dirty[count++] = r;
+                    break;
+                }
+            }
+        }
+        if (!count) return;
+        ok = kittyts_present_damage(&session, (const uint8_t *)frame, width, height, dirty, count);
+    }
+    if (ok && previous) memcpy(previous, frame, bytes);
+    if (!ok && kittyts_failed(&session)) G.quit = true;
 }
 
-bool term_next_key_event(kittykb_event *event)
+int term_read_input(void) { return kittyts_read_input(&session); }
+bool term_key_down(uint32_t key) { return kittyts_key_down(&session,key); }
+bool term_has_release_events(void) { return kittyts_has_release_events(&session); }
+
+bool term_next_key_event(kittykb_event *out)
 {
-    return keyboardActive && kittykb_input_next(&keyboard.input, event);
+    kittyin_event ev;
+    while (kittyts_next_event(&session,&ev)) {
+        if (ev.kind==KITTYIN_EVENT_KEY) { *out=ev.data.key; return true; }
+        if (ev.kind==KITTYIN_EVENT_FOCUS && !ev.data.focus.focused) {
+            mouseBurn = padBurn = false;
+            stick = mouseSide = 0;
+            if (G.state==GS_PLAYING) game_handle_key(KEY_ESC);
+        }
+        if (ev.kind!=KITTYIN_EVENT_MOUSE) continue;
+        kittyin_mouse_event m=ev.data.mouse;
+        int x=(m.x-kittyts_origin_x(&session)-ox)*960/vw;
+        int y=(m.y-kittyts_origin_y(&session)-oy)*600/vh;
+        if (m.action==KITTYIN_MOUSE_RELEASE) { mouseBurn=false; mouseSide=0; }
+        else if (m.action==KITTYIN_MOUSE_PRESS && (G.demo || G.state!=GS_PLAYING)) render_click(x,y);
+        else if (m.action==KITTYIN_MOUSE_PRESS && m.button==3) game_handle_key(KEY_ESC);
+        else if ((m.action==KITTYIN_MOUSE_PRESS || m.action==KITTYIN_MOUSE_MOVE) &&
+                 m.button==1 && G.state==GS_PLAYING) {
+            mouseBurn=true;
+            mouseSide=x<320 ? -1 : x>=640 ? 1 : 0;
+        }
+    }
+    return false;
 }
 
-bool term_key_down(uint32_t key)
+void term_controller(double now, bool *up, bool *left, bool *right)
 {
-    return keyboardActive && kittykb_input_key_down(&keyboard.input, key);
-}
-
-bool term_has_release_events(void)
-{
-    return keyboardActive &&
-           kittykb_input_has_release_events(&keyboard.input);
+    kittyin_gamepads_poll(&pads,(int64_t)now);
+    kittyin_gamepad_event e;
+    while (kittyin_gamepads_next(&pads,&e)) {
+        if (e.gamepad!=0) continue;
+        if (e.kind==KITTYIN_GAMEPAD_DISCONNECTED) { stick=vertical=0; padBurn=false; }
+        if (e.kind==KITTYIN_GAMEPAD_BUTTON && e.control==0) {
+            padBurn=e.value && G.state==GS_PLAYING;
+            if (e.value && !e.initial && (!padBurn || G.demo)) game_handle_key(KEY_ENTER);
+        }
+        if (e.kind==KITTYIN_GAMEPAD_BUTTON && e.control==1 && e.value && !e.initial)
+            game_handle_key(KEY_ESC);
+        if (e.kind==KITTYIN_GAMEPAD_AXIS && e.control<=1) {
+            int dir=e.value < -12000 ? -1 : e.value>12000 ? 1 : 0;
+            int *axis=e.control ? &vertical : &stick;
+            if (dir && dir!=*axis && G.state!=GS_PLAYING && !e.initial)
+                game_handle_key(e.control ? (dir<0 ? KEY_UP : KEY_DOWN) : (dir<0 ? KEY_LEFT : KEY_RIGHT));
+            *axis=dir;
+        }
+    }
+    *up=mouseBurn || padBurn;
+    *left=mouseSide<0 || stick<0;
+    *right=mouseSide>0 || stick>0;
 }
