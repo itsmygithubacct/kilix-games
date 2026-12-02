@@ -39,6 +39,26 @@ static bool load_art(const char *name, uint8_t *data, unsigned bytes)
 
 uint8_t *render_fb(void) { return fb; }
 
+static int skySite = -1;
+
+static void load_panorama(int site)
+{
+    static const char *files[] = {"horizon.rgb.gz","rill.rgb.gz","veil.rgb.gz","flint.rgb.gz","glass.rgb.gz","veil.rgb.gz"};
+    int aw=site==0 ? 960 : 640, ah=site==0 ? 600 : 400;
+    unsigned bytes=(unsigned)(aw*ah*3);
+    uint8_t *source = malloc(bytes);
+    if (source && load_art(files[site], source, bytes)) {
+        if (!panorama) panorama = malloc((size_t)W * H * sizeof *panorama);
+        if (panorama) for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+            const uint8_t *p = source + 3 * ((y * ah / H) * aw + (site==5 ? W-1-x : x) * aw / W);
+            panorama[y*W+x] = 0xff000000u | sr_rgb(p[0], p[1], p[2]);
+        }
+    }
+    else { free(panorama); panorama=NULL; }
+    free(source);
+    skySite=site;
+}
+
 void render_init(int w, int h)
 {
     W = w;
@@ -59,16 +79,6 @@ void render_init(int w, int h)
         for (int x = 0; x < W; x++)
             sky[(size_t)y * W + x] = col;
     }
-    unsigned bytes = 960 * 600 * 3;
-    uint8_t *source = malloc(bytes);
-    if (source && load_art("horizon.rgb.gz", source, bytes)) {
-        panorama = malloc((size_t)W * H * sizeof *panorama);
-        if (panorama) for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
-            const uint8_t *p = source + 3 * ((y * 600 / H) * 960 + x * 960 / W);
-            panorama[y*W+x] = 0xff000000u | sr_rgb(p[0], p[1], p[2]);
-        }
-    }
-    free(source);
     hasCraft = load_art("capsule.rgba.gz", craft, sizeof craft);
 }
 
@@ -76,6 +86,7 @@ void render_shutdown(void)
 {
     sr_canvas_free(&canvas);
     free(panorama);
+    skySite = -1;
     panorama = NULL;
     free(sky);
     free(fb);
@@ -309,8 +320,21 @@ static void draw_terrain(void)
                     ((G.frameCount / 18) & 1) ? 0xffff66 : 0x777711);
     }
     char buf[32];
-    snprintf(buf, sizeof buf, "%d", p->points);
-    draw_text_center(p->x + p->width / 2.0f, p->y + 8 * G.scale, buf, 0x111111, 0.8f, 1);
+    if (G.expedition) {
+        const char *mark = current_site()->type==RESCUE ? "CREW" :
+                           current_site()->type==FREIGHT ? "DEPOT" : "SURVEY";
+        snprintf(buf,sizeof buf,"%s %02d",mark,G.level);
+    } else snprintf(buf,sizeof buf,"%d",p->points);
+    fill_rect(p->x+p->width/2-text_width(buf,1)/2-5,p->y+6*G.scale,text_width(buf,1)+10,18,0x10282f,.9f);
+    draw_text_center(p->x + p->width / 2.0f, p->y + 7 * G.scale, buf, 0xffdeb3, 1, 1);
+    if (G.expedition && current_site()->type==RESCUE && !G.aboard && !G.extracting && !G.lander.landed && G.state!=GS_LEVEL_COMPLETE) {
+        for (int i=0;i<2;i++) {
+            float x=p->x+10+i*9, y=p->y-4;
+            fill_circle(x,y-8,3,0xeac8a1,1);
+            fill_rect(x-2,y-5,5,6,0xb5d4d1,1);
+            draw_line(x+2,y-3,x+6,y-7-sinf(G.frameCount*.09f)*2,1.5,0xfce3b9,1,0,0);
+        }
+    }
 }
 
 static bool render_lander_over_pad(void)
@@ -522,7 +546,12 @@ static void draw_hud(void)
              (int)(G.maxSafeSpeed/G.scale),(int)fabsf(l->angle*57.3f),(int)(G.maxLandingAngle*57.3f),
              (int)fmaxf(0,game_lander_altitude()/G.scale));
     draw_text(12,H-23,buf,game_lander_can_land()?0xb8e4b9:0xffb087,1,1);
-    const char *status = G.demo ? "DEMO  /  ANY KEY TO EXIT" : G.extracting ? "BURN FOR ORBIT" :
+    if (l->y+l->h<53 && G.state==GS_PLAYING) {
+        float x=clampf(l->x+l->w/2,12,W-12);
+        draw_line(x-5,62,x,55,2,0xffde9c,1,0,0);
+        draw_line(x,55,x+5,62,2,0xffde9c,1,0,0);
+    }
+    const char *status = G.state==GS_CRASHING ? "CONTACT LOST" : G.demo ? "DEMO  /  ANY KEY TO EXIT" : G.extracting ? "BURN FOR ORBIT" :
         render_lander_over_pad() ? "PAD ALIGNED" : "SEEK BEACON";
     draw_text(W-14-text_width(status,1),H-23,status,0xffde9c,1,1);
 }
@@ -558,7 +587,7 @@ static void draw_title(void)
 {
     int x = W/18, y = (H-364)/2;
     draw_text(x,y,"SURFACE DISPATCH   /   FLIGHT ATLAS",0xe6bd85,1,1);
-    draw_text_outlined(x,y+22,"KILIX LANDER",0xffebc7,1,3);
+    draw_text_outlined(x,y+17,"KILIX LANDER",0xffebc7,1,4);
     static const char *labels[MENU_ROWS] = {"Launch", "Difficulty", "Pilot", "Departure",
         "Volume", "Renderer", "Watch flight", "Flight controls", "Quit"};
     const char *volume[] = {"Silent","25%","50%","75%","100%"};
@@ -574,9 +603,11 @@ static void draw_title(void)
         draw_text(x+294-text_width(val,1),ry,val,ink,1,1);
     }
     char log[80];
-    snprintf(log,sizeof log,"SITES %02d / 06    RECORD %05d",G.unlocked,G.best);
-    draw_text_outlined(x,y+334,log,0xf9e1b8,1,1);
-    draw_text_outlined(x,y+354,"Arrows select or adjust   Enter flies",0xe1eae4,1,1);
+    snprintf(log,sizeof log,"SITES %02d / 06    SEALS %d    BEST %05d",G.unlocked,
+             __builtin_popcount(G.seals),G.best);
+    fill_rect(x,y+330,330,44,0x082632,.92f);
+    draw_text_outlined(x+6,y+334,log,0xf9e1b8,1,1);
+    draw_text_outlined(x+6,y+354,"Arrows select or adjust   Enter chooses",0xe1eae4,1,1);
 }
 
 static void draw_pause(void)
@@ -600,9 +631,9 @@ static void draw_controls(void)
     draw_text(px + 70, py + 138, "RIGHT / D    rotate right and push right", 0xf8fafc, 1, 1);
     draw_text(px + 70, py + 168, "ESC / P      pause menu (resume, restart, menu, quit)", 0xf8fafc, 1, 1);
     draw_text(px + 70, py + 190, "N            swap with the neural or auto pilot", 0xf8fafc, 1, 1);
-    draw_text(px + 70, py + 218, "Land fully on the lit pad.", 0xa1a1aa, 1, 1);
-    draw_text(px + 70, py + 248, "Speed and angle must both be green.", 0xa1a1aa, 1, 1);
-    draw_text(px + 70, py + 278, "Easy and Medium add stronger auto-stabilization.", 0xa1a1aa, 1, 1);
+    draw_text(px + 70, py + 218, "Mouse: hold to burn, drag sideways to steer.", 0xa1a1aa, 1, 1);
+    draw_text(px + 70, py + 248, "Pad: stick steers, button 1 burns, button 2 pauses.", 0xa1a1aa, 1, 1);
+    draw_text(px + 70, py + 278, "Stay below both limits. Fuel marker earns +100.", 0xa1a1aa, 1, 1);
     draw_text(px + 70, py + 308, "Freight needs a soft landing. Rescue needs a return burn.", 0xa1a1aa, 1, 1);
     draw_text_center(W / 2.0f, py + 350, "ENTER / ESC  BACK", 0x71717a, 1, 1);
 }
@@ -623,6 +654,8 @@ static void draw_level_complete(void)
         snprintf(buf,sizeof buf,"FLIGHT SCORE   %05d",G.score);
     }
     draw_text_center(W/2,py+113,buf,0xffdfa1,1,1);
+    if (G.expedition && !G.aboard && G.touchBonus+G.reserveBonus>=150)
+        draw_text_center(W/2,py+137,"SURVEY SEAL EARNED",0xb8e4b9,1,1);
     draw_text_center(W/2,py+163,G.aboard ? "ENTER  /  launch" : "ENTER  /  continue",0xbad6d3,1,1);
 }
 
@@ -664,6 +697,8 @@ static void draw_flash(void)
 void render_frame(void)
 {
     if (!canvas.px || !sky || !fb) return;
+    int site = G.expedition && G.state!=GS_TITLE && G.state!=GS_CONTROLS ? G.level-1 : 0;
+    if (!G.simple && site!=skySite) load_panorama(site);
     bool illustrated = panorama && !G.simple;
     memcpy(canvas.px, illustrated ? panorama : sky, (size_t)W * H * sizeof *sky);
 
@@ -671,7 +706,7 @@ void render_frame(void)
     OX = (int)(sinf(G.frameCount * 12.989f) * shake);
     OY = (int)(cosf(G.frameCount * 9.173f) * shake);
 
-    draw_stars();
+    if (!illustrated) draw_stars();
     if (!illustrated) draw_earth();
     if (G.state != GS_TITLE && G.state != GS_CONTROLS) {
     draw_terrain();

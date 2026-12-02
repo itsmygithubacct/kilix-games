@@ -25,11 +25,9 @@ SOFTWARE.
 Audio provenance
 
 The 21 WAV files under assets/sfx/ are included in the MIT grant above. They are
-deterministic local renders whose recorded inputs are limited to CC0 1.0 or
-public-domain sources; other layers are procedural synthesis. The superseded
-ElevenLabs bank is not present. See docs/asset-sources.md for the readable
-provenance and docs/audio-provenance.json for the per-file source and SHA-256
-record.
+original procedural renders. See PROVENANCE.md and docs/audio-provenance.json
+for source details and hashes. Original atlas artwork is distributed under
+the same grant.
 
 ---
 

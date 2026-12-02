@@ -78,12 +78,12 @@ static void dump_ppm(const char *name)
     char path[1024];
     snprintf(path, sizeof path, "%s/%s", render_dir, name);
     FILE *f = fopen(path, "wb");
-    if (!f) return;
+    if (!f) { perror(path); exit(1); }
     fprintf(f, "P6\n%d %d\n255\n", G.W, G.H);
     const uint8_t *p = render_fb();
     for (int i = 0; i < G.W * G.H; i++)
         fwrite(p + i * 4, 1, 3, f);
-    fclose(f);
+    if (ferror(f) || fclose(f)) { perror(path); exit(1); }
     printf("wrote %s\n", path);
 }
 
@@ -327,6 +327,55 @@ static int menu_test(void)
     return failures ? 1 : 0;
 }
 
+static int route_test(void)
+{
+    game_init(960,600,37);
+    G.pilot=PILOT_NEURAL;
+    game_start_run();
+    for (int site=1; site<=SITE_COUNT; site++) {
+        for (int t=0;t<5400 && G.state==GS_PLAYING;t++) { pilot_tick(); game_tick(); }
+        if (G.state!=GS_LEVEL_COMPLETE || G.level!=site) goto fail;
+        if (current_site()->type==RESCUE) {
+            if (!G.aboard || G.unlocked!=site) goto fail;
+            float fuel=G.lander.fuel;
+            game_handle_key(KEY_ENTER);
+            if (!G.extracting || G.lander.fuel!=fuel) goto fail;
+            for (int t=0;t<900 && G.state==GS_PLAYING;t++) { pilot_tick(); game_tick(); }
+            if (G.state!=GS_LEVEL_COMPLETE || G.aboard || G.lander.fuel>=fuel) goto fail;
+        }
+        if (G.unlocked!=(site==SITE_COUNT ? site : site+1) || G.best!=G.score) goto fail;
+        printf("PASS: dispatch %d completed, score %d, fuel %.0f%%\n",site,G.score,
+               100*G.lander.fuel/G.lander.maxFuel);
+        game_handle_key(KEY_ENTER);
+    }
+    if (!G.finished || G.state!=GS_GAMEOVER) goto fail;
+    G.departure=1;
+    game_start_run();
+    G.lander.x=G.pad.x+(G.pad.width-G.lander.w)/2;
+    G.lander.y=G.pad.y-G.lander.h-1;
+    G.lander.vy=.88f*G.maxSafeSpeed;
+    G.lander.fuel=.4f*G.lander.maxFuel;
+    game_tick();
+    if (G.state!=GS_LEVEL_COMPLETE || G.touchBonus || G.reserveBonus || G.score!=G.pad.points) goto fail;
+    puts("PASS: fast touchdown below reserve earns only pad points");
+    game_shutdown();
+    return 0;
+fail:
+    fprintf(stderr,"FAIL: site %d, state %d, altitude %.1f, fuel %.1f\n",G.level,G.state,game_lander_altitude(),G.lander.fuel);
+    game_shutdown();
+    return 1;
+}
+
+static void fly_to_approach(void)
+{
+    for (int i=0; i<1800 && G.state==GS_PLAYING; i++) {
+        pilot_tick();
+        game_tick();
+        if (G.lander.y>G.H*.51f && G.lander.mainThrust) break;
+        if (G.lander.y>G.H*.62f) break;
+    }
+}
+
 static int render_test(unsigned seed)
 {
     game_init(1000, 640, seed);
@@ -337,10 +386,7 @@ static int render_test(unsigned seed)
 
     G.pilot = PILOT_NEURAL;
     game_start_run();
-    for (int i = 0; i < 180; i++) {
-        pilot_tick();
-        game_tick();
-    }
+    fly_to_approach();
     render_frame();
     dump_ppm("render_playing.ppm");
     G.state = GS_PAUSED;
@@ -364,11 +410,21 @@ static int render_test(unsigned seed)
     G.lander.y = G.pad.y - G.lander.h;
     G.lander.vx = G.lander.vy = G.lander.angularVelocity = 0;
     G.lander.angle = 0;
-    G.lander.landed = true;
-    G.score += G.pad.points + 100;
-    G.state = GS_LEVEL_COMPLETE;
+    game_tick();
+    for (int i=0;i<40;i++) game_tick();
     render_frame();
     dump_ppm("render_landed.ppm");
+
+    for (int site=2; site<=SITE_COUNT; site++) {
+        G.departure=site;
+        game_start_run();
+        G.flying=PILOT_NEURAL;
+        fly_to_approach();
+        render_frame();
+        char name[48];
+        snprintf(name,sizeof name,"render_site_%02d.ppm",site);
+        dump_ppm(name);
+    }
 
     render_shutdown();
     game_shutdown();
@@ -516,6 +572,7 @@ int main(int argc, char **argv)
         }
         return selftest(seed, ticks);
     }
+    if (argc == 2 && !strcmp(argv[1], "--route-test")) return route_test();
     if (argc == 2 && !strcmp(argv[1], "--input-test")) {
         return input_test();
     }

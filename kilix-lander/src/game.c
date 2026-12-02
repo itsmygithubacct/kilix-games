@@ -165,7 +165,6 @@ void game_init(int w, int h, uint32_t seed)
     G.W = w;
     G.H = h;
     G.difficulty = DIFF_MEDIUM;
-    G.expedition = true;
     G.volume = 4;
     G.departure = G.unlocked = 1;
     frand_seed(seed);
@@ -176,6 +175,7 @@ void game_init(int w, int h, uint32_t seed)
     G.level = 1;
     G.lives = 3;
     game_create_level();
+    G.expedition = true;
     game_reset_to_title();
 }
 
@@ -234,35 +234,7 @@ static void generate_terrain(void)
     float base = G.H * 0.79f;
     float rough = (8.0f + (G.level - 1) / (float)d->roughnessRate)
                 * (G.H / 80.0f) * d->roughnessScale;
-    float phase = frandf() * 1000.0f;
-    float n0 = frandf() * 2 - 1;
-    float n1 = n0;
-
-    for (int x = 0; x < G.W; x++) {
-        if ((x % 32) == 0) {
-            n0 = n1;
-            n1 = frandf() * 2 - 1;
-        }
-        float nt = smoothstep((x % 32) / 32.0f);
-        float noise = lerpf(n0, n1, nt) * rough * 0.55f;
-        float y = base;
-        y += sinf((x + phase) * 0.006f) * rough * 1.65f;
-        y += sinf((x + phase) * 0.018f) * rough * 0.90f;
-        y += sinf((x + phase) * 0.047f) * rough * 0.38f;
-        y += noise;
-        G.terrain[x] = clampf(y, G.H * 0.42f, G.H - 24.0f * G.scale);
-    }
-
     G.pad.width = pad_width_for_level(G.level);
-    int margin = (int)(G.W * 0.12f);
-    int span = G.W - margin * 2 - G.pad.width;
-    if (span < 1) span = 1;
-    G.pad.x = margin + (int)(frandf() * span);
-    int pc = G.pad.x + G.pad.width / 2;
-    G.pad.y = clampf(G.terrain[pc] + (frandf() - 0.5f) * rough * 0.45f,
-                     G.H * 0.48f, G.H - 34.0f * G.scale);
-    G.pad.points = G.pad.width <= (int)(G.lander.w + 18 * G.scale) ? 100 : 50;
-
     if (G.expedition) {
         const Site *site = current_site();
         for (int x = 0; x < G.W; x++) {
@@ -274,7 +246,36 @@ static void generate_terrain(void)
         }
         G.pad.x = (int)(G.W * site->target) - G.pad.width / 2;
         G.pad.y = G.terrain[G.pad.x + G.pad.width / 2];
+    } else {
+        float phase = frandf() * 1000.0f;
+        float n0 = frandf() * 2 - 1;
+        float n1 = n0;
+
+        for (int x = 0; x < G.W; x++) {
+            if ((x % 32) == 0) {
+                n0 = n1;
+                n1 = frandf() * 2 - 1;
+            }
+            float nt = smoothstep((x % 32) / 32.0f);
+            float noise = lerpf(n0, n1, nt) * rough * 0.55f;
+            float y = base;
+            y += sinf((x + phase) * 0.006f) * rough * 1.65f;
+            y += sinf((x + phase) * 0.018f) * rough * 0.90f;
+            y += sinf((x + phase) * 0.047f) * rough * 0.38f;
+            y += noise;
+            G.terrain[x] = clampf(y, G.H * 0.42f, G.H - 24.0f * G.scale);
+        }
+
+        int margin = (int)(G.W * 0.12f);
+        int span = G.W - margin * 2 - G.pad.width;
+        if (span < 1) span = 1;
+        G.pad.x = margin + (int)(frandf() * span);
+        int pc = G.pad.x + G.pad.width / 2;
+        G.pad.y = clampf(G.terrain[pc] + (frandf() - 0.5f) * rough * 0.45f,
+                         G.H * 0.48f, G.H - 34.0f * G.scale);
     }
+    G.pad.points = G.pad.width <= (int)(G.lander.w + 18 * G.scale) ? 100 : 50;
+
 
     int approach = (int)(44 * G.scale);
     if (approach < 18) approach = 18;
@@ -298,7 +299,9 @@ void game_create_level(void)
     G.extracting = G.aboard = false;
     G.touchBonus = G.reserveBonus = 0;
     configure_physics();
-    G.lander.w = clampf(20.0f * G.scale, 14.0f, 34.0f);
+    float hullWidth = clampf((G.expedition ? 30.f : 20.f) * G.scale, 14.f, 48.f);
+    if (!G.expedition) hullWidth = fminf(hullWidth, 34.f);
+    G.lander.w = hullWidth;
     G.lander.h = G.lander.w * 1.06f;
     generate_terrain();
 
@@ -317,7 +320,7 @@ void game_create_level(void)
     }
     Lander *l = &G.lander;
     memset(l, 0, sizeof *l);
-    l->w = clampf(20.0f * G.scale, 14.0f, 34.0f);
+    l->w = hullWidth;
     l->h = l->w * 1.06f;
     l->x = clampf(startX, 20.0f * G.scale, G.W - l->w - 20.0f * G.scale);
     l->y = G.H * 0.12f;
@@ -423,6 +426,8 @@ static void complete_contract(void)
         G.reserveBonus = 100;
     G.score += G.pad.points + G.touchBonus + G.reserveBonus;
     if (!G.demo) {
+        if (G.expedition && G.touchBonus + G.reserveBonus >= 150)
+            G.seals |= 1u << (G.level - 1);
         if (G.score > G.best) G.best = G.score;
         if (G.expedition && G.level < SITE_COUNT && G.unlocked <= G.level)
             G.unlocked = G.level + 1;

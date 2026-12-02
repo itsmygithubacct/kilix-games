@@ -114,6 +114,7 @@ const Site *current_site(void);
 typedef struct {
     int state;
     bool expedition, extracting, aboard, demo, simple, finished;
+    unsigned seals;
     int volume, unlocked, departure, best, touchBonus, reserveBonus;
 
     int W, H;
