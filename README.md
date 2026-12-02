@@ -15,7 +15,7 @@ self-test argument parsing and the command-line tests.
 | [solitaire-tui](solitaire-tui/) | Klondike solitaire in the terminal, with mouse play, auto-place and a learning interface | Python |
 | [kilix-lander](kilix-lander/) | Lunar lander with a software-rendered framebuffer and a trained neural pilot | C |
 | [joustix](joustix/) | Fast flying-joust arcade game with a trained neural rider | C |
-| [kilix-brokeout](kilix-brokeout/) | Breakout/Arkanoid-style brick breaker with a trained neural player | C |
+| [kilix-brokeout](kilix-brokeout/) | Brick breaker with a 24-level campaign, a rush mode and a trained neural player | C |
 | [bashed-earth](bashed-earth/) | Turn-based artillery combat | C |
 | [kilix-lights](kilix-lights/) | Full-colour Lights Out puzzle | C |
 | [kilix-jpak](kilix-jpak/) | Clean-room action-puzzle game | C |

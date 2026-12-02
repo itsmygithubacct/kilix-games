@@ -171,11 +171,19 @@ static int render_test(unsigned seed)
     }
     G.state = GS_RECORDS;
     G.recordsMode = MODE_ENDLESS;
-    records_insert(&G.records, MODE_ENDLESS, 48210, 9, DIFF_NORMAL, 20788);
-    records_insert(&G.records, MODE_ENDLESS, 31775, 6, DIFF_HARD, 20790);
-    records_insert(&G.records, MODE_ENDLESS, 12040, 3, DIFF_EASY, 20791);
+    /* sample tables: days count from 1970-01-01, here mid-2026 */
+    records_insert(&G.records, MODE_ENDLESS, 48210, 9, DIFF_NORMAL, 20612);
+    records_insert(&G.records, MODE_ENDLESS, 31775, 6, DIFF_HARD, 20598);
+    records_insert(&G.records, MODE_ENDLESS, 22410, 5, DIFF_NORMAL, 20570);
+    records_insert(&G.records, MODE_ENDLESS, 12040, 3, DIFF_EASY, 20541);
+    records_insert(&G.records, MODE_CAMPAIGN, 96300, 14, DIFF_NORMAL, 20610);
     G.records.games = 42;
     G.records.bricks = 6120;
+    G.records.levels = 87;
+    G.records.capsules = 311;
+    G.records.bestCombo = 23;
+    G.records.seconds = 3 * 3600 + 41 * 60;
+    G.records.campaignReached = 14;
     render_frame();
     dump_ppm("render_records.ppm");
 

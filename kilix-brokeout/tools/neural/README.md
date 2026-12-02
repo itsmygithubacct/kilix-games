@@ -20,7 +20,7 @@ the kit's `kilix_game_policy`. Provenance is in
 
 | File | Role |
 |---|---|
-| `brokeout_lab.c` | Headless lab linked against the game's `game.o` (`make lab`). It evaluates the autopilot, the lab's "aimer" heuristic or a network, records demonstrations, and trains with evolution strategies. Networks run through `kilix_policy_forward`, as in the game. Its XDG directories point at a scratch directory, so the player's high-score store is never touched. |
+| `brokeout_lab.c` | Headless lab linked against the game's simulation (`game.o`, `levels.o`, `profile.o`; `make lab`). Training and evaluation use Endless mode on Normal, which the campaign, rush and difficulty settings leave unchanged. It evaluates the autopilot, the lab's "aimer" heuristic or a network, records demonstrations, and trains with evolution strategies. Networks run through `kilix_policy_forward`, as in the game. Its XDG directories point at a scratch directory, so the player's high-score store is never touched. |
 | `clone.py` | Behaviour cloning from `--dump` demonstrations (numpy); tried as a warm start, not used by the shipped player. |
 | `install-policy.py` | Packs raw weights with the kit's `kilix_policy.py`, regenerates the header and writes the manifest. |
 | `check-policy.py` | The `make check-policy` gate. |
