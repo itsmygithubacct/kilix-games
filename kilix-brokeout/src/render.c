@@ -652,10 +652,76 @@ static void panel(float x, float y, float w, float h, uint32_t ac)
     fill_rect(x + 20 * s, y + 1 * s, w - 40 * s, 1.5f * s, 0xffffff, 0.10f);
 }
 
+/* ---------- transitions ----------
+ * Render-side only, so they never touch the simulation: a screen that opens
+ * eases its panel up into place, and entering or leaving play, or moving to
+ * the next level, fades through black. Headless renders skip them so the
+ * fixtures show each screen settled. */
+static int seenState = -1, seenLevel = -1;
+static unsigned long stateFrame, fadeFrame;
+static bool fadeActive;
+
+static float since(unsigned long frame)
+{
+    return (float)(G.frameCount - frame) * TICK_DT;
+}
+
+static void track_transitions(void)
+{
+    if (G.headless) {
+        seenState = G.state;
+        seenLevel = G.level;
+        fadeActive = false;
+        return;
+    }
+    if (seenState < 0) {
+        seenState = G.state;
+        seenLevel = G.level;
+        return;
+    }
+    if (G.state != seenState) {
+        bool play = G.state == GS_PLAYING || G.state == GS_BALL_LOST || G.state == GS_LEVEL_CLEAR;
+        bool wasPlay = seenState == GS_PLAYING || seenState == GS_BALL_LOST ||
+                       seenState == GS_LEVEL_CLEAR;
+        bool menuHop = (seenState == GS_PAUSED || G.state == GS_PAUSED);
+        if (!menuHop && (seenState == GS_TITLE) != (G.state == GS_TITLE) && (play || wasPlay)) {
+            fadeFrame = G.frameCount;
+            fadeActive = true;
+        }
+        stateFrame = G.frameCount;
+        seenState = G.state;
+    }
+    if (G.level != seenLevel) {
+        if (G.state == GS_PLAYING && seenLevel > 0 && !fadeActive) {
+            fadeFrame = G.frameCount;
+            fadeActive = true;
+        }
+        seenLevel = G.level;
+    }
+}
+
+/* 0..1: how far the current screen's panel has eased in */
+static float panel_ease(void)
+{
+    if (G.headless) return 1.0f;
+    float t = clampf(since(stateFrame) / 0.22f, 0.0f, 1.0f);
+    return 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
+}
+
+static void draw_fade(void)
+{
+    if (!fadeActive) return;
+    float t = since(fadeFrame) / 0.45f;
+    if (t >= 1.0f) { fadeActive = false; return; }
+    float a = 1.0f - t;
+    fill_rect(0, 0, W, H, 0x000000, 0.9f * a * a);
+}
+
 static void center_panel(float w, float h, float *px, float *py, uint32_t ac)
 {
+    float e = panel_ease();
     *px = floorf((W - w) * 0.5f);
-    *py = floorf((H - h) * 0.5f);
+    *py = floorf((H - h) * 0.5f + (1.0f - e) * 26.0f * G.scale);
     panel(*px, *py, w, h, ac);
 }
 
@@ -879,19 +945,20 @@ static const char *mode_blurb(int mode)
     }
 }
 
+/* attract mode: the game runs underneath; a slim banner on top */
+static void draw_demo_banner(void)
+{
+    /* in the bottom bar, where the controls hint goes, clear of the play */
+    float top = G.playY + G.playH;
+    float y = top + (H - top - 14.0f * TS) * 0.5f;
+    float a = 0.65f + 0.35f * sinf(G.frameCount * 0.08f);
+    note_line(W * 0.5f, y, "DEMO   -   PRESS ANY KEY TO PLAY", sr_mix(0x64748b, 0xf8fafc, a), TS);
+}
+
 static void draw_title(void)
 {
     float s = G.scale;
-    if (G.demo) {
-        /* attract mode: the game runs; a slim banner on top */
-        float bw = fminf(W - 40 * s, 520 * s), bh = 30 * s + 16 * TS;
-        float bx = (W - bw) * 0.5f, byy = G.playY + G.playH * 0.42f;
-        float a = 0.6f + 0.4f * sinf(G.frameCount * 0.08f);
-        round_rect(bx, byy, bw, bh, 10 * s, C_PANEL, 0.72f);
-        round_stroke(bx, byy, bw, bh, 10 * s, 1.4f * s, accent(), 0.6f);
-        text_center(W * 0.5f, byy + (bh - 16 * TS) * 0.5f, "DEMO  -  PRESS ANY KEY", C_TEXT, a, TS);
-        return;
-    }
+    if (G.demo) return;
     int big = H >= 900 ? 6 : H >= 720 ? 5 : H >= 560 ? 4 : 3;
     int esize = (int)(H * 0.20f);
     float top = H * 0.05f;
@@ -1384,6 +1451,7 @@ void render_frame(void)
     if (!canvas.px || !fb) return;
     TS = H >= 820 ? 2 : 1;
     G.uiCount = 0;
+    track_transitions();
     int bi = world_visible() ? zone_index() : 0;
     static int builtArt = -1;
     if (builtArt != (int)use_art()) {
@@ -1414,7 +1482,9 @@ void render_frame(void)
         draw_particles();
         OX = OY = 0;
     }
-    draw_state_overlay();
+    if (G.demo) draw_demo_banner();
+    else draw_state_overlay();
     draw_flash();
+    draw_fade();
     repack_fb();
 }

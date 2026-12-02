@@ -202,6 +202,7 @@ def main():
         check(g.wait_frame(), "the game draws kitty frames on a terminal")
         st = g.state()
         check(st.get("state") == "0", "it opens on the title menu")
+        check(st.get("inline") == "1", "it knows its frames travel inline (plain AUTO backdrops)")
         if g.frame:
             check(brightness(g.frame) > 8, "the title frame is not blank")
             if out:

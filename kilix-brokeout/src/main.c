@@ -353,7 +353,6 @@ static int run_interactive(void)
         fprintf(stderr, "or run --selftest / --render-test.\n");
         return 1;
     }
-    G.inlineFrames = term_inline_frames();
     /* Restore the terminal on every signal whose default action ends the
        process, not only Ctrl+C and SIGTERM. */
     static const int fatal[] = { SIGINT, SIGQUIT, SIGTERM, SIGHUP, SIGSEGV, SIGBUS,
@@ -362,6 +361,7 @@ static int run_interactive(void)
     atexit(term_shutdown);
 
     game_init(w, h, (uint32_t)time(NULL));
+    G.inlineFrames = term_inline_frames();     /* after game_init, which clears G */
     render_init(w, h);
     sound_init();
     sound_set_enabled(G.soundEnabled);
@@ -456,11 +456,11 @@ static int run_interactive(void)
             float pc = G.paddle.x + G.paddle.w * 0.5f;
             fprintf(trace, "frame=%ld state=%d w=%d h=%d mode=%d level=%d score=%d lives=%d "
                     "menu=%d set=%d volume=%d paddle=%.1f playx=%.1f playw=%.1f attached=%d "
-                    "balls=%d demo=%d muted=%d\n",
+                    "balls=%d demo=%d muted=%d inline=%d\n",
                     frame, G.state, G.W, G.H, G.mode, G.level, G.score, G.lives, G.menuRow,
                     G.setRow, G.settings.volume, pc, G.playX, G.playW,
                     G.balls[0].active && G.balls[0].attached, game_active_ball_count(),
-                    G.demo, G.settings.muted);
+                    G.demo, G.settings.muted, G.inlineFrames);
             fflush(trace);
         }
         frame++;
