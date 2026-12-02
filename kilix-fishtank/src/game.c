@@ -222,8 +222,9 @@ static void start_shark_bite(Shark *sh, Fish *f, float s)
     blood_spray(mouthX, mouthY, dir, 22, 116.0f * s);
 }
 
-static void award_food_score(const Fish *f)
+static void award_food_score(Fish *f)
 {
+    reef_bite(f);
     int sizeBonus = f ? (int)(f->size * 3.0f) : 0;
     int frenzyBonus = G.frenzyTimer > 0.0f ? 12 : 0;
     G.combo++;
@@ -524,6 +525,8 @@ void game_reset_world(void)
     memset(G.particles, 0, sizeof G.particles);
     G.numRocks = 0;
     G.paused = false;
+    G.clarity = 100;
+    G.filterTicks = 0;
     G.bubbleTimer = 0.0f;
     G.feedPulse = 0.0f;
     G.score = 0;
@@ -574,6 +577,7 @@ void game_init(int w, int h, uint32_t seed)
     memset(&G, 0, sizeof G);
     G.W = w;
     G.H = h;
+    profile_defaults();
     frand_seed(seed);
     game_reset_world();
 }
@@ -676,8 +680,11 @@ static void update_food(float dt)
         f->y += f->vy * dt;
         f->x += sinf(G.frameCount * 0.015f + f->x * 0.017f) * 0.08f * s;
         f->life -= dt;
-        if (f->life <= 0.0f || f->y > G.groundY - 4.0f * s)
+        if (f->life <= 0.0f || f->y > G.groundY - 4.0f * s) {
             f->active = false;
+            if (G.screen == WATER && G.mode == TANK)
+                G.clarity = fmaxf(0, G.clarity - 1.5f);
+        }
     }
 }
 
@@ -734,6 +741,7 @@ static void update_fish(float dt)
     for (int i = 0; i < MAX_FISH; i++) {
         Fish *f = &G.fish[i];
         if (!f->active) continue;
+        f->rested = fmaxf(0, f->rested - dt);
         f->tailPhase += dt * (6.5f + f->speed * 0.07f);
         f->wobble += dt * 1.3f;
         advance_facing(&f->facing, f->direction, 3.8f, dt);
@@ -801,9 +809,9 @@ static void update_fish(float dt)
             float fd2;
             int fi = nearest_food(f->x, f->y, &fd2);
             float seekR = 250.0f * s;
-            if (fi >= 0 && fd2 < seekR * seekR && fd2 > 1.0f) {
+            if (f->rested <= 0 && fi >= 0 && fd2 < seekR * seekR) {
                 Food *food = &G.food[fi];
-                float d = sqrtf(fd2);
+                float d = sqrtf(fmaxf(fd2, 0.01f));
                 if (d < (9.0f + f->size * 2.0f) * s) {
                     food->active = false;
                     f->attackTimer = fmaxf(f->attackTimer, 0.16f);
@@ -1738,7 +1746,10 @@ static void spawn_background_bubbles(float dt)
 
 void game_tick(void)
 {
+    if (G.paused || G.showHelp || (G.screen != WATER && G.screen != TITLE)) return;
     G.frameCount++;
+    reef_tick();
+    if (G.screen == SUMMARY) return;
     if (G.feedPulse > 0.0f) {
         G.feedPulse -= TICK_DT;
         if (G.feedPulse < 0.0f) G.feedPulse = 0.0f;
@@ -1751,7 +1762,6 @@ void game_tick(void)
         G.dangerPulse -= TICK_DT;
         if (G.dangerPulse < 0.0f) G.dangerPulse = 0.0f;
     }
-    if (G.paused) return;
 
     update_water(TICK_DT);
     if (G.comboTimer > 0.0f) {
@@ -1778,6 +1788,8 @@ void game_tick(void)
     update_plants(TICK_DT);
     update_particles(TICK_DT);
     spawn_background_bubbles(TICK_DT);
+    if (G.filterTicks > 0 && G.frameCount % 4 == 0)
+        add_bubble_at(G.W*.08f, G.groundY-8*G.scale, 3*G.scale, 70*G.scale);
 
     if (game_count_fish() < 4 && (G.frameCount % 360) == 0)
         add_fish();
@@ -1792,6 +1804,7 @@ static Ship *single_fishing_ship(void)
 
 void game_handle_key(int key)
 {
+    if (reef_input(key)) return;
     switch (key) {
     case KEY_ESC:
         if (G.showHelp) G.showHelp = false;
@@ -1805,8 +1818,7 @@ void game_handle_key(int key)
             fishing_reel_action(ship);
             break;
         }
-        game_add_food_at(frandr(60.0f * G.scale, G.W - 60.0f * G.scale),
-                         24.0f * G.scale, 10);
+        game_add_food_at(G.mouseX, G.mouseY, G.mode == RUSH ? 4 : 10);
         break;
     }
     case KEY_MOUSE:

@@ -32,16 +32,18 @@ static void sleep_ms(double ms)
     nanosleep(&ts, NULL);
 }
 
-static void dump_ppm(const char *path)
+static bool dump_ppm(const char *path)
 {
     FILE *f = fopen(path, "wb");
-    if (!f) return;
+    if (!f) { perror(path); return false; }
     fprintf(f, "P6\n%d %d\n255\n", G.W, G.H);
     const uint8_t *p = render_fb();
     for (int i = 0; i < G.W * G.H; i++)
         fwrite(p + i * 4, 1, 3, f);
-    fclose(f);
+    bool ok = !ferror(f);
+    if (fclose(f) != 0 || !ok) { perror(path); return false; }
     printf("wrote %s\n", path);
+    return true;
 }
 
 static int selftest(unsigned seed, int ticks)
@@ -141,12 +143,13 @@ static int selftest(unsigned seed, int ticks)
 
 static int render_test(unsigned seed)
 {
+    bool ok = true, surveyCaptured = false;
     game_init(1000, 640, seed);
     G.headless = true;
     render_init(G.W, G.H);
 
     render_frame();
-    dump_ppm("render_initial.ppm");
+    ok &= dump_ppm("render_initial.ppm");
 
     game_add_food_at(500.0f, 42.0f, 24);
     for (int i = 0; i < 42; i++)
@@ -180,16 +183,46 @@ static int render_test(unsigned seed)
         };
     }
     render_frame();
-    dump_ppm("render_attack.ppm");
+    ok &= dump_ppm("render_attack.ppm");
 
     for (int i = 42; i < 360; i++)
         game_tick();
     render_frame();
-    dump_ppm("render_fishtank.ppm");
+    ok &= dump_ppm("render_fishtank.ppm");
+
+    G.screen = TITLE;
+    G.frameCount = 0;
+    render_frame(); ok &= dump_ppm("render_title.ppm");
+    reef_start(RUSH);
+    for (int t=0;t<5000 && G.screen==WATER;++t) {
+        if (t%40==0 && G.rations>=1) {
+            int best=-1;
+            for (int i=0;i<MAX_FISH;++i) {
+                Fish *f=&G.fish[i];
+                if (!f->active || f->rested>0) continue;
+                if (G.dive==1 && (G.diveMask & (1<<f->species))) continue;
+                if (G.dive==2 && f->species!=G.target) continue;
+                best=i; break;
+            }
+            if (best>=0) {
+                G.mouseX=(int)G.fish[best].x; G.mouseY=(int)G.fish[best].y;
+                game_handle_key(KEY_MOUSE);
+            }
+        }
+        game_tick();
+        if (!surveyCaptured && G.dive==1 && G.progress>=1) {
+            surveyCaptured = true;
+            render_frame(); ok &= dump_ppm("render_survey.ppm");
+        }
+    }
+    render_frame(); ok &= dump_ppm("render_tour.ppm");
+    reef_start(TANK);
+    game_handle_key('j');
+    render_frame(); ok &= dump_ppm("render_logbook.ppm");
 
     render_shutdown();
     game_shutdown();
-    return 0;
+    return ok ? 0 : 1;
 }
 
 static int run_interactive(const char *argv0)
@@ -207,6 +240,8 @@ static int run_interactive(const char *argv0)
     atexit(term_shutdown);
 
     game_init(w, h, (uint32_t)time(NULL));
+    profile_open();
+    G.screen = TITLE;
     render_init(w, h);
     audio_start(argv0);
 
@@ -235,6 +270,7 @@ static int run_interactive(const char *argv0)
         sleep_ms(wait);
     }
 
+    profile_close();
     audio_stop();
     render_shutdown();
     game_shutdown();
@@ -287,7 +323,7 @@ int main(int argc, char **argv)
         return audio_validate_assets(argv[0]) ? 0 : 1;
     }
     if (argc == 2 && !strcmp(argv[1], "--version")) {
-        printf("kilix-fishtank 0.1.0\n");
+        printf("kilix-fishtank 0.2.0\n");
         return 0;
     }
     if (argc > 1) {

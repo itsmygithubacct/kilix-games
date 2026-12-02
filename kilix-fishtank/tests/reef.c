@@ -1,0 +1,103 @@
+#include "fishtank.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static int checks;
+#define CHECK(expr) do { ++checks; if (!(expr)) { \
+    fprintf(stderr, "rule %d failed at line %d: %s\n", checks, __LINE__, #expr); \
+    exit(1); } } while (0)
+
+int main(void)
+{
+    unsetenv("KILIX_FISHTANK_AUDIO_VOLUME");
+    game_init(900,540,19);
+    G.screen = TITLE;
+    for (int i=0;i<400;++i) game_tick();
+    CHECK(P.species == 0);
+    game_handle_key(KEY_ENTER);
+    CHECK(G.mode == RUSH && G.dive == 0 && G.screen == WATER);
+    for (int i=0;i<7;++i) game_handle_key(' ');
+    CHECK(G.rations == 0 && game_count_food() == 20);
+    game_handle_key('s');
+    CHECK(game_count_sharks()==0);
+    game_handle_key('p');
+    int ticks = G.ticksLeft;
+    game_handle_key(' ');
+    game_tick();
+    CHECK(G.ticksLeft == ticks && game_count_food()==20);
+    game_handle_key('p');
+    game_handle_key('j');
+    game_tick();
+    CHECK(G.ticksLeft == ticks && G.screen==LOGBOOK);
+    game_handle_key(KEY_ENTER);
+    memset(G.food,0,sizeof G.food);
+    Fish *fish = &G.fish[0];
+    G.food[0] = (Food){.active=true,.x=fish->x,.y=fish->y,.life=5};
+    game_tick();
+    CHECK(G.progress==1 && fish->rested>0 && !G.food[0].active);
+    G.food[0] = (Food){.active=true,.x=fish->x,.y=fish->y,.life=5};
+    for (int i=1;i<MAX_FISH;++i) G.fish[i].rested=1;
+    game_tick();
+    CHECK(G.progress==1 && G.food[0].active);
+    for (int i=G.progress;i<reef_goal();++i) reef_bite(fish);
+    reef_tick();
+    CHECK(G.dive==1 && P.awards==1);
+    reef_bite(fish); reef_bite(fish);
+    CHECK(G.progress==1);
+    for (int i=1;i<reef_goal();++i) reef_bite(&G.fish[i]);
+    reef_tick();
+    CHECK(G.dive==2 && P.awards==2);
+    Fish other = {.species=(G.target+1)%8};
+    reef_bite(&other);
+    CHECK(G.progress==0);
+    G.ticksLeft=541; reef_tick();
+    CHECK(G.tideTicks==360);
+    other.x=reef_tide_x(); int score=G.score;
+    reef_bite(&other);
+    CHECK(G.score==score+60);
+    for (int i=0;i<reef_goal();++i) {
+        other.species=G.target;
+        reef_bite(&other);
+    }
+    reef_tick();
+    CHECK(G.screen==SUMMARY && G.completed==3 && P.record[1]==G.score && P.awards==3);
+    int record=P.record[1];
+    reef_start(RUSH); G.ticksLeft=1; reef_tick();
+    CHECK(G.completed==0 && G.screen==SUMMARY && P.record[1]==record);
+    reef_start(TANK);
+    G.food[0] = (Food){.active=true,.x=45,.y=G.groundY,.life=3};
+    game_tick();
+    CHECK(G.clarity<100 && !G.food[0].active);
+    G.clarity=20;
+    reef_bite(&G.fish[0]); CHECK(G.fish[0].rested>4);
+    game_handle_key('w'); game_tick(); game_handle_key('w');
+    CHECK(G.filterTicks==299 && G.clarity>20);
+    game_handle_key('d');
+    G.mouseX=G.W/2; game_handle_key(KEY_MOUSE);
+    CHECK(P.place[0]==50 && !G.placing);
+    game_handle_key('o'); game_handle_key(KEY_LEFT);
+    CHECK(P.difficulty==0);
+    game_handle_key(KEY_DOWN); game_handle_key(KEY_RIGHT);
+    CHECK(P.volume==20);
+    game_handle_key(KEY_DOWN); game_handle_key(KEY_ENTER);
+    CHECK(P.simple==1);
+    game_handle_key(KEY_ESC);
+    CHECK(G.screen==WATER);
+    profile_open(); profile_save(); profile_close();
+    int mask=P.species; profile_defaults(); profile_open();
+    CHECK(P.record[1]==record && P.species==mask && P.place[0]==50 &&
+          P.awards==3 && P.volume==20 && P.difficulty==0 && P.simple==1);
+    profile_close();
+    char path[4096];
+    snprintf(path,sizeof path,"%s/kilix-fishtank/reef-v1",getenv("XDG_DATA_HOME"));
+    FILE *f=fopen(path,"wb");
+    CHECK(f!=NULL);
+    fputs("damaged",f); fclose(f);
+    profile_defaults(); profile_open();
+    CHECK(P.awards==0 && P.volume==18 && P.record[1]==0);
+    profile_close();
+    printf("PASS: %d reef and profile checks\n",checks);
+    return 0;
+}

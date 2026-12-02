@@ -22,6 +22,7 @@ static const char *const event_files[AUDIO_EVENT_COUNT] = {
 
 static pcmmix mixer;
 static bool mixer_started;
+static int ambience_voice;
 static pcmmix_bank sound_bank;
 static char audio_root[1400] = "assets/audio";
 
@@ -129,7 +130,7 @@ static void free_bank(void)
 static float audio_volume(void)
 {
     const char *value = getenv("KILIX_FISHTANK_AUDIO_VOLUME");
-    int volume = value && *value ? atoi(value) : 18;
+    int volume = value && *value ? atoi(value) : P.volume;
     if (volume < 0) volume = 0;
     if (volume > 100) volume = 100;
     return volume / 100.0f;
@@ -151,8 +152,13 @@ void audio_start(const char *argv0)
         return;
     }
     mixer_started = true;
-    (void)pcmmix_bank_loop(&mixer, &sound_bank, AUDIO_AMBIENCE,
+    ambience_voice = pcmmix_bank_loop(&mixer, &sound_bank, AUDIO_AMBIENCE,
                            audio_volume(), 1.0f);
+}
+
+void audio_refresh_volume(void)
+{
+    if (mixer_started) pcmmix_voice_set(&mixer, ambience_voice, audio_volume(), 1);
 }
 
 void audio_play(audio_event event, float volume, float pitch)
