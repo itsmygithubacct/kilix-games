@@ -22,6 +22,15 @@ incorporate source files from another chess game.
 | `assets/pieces_fight.ppm` | Gemini-generated battle poses using the project sprites as character references | Identity-checked and normalized fight atlas |
 | `assets/effects.ppm` | Original effects study generated with Google Gemini | Chroma-keyed runtime atlas |
 | `assets/boards/*.ppm` | Original Gemini environment concepts, edited with OpenAI image generation | Boards and checker grids removed; center-cleared and normalized to 640x360 PPM |
+| `assets/portraits.ppm` | Six original campaign-general busts generated with OpenAI image generation in a Codex session, using the piece and effect sprites as style references | Point-sampled to 160x160 cells and assembled into a 960x160 atlas |
+| `assets/icons.ppm`, `assets/icons2.ppm` | Sixteen original interface icons generated the same way | Cropped, chroma-keyed to exact `#00FF00`, centered on 64x64 cells, 512x64 atlases |
+| `assets/crest.ppm` | Original title crest generated the same way | Chroma-keyed and centered on a 256x256 canvas |
+
+The portraits, icons and crest have their exact prompts in
+[`assets/prompts.json`](../assets/prompts.json) and their processing steps in
+[`assets/PROVENANCE.md`](../assets/PROVENANCE.md); the matching `.png` files
+beside them are the reviewed sources the PPMs were converted from. None
+contains text: the game draws its own lettering.
 
 The image-generation briefs required original retro pixel art and prohibited
 copied game sprites, screenshots, logos, recognizable copyrighted characters,
@@ -93,6 +102,10 @@ assets/pieces.ppm
 assets/pieces_direction.ppm
 assets/pieces_fight.ppm
 assets/effects.ppm
+assets/portraits.ppm
+assets/icons.ppm
+assets/icons2.ppm
+assets/crest.ppm
 assets/boards/*.ppm
 assets/sfx/*.wav
 assets/music/*.wav
