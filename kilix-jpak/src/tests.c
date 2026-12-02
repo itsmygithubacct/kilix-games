@@ -303,6 +303,41 @@ static void boss_tests(void)
     }
 }
 
+/* The planner-driven bot must finish an opening stage and win a guardian
+ * fight on Normal: a regression net for the AI and for stage flow. */
+static void bot_tests(void)
+{
+    static const struct { int level, limit; const char *what; } runs[] = {
+        {0, 60 * 60, "the bot clears 1-1 within a minute"},
+        {3, 60 * 60, "the bot defeats the Crusher Crane within a minute"},
+        {10, 60 * 90, "the bot clears 3-1 (water and fans) within 90 seconds"},
+    };
+    for (size_t r = 0; r < sizeof runs / sizeof runs[0]; r++) {
+        fresh(77);
+        G.scripted = false;
+        G.demo = true;
+        G.lives = 9;
+        bot_reset();
+        game_start_level(runs[r].level);
+        int t = 0;
+        while (t < runs[r].limit && G.state != GS_RESULTS && G.state != GS_GAMEOVER) {
+            game_tick();
+            t++;
+        }
+        CHECK(G.state == GS_RESULTS, "%s (state %d after %d ticks)", runs[r].what, G.state, t);
+    }
+    /* the bot never fires at nothing: no shots without a target in line */
+    fresh(78);
+    blank_level(60, 30);
+    G.demo = true;
+    G.scripted = false;
+    bot_reset();
+    Input in;
+    memset(&in, 0, sizeof in);
+    bot_think(&in);
+    CHECK(!in.shoot, "the bot holds fire with no enemy in sight");
+}
+
 static void progress_tests(void)
 {
     fresh(3);
@@ -380,6 +415,7 @@ int tests_rules(void)
     physics_tests();
     entity_tests();
     boss_tests();
+    bot_tests();
     progress_tests();
     if (failures) { fprintf(stderr, "FAIL rules-test %d/%d checks failed\n", failures, checks); return 1; }
     printf("PASS rules-test checks=%d\n", checks);
@@ -633,7 +669,7 @@ int tests_render(uint32_t seed)
     ok &= scene("settings");
     G.state = GS_HELP; for (int p = 0; p < 3; p++) {
         G.help_page = p;
-        char name[16]; snprintf(name, sizeof name, "help_%d", p + 1);
+        char name[32]; snprintf(name, sizeof name, "help_%d", p + 1);
         ok &= scene(name);
     }
     G.state = GS_RECORDS; ok &= scene("records");
@@ -651,7 +687,7 @@ int tests_render(uint32_t seed)
     /* bosses mid-fight */
     for (int b = 0; b < BOSS_COUNT; b++) {
         play_to(b * LEVELS_PER_WORLD + 3, 420 + b * 37, true);
-        char name[24]; snprintf(name, sizeof name, "boss_%d", b + 1);
+        char name[32]; snprintf(name, sizeof name, "boss_%d", b + 1);
         ok &= scene(name);
     }
     /* cards and overlays */
@@ -682,7 +718,7 @@ int tests_render(uint32_t seed)
     for (int s = 1; s < 3; s++) {
         if (!render_resize(sizes[s][0], sizes[s][1])) { ok = false; break; }
         play_to(10, 250, true);
-        char name[24]; snprintf(name, sizeof name, "size_%dx%d", sizes[s][0], sizes[s][1]);
+        char name[48]; snprintf(name, sizeof name, "size_%dx%d", sizes[s][0], sizes[s][1]);
         ok &= scene(name);
         G.state = GS_TITLE; G.state_timer = 2;
         snprintf(name, sizeof name, "title_%dx%d", sizes[s][0], sizes[s][1]);
