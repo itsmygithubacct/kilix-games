@@ -19,7 +19,7 @@ def session(binary, data, resume):
     resize(90, 26)
     env = dict(os.environ, XDG_DATA_HOME=data, KITTYFB_SKIP_PROBE="1",
                KILIX_MINESWEEPER_SILENT="1", KITTYFB_TRANSPORT="inline")
-    process = subprocess.Popen([binary], stdin=slave, stdout=slave, stderr=slave, env=env)
+    process = subprocess.Popen([binary,"--seed","811"], stdin=slave, stdout=slave, stderr=slave, env=env)
     stream = bytearray()
     def pump(duration):
         end = time.monotonic() + duration
@@ -63,12 +63,27 @@ with tempfile.TemporaryDirectory() as data:
     binary = sys.argv[1]
     session(binary, data, False)
     journal=Path(data,"kilix-minesweeper","journal-v1")
-    assert journal.stat().st_size>1200
+    def board_snapshot():
+        # The SDK envelope precedes the version-one journal. This checks the
+        # state produced by real terminal events across process boundaries.
+        raw=journal.read_bytes()[16:]
+        version,preset,logic,volume,transport,cw,ch,cm=struct.unpack_from("=8i",raw)
+        w,h,mines,phase,opened,hit,seed=struct.unpack_from("=6iI",raw,32)
+        assert (version,w,h,mines,phase)==(1,9,9,10,1)
+        assert 0<opened<71
+        cover=raw[60+600:60+1200]
+        assert cover[0]==1 and cover[40]==3
+        return raw[32:1260]
+    before=board_snapshot()
     session(binary, data, True)
+    assert board_snapshot()==before
     render=Path(data,"renders")
     subprocess.run([binary,"--render-test",render],check=True)
-    for name, size in (("title",(900,500)),("inlet",(900,500)),("strait",(720,432))):
+    for name, size in (("title",(900,500)),("inlet",(900,500)),("strait",(720,432)),("strike",(900,500)),("complete",(900,500))):
         png=(render/(name+".png")).read_bytes()
         assert png[:8]==b"\x89PNG\r\n\x1a\n" and struct.unpack(">II",png[16:24])==size
-        assert png==(Path(__file__).resolve().parents[1]/"docs"/(name+".png")).read_bytes() or len(png)>10000
-print("Terminal play passed: launch, pointer, reveal, resize, resume, pause, quit and 3 PNG renders.")
+        assert len(png)>10000
+    before={p.name:p.read_bytes() for p in render.glob("*.png")}
+    subprocess.run([binary,"--render-test",render],check=True)
+    assert before=={p.name:p.read_bytes() for p in render.glob("*.png")}
+print("Terminal play passed: launch, pointer, reveal, resize, resume, pause, quit and 5 deterministic PNG renders.")
