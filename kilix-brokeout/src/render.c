@@ -514,7 +514,7 @@ static void draw_ball(const Ball *b)
     float s = G.scale;
     bool fire = G.fireTimer > 0.0f;
     uint32_t glow = fire ? 0xfb923c : 0x38bdf8, mid = fire ? 0xfdba74 : 0x7dd3fc;
-    if (b->attached) {
+    if (b->attached && (G.state == GS_PLAYING || G.state == GS_PAUSED)) {
         float len = 108.0f * s;
         float ex = b->x + sinf(G.launchAngle) * len;
         float ey = b->y - cosf(G.launchAngle) * len;
@@ -829,7 +829,7 @@ static void draw_hud(void)
                    col, 0.9f, 1);
         cxp += cw + 6 * s;
     }
-    if (G.demo) return;
+    if (G.demo || G.state == GS_GAMEOVER || G.state == GS_VICTORY) return;
     const char *help;
     if (G.controller != PLAYER_YOU)
         help = "N take the paddle   P pause   M sound";
@@ -942,7 +942,7 @@ static void draw_title(void)
     } else {
         note = "ARROWS / MOUSE select   LEFT RIGHT change   ENTER choose";
     }
-    note_line(W * 0.5f, py + ph + 12 * s, note, 0xcbd5e1, TS);
+    note_line(W * 0.5f, py + ph + 10 * s + 8.0f * G.scale, note, 0xcbd5e1, TS);
     hint(W * 0.5f, H - 22 * s - 14.0f * (TS - 1), "v1.0   -   M sound   -   idle a while for a demo");
 }
 
@@ -1261,17 +1261,26 @@ static void draw_gameover(bool victory)
     float t = G.stateTimer;
     fill_rect(0, 0, W, H, 0x000000, 0.35f * clampf(t * 3, 0, 1));
     float pw = fminf(W - 40 * s, 460 * s + 80 * (TS - 1));
-    float ph = OVER_ROWS * rh + 110 * s + 16.0f * (TS + 2) + 32.0f * TS;
+    float line = 16.0f * TS;
+    float ph = 18 * s + 16.0f * (TS + 2) + 18 * s     /* title */
+             + (victory ? 14.0f + 10 * s : 0.0f)       /* campaign complete */
+             + line + 10 * s + line + 10 * s + 14.0f   /* score, record, summary */
+             + 22 * s + OVER_ROWS * rh + 14 * s;
     float px, py;
     uint32_t col = victory ? C_GOLD : 0xf87171;
     center_panel(pw, ph, &px, &py, col);
     const char *title = victory ? "VICTORY" : G.mode == MODE_RUSH ? "TIME UP" : "GAME OVER";
-    glow_text(W * 0.5f, py + 16 * s, title, TS + 2, 0xffffff, col, col, clampf(t * 3, 0, 1));
+    glow_text(W * 0.5f, py + 18 * s, title, TS + 2, 0xffffff, col, col, clampf(t * 3, 0, 1));
     char b[96];
-    float y = py + 30 * s + 16 * (TS + 2);
+    float y = py + 18 * s + 16 * (TS + 2) + 18 * s;
+    if (victory) {
+        snprintf(b, sizeof b, "ALL %d LEVELS CLEARED", CAMPAIGN_LEVELS);
+        sr_text_center_in(SR_FONT_COMPACT_7X14, &canvas, W * 0.5f, y, b, 0xfde68a, 1.0f, 1);
+        y += 14.0f + 10 * s;
+    }
     snprintf(b, sizeof b, "FINAL SCORE  %d", G.score);
     text_center(W * 0.5f, y, b, C_TEXT, 1.0f, TS);
-    y += 16.0f * TS + 8 * s;
+    y += line + 10 * s;
     if (G.newRecord && (G.frameCount / 20) % 3)
         text_center(W * 0.5f, y, "NEW BEST!", C_GOLD, 1.0f, TS);
     else if (G.recordRank > 0) {
@@ -1280,10 +1289,10 @@ static void draw_gameover(bool victory)
     } else if (G.assisted) {
         text_center(W * 0.5f, y, "computer-assisted run - not recorded", C_DIMMER, 1.0f, 1);
     }
-    y += 16.0f * TS + 6 * s;
+    y += line + 10 * s;
     snprintf(b, sizeof b, "%s   LEVEL %d   %s", MODE_NAMES[G.mode], G.level, DIFF_NAMES[G.difficulty]);
     sr_text_center_in(SR_FONT_COMPACT_7X14, &canvas, W * 0.5f, y, b, C_DIM, 1.0f, 1);
-    y += 26 * s;
+    y += 14.0f + 22 * s;
     for (int r = 0; r < OVER_ROWS; r++)
         menu_row(W * 0.5f, pw - 60 * s, y + r * rh, items[r], NULL, r == G.overRow, r,
                  t < 0.6f);
@@ -1291,7 +1300,7 @@ static void draw_gameover(bool victory)
 
 static void draw_victory_fx(void)
 {
-    if (G.state != GS_VICTORY || G.headless) return;
+    if (G.state != GS_VICTORY || (G.headless && !G.renderTest)) return;
     float t = G.stateTimer;
     for (int i = 0; i < 6; i++) {
         float ph = fmodf(t * 0.7f + i * 0.37f, 1.6f);

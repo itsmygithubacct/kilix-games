@@ -202,11 +202,16 @@ static int render_test(unsigned seed)
     G.rushTime = 14.0f;
     render_frame();
     dump_ppm("render_rush.ppm");
-    G.player = G.controller = PLAYER_YOU;
-    G.state = GS_VICTORY;
-    G.mode = MODE_CAMPAIGN;
-    G.stateTimer = 1.0f;
-    G.newRecord = true;
+    /* the real way in: clear the last level */
+    G.settings.mode = MODE_CAMPAIGN;
+    G.player = PLAYER_YOU;
+    G.startZone = CAMPAIGN_ZONES - 1;
+    game_start_run();
+    G.level = CAMPAIGN_LEVELS;
+    G.score = 186420;
+    game_force_level_clear();
+    game_advance_level();
+    for (int i = 0; i < 40; i++) game_tick();
     render_frame();
     dump_ppm("render_victory.ppm");
     render_shutdown();
