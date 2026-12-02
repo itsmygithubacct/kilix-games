@@ -9,7 +9,7 @@
 static kittyts_session session;
 static kittyin_gamepads pads;
 static int width, height, vw, vh, ox, oy;
-static uint32_t *scaled;
+static uint32_t *scaled, *previous;
 static bool mouseBurn, padBurn;
 static int mouseSide, stick, vertical;
 
@@ -49,26 +49,57 @@ void term_shutdown(void)
     kittyin_gamepads_close(&pads);
     kittyts_stop(&session);
     free(scaled);
-    scaled = NULL;
+    free(previous);
+    scaled = previous = NULL;
 }
 
 void term_emergency_restore(void) { kittyts_emergency_restore(&session); }
 
 void term_present(const uint8_t *rgba, int w, int h)
 {
-    if (kittyts_check_resize(&session,&width,&height)) {
+    int oldX = kittyts_origin_x(&session), oldY = kittyts_origin_y(&session);
+    if (kittyts_check_resize(&session, &width, &height)) {
         viewport();
         free(scaled);
-        scaled = NULL;
+        free(previous);
+        scaled = previous = NULL;
     }
-    if (w==width && h==height) { kittyts_present(&session,rgba,w,h); return; }
-    if (!scaled) scaled = calloc((size_t)width*height,sizeof *scaled);
-    if (!scaled) return;
-    for (int y=0;y<vh;y++) {
-        const uint32_t *row = (const uint32_t *)rgba + (y*h/vh)*w;
-        for (int x=0;x<vw;x++) scaled[(oy+y)*width+ox+x]=row[x*w/vw];
+    const uint32_t *frame = (const uint32_t *)rgba;
+    size_t bytes = (size_t)width * height * sizeof *frame;
+    if (w != width || h != height) {
+        if (!scaled) scaled = calloc(1, bytes);
+        if (!scaled) return;
+        for (int y = 0; y < vh; y++) {
+            const uint32_t *row = frame + (y * h / vh) * w;
+            for (int x = 0; x < vw; x++) scaled[(oy+y)*width+ox+x] = row[x*w/vw];
+        }
+        frame = scaled;
     }
-    kittyts_present(&session,(uint8_t *)scaled,width,height);
+
+    /* A flight changes small regions of a detailed static plate. Let the
+       kit merge changed tiles and select full frames when those are cheaper. */
+    bool ok;
+    if (!previous || oldX != kittyts_origin_x(&session) || oldY != kittyts_origin_y(&session)) {
+        ok = kittyts_present(&session, (const uint8_t *)frame, width, height);
+        if (!previous) previous = malloc(bytes);
+    } else {
+        kittyfb_rect dirty[48];
+        size_t count = 0;
+        for (int ty = 0; ty < 6; ty++) for (int tx = 0; tx < 8; tx++) {
+            kittyfb_rect r = {tx*width/8, ty*height/6, (tx+1)*width/8, (ty+1)*height/6};
+            for (int y = r.y0; y < r.y1; y++) {
+                int off = y*width+r.x0;
+                if (memcmp(frame+off, previous+off, (size_t)(r.x1-r.x0)*sizeof *frame)) {
+                    dirty[count++] = r;
+                    break;
+                }
+            }
+        }
+        if (!count) return;
+        ok = kittyts_present_damage(&session, (const uint8_t *)frame, width, height, dirty, count);
+    }
+    if (ok && previous) memcpy(previous, frame, bytes);
+    if (!ok && kittyts_failed(&session)) G.quit = true;
 }
 
 int term_read_input(void) { return kittyts_read_input(&session); }

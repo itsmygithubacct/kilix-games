@@ -393,10 +393,11 @@ static void add_thrust_particles(float dirx, float diry, int count)
     }
 }
 
-static void trigger_crash(void)
+static void trigger_crash(const char *reason)
 {
     Lander *l = &G.lander;
     l->crashed = true;
+    G.crashReason = reason;
     G.state = GS_CRASHING;
     G.crashTimer = 0;
     G.screenFlash = 1;
@@ -432,6 +433,8 @@ static void complete_contract(void)
         if (G.expedition && G.level < SITE_COUNT && G.unlocked <= G.level)
             G.unlocked = G.level + 1;
     }
+    sound_loop(SND_THRUST_MAIN, false, 0, 1);
+    sound_loop(SND_THRUST_SIDE, false, 0, 1);
     G.state = GS_LEVEL_COMPLETE;
 }
 
@@ -604,7 +607,7 @@ static void update_playing(void)
         return;
     }
     if (l->x < -l->w || l->x > G.W || l->y > G.H + l->h) {
-        trigger_crash();
+        trigger_crash("Left the survey area");
         return;
     }
 
@@ -622,7 +625,11 @@ static void update_playing(void)
             game_lander_can_land()) {
             land_successfully();
         } else {
-            trigger_crash();
+            const char *reason = !is_over_pad() ? "Touch down inside the beacons" :
+                                 G.extracting ? "Hold thrust until clear" :
+                                 game_lander_speed()>G.maxSafeSpeed ? "Brake earlier on approach" :
+                                 "Level the hull before contact";
+            trigger_crash(reason);
         }
     }
 

@@ -358,6 +358,17 @@ static int route_test(void)
     game_tick();
     if (G.state!=GS_LEVEL_COMPLETE || G.touchBonus || G.reserveBonus || G.score!=G.pad.points) goto fail;
     puts("PASS: fast touchdown below reserve earns only pad points");
+    G.seals=0;
+    G.unlocked=1;
+    G.best=0;
+    game_reset_to_title();
+    G.menuRow=MENU_DEMO;
+    game_handle_key(KEY_ENTER);
+    for (int i=0;i<5400 && G.state==GS_PLAYING;i++) { pilot_tick(); game_tick(); }
+    if (!G.demo || G.state!=GS_LEVEL_COMPLETE || G.seals || G.best || G.unlocked!=1) goto fail;
+    game_handle_key(KEY_ENTER);
+    if (G.state!=GS_TITLE || G.demo) goto fail;
+    puts("PASS: demo lands, leaves records alone and exits on input");
     game_shutdown();
     return 0;
 fail:
@@ -497,7 +508,7 @@ static int run_interactive(void)
                 continue;
             }
             int key = game_key_from_event(&event);
-            if (key < 0 || (heldInput && G.state == GS_PLAYING &&
+            if (key < 0 || (heldInput && !G.demo && G.state == GS_PLAYING &&
                             gameplay_control_key(key))) continue;
             game_handle_key(key);
         }

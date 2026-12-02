@@ -706,14 +706,16 @@ void render_frame(void)
     OX = (int)(sinf(G.frameCount * 12.989f) * shake);
     OY = (int)(cosf(G.frameCount * 9.173f) * shake);
 
-    if (!illustrated) draw_stars();
-    if (!illustrated) draw_earth();
+    if (!illustrated) {
+        draw_stars();
+        draw_earth();
+    }
     if (G.state != GS_TITLE && G.state != GS_CONTROLS) {
-    draw_terrain();
-    draw_landing_guides();
-    draw_particles();
-    draw_flight_vectors();
-    draw_lander();
+        draw_terrain();
+        draw_landing_guides();
+        draw_particles();
+        draw_flight_vectors();
+        draw_lander();
     }
     OX = OY = 0;
 
@@ -723,6 +725,14 @@ void render_frame(void)
     }
 
     switch (G.state) {
+    case GS_CRASHING:
+        if (G.crashReason) {
+            int width=text_width(G.crashReason,1)+24;
+            fill_rect((W-width)/2, H/3, width, 48, 0x082632, .94f);
+            draw_text_center(W/2,H/3+5,"HULL LOST",0xffb087,1,1);
+            draw_text_center(W/2,H/3+25,G.crashReason,0xf8ead5,1,1);
+        }
+        break;
     case GS_TITLE: draw_title(); break;
     case GS_CONTROLS: draw_controls(); break;
     case GS_LEVEL_COMPLETE: draw_level_complete(); break;
