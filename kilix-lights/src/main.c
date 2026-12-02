@@ -187,6 +187,10 @@ static int cmd_input_test(void)
         fprintf(stderr, "input-test: FAIL focus-loss mouse leave\n");
         return 1;
     }
+    if (!input_next(&event) || event.kind != IN_FOCUS_LOST) {
+        fprintf(stderr, "input-test: FAIL focus-loss event\n");
+        return 1;
+    }
 
     /* kitty-input has already converted SGR's one-based reports to zero-based
      * pixels. At 2x, both physical pixels of each logical pixel must map to

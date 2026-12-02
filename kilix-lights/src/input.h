@@ -22,7 +22,8 @@ typedef enum input_kind {
     IN_MOUSE_MOVE,                           /* mx,my updated; button=held|3 */
     IN_MOUSE_DOWN, IN_MOUSE_UP,              /* button 0=L 1=M 2=R           */
     IN_MOUSE_WHEEL,                          /* wheel = +1 up / -1 down      */
-    IN_MOUSE_LEAVE                           /* pointer left the window      */
+    IN_MOUSE_LEAVE,                          /* pointer left the window      */
+    IN_FOCUS_LOST                            /* the terminal lost focus      */
 } input_kind;
 
 typedef struct input_event {

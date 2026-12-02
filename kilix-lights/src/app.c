@@ -1151,6 +1151,15 @@ AppAction app_handle(App *app, const input_event *event)
         app->game.pressed_cell = -1;
         return APP_CONTINUE;
     }
+    if (event->kind == IN_FOCUS_LOST) {
+        /* Switching away mid-puzzle pauses, so the Rush clock stops too. */
+        if (app->screen == SCREEN_PLAY && app->overlay == OVERLAY_NONE &&
+            app->game.mode != MODE_DEMO && !app->game.won) {
+            app->overlay = OVERLAY_PAUSE;
+            app->overlay_focus = 0;
+        }
+        return APP_CONTINUE;
+    }
     if (event->kind != IN_MOUSE_MOVE && event->kind != IN_MOUSE_DOWN &&
         event->kind != IN_MOUSE_UP && event->kind != IN_MOUSE_WHEEL)
         return APP_CONTINUE;
@@ -1520,6 +1529,19 @@ bool app_interaction_selftest(void)
     if (app.rush_solved != 1 || app.rush_score <= 0) return false;
     app_update(&app, 1.0);
     if (app.game.won || app.game.level != 1) return false;
+    /* Losing terminal focus pauses, and a paused clock does not run. */
+    {
+        input_event event;
+        double left = app.rush_left;
+        memset(&event, 0, sizeof event);
+        event.kind = IN_FOCUS_LOST;
+        (void)app_handle(&app, &event);
+        if (app.overlay != OVERLAY_PAUSE) return false;
+        app_update(&app, 5.0);
+        if (app.rush_left != left) return false;
+        send_key(&app, KEY_ESCAPE);
+        if (app.overlay != OVERLAY_NONE) return false;
+    }
     app_update(&app, RUSH_SECONDS + 60.0);
     if (app.screen != SCREEN_RUSH_END || app.progress.rush[0].score == 0u)
         return false;
