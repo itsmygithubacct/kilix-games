@@ -35,6 +35,15 @@ static const kilix_game_audio_cue_spec SFX_SPECS[] = {
 };
 
 static kilix_game_audio audio;
+static bool audio_ready;
+static bool audio_inited;
+static float master_gain = 0.8f;
+static unsigned pitch_state = 0x2545f491u;
+
+void sound_set_volume(int volume)
+{
+    master_gain = (float)clampi(volume, 0, 10) / 10.0f;
+}
 
 bool sound_init(void)
 {
@@ -52,18 +61,32 @@ bool sound_init(void)
     options.cue_spec_count = sizeof SFX_SPECS / sizeof SFX_SPECS[0];
     if (!kilix_game_audio_init(&audio, &options, error, sizeof error))
         return false;
-    return kilix_game_audio_is_running(&audio);
+    audio_inited = true;
+    audio_ready = kilix_game_audio_is_running(&audio);
+    sound_set_volume(G.sound_on ? G.settings.volume : 0);
+    return audio_ready;
 }
 
 void sound_play(SoundId id)
 {
-    if (G.headless || !G.sound_on || (int)id < 0 || id >= SFX_COUNT)
+    if (!audio_ready || G.headless || !G.sound_on || master_gain <= 0.0f ||
+        (int)id < 0 || id >= SFX_COUNT)
         return;
-    (void)kilix_game_audio_play(&audio, (uint32_t)id,
-                                KILIX_GAME_AUDIO_BUS_SFX, 1.0f, 1.0f);
+    /* A little pitch spread keeps repeated cues (menu ticks, hits) lively;
+     * it never touches the rules' RNG. */
+    pitch_state ^= pitch_state << 13;
+    pitch_state ^= pitch_state >> 17;
+    pitch_state ^= pitch_state << 5;
+    float spread = id == SFX_HIT ? 0.12f : id == SFX_MOVE ? 0.05f : 0.0f;
+    float pitch = 1.0f + spread * ((float)(pitch_state & 1023u) / 511.5f - 1.0f);
+    (void)kilix_game_audio_play(&audio, (uint32_t)id, KILIX_GAME_AUDIO_BUS_SFX,
+                                master_gain, pitch);
 }
 
 void sound_shutdown(void)
 {
+    if (!audio_inited)
+        return;
+    audio_inited = audio_ready = false;
     kilix_game_audio_shutdown(&audio);
 }
