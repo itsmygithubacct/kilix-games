@@ -1,41 +1,56 @@
-/* Code-native Kilix pixel art rendered through soft-raster. */
-#include "kilix_jpak.h"
-#include "soft_raster.h"
+/* World rendering: parallax backdrops, cached terrain, animated tiles,
+ * sprites, effects and the integer-scaled presentation.  Everything here
+ * reads the game state and never changes the simulation. */
+#include "render_int.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define PI 3.14159265358979323846f
-
-static sr_canvas logical;
-static sr_canvas backdrop;
+sr_canvas view;
 static sr_canvas screen;
 static uint8_t *framebuffer;
-static int screen_width, screen_height;
-static int offset_x, offset_y;
+static int screen_w, screen_h;
+static int present_scale, present_x, present_y;
+static uint8_t *vignette;
+static int vignette_w, vignette_h;
 
-static const uint32_t theme_primary[10] = {
-    0x22d3ee, 0xf59e0b, 0x4ade80, 0xe879f9, 0x60a5fa,
-    0xfb7185, 0xa78bfa, 0x2dd4bf, 0xfacc15, 0xf8fafc
+/* caches */
+static sr_canvas level_cache;
+static int level_cache_index = -1;
+static unsigned level_generation, level_cache_generation;
+static sr_canvas backdrop[WORLD_COUNT];
+static int backdrop_h[WORLD_COUNT];
+static sr_canvas title_cover;
+static int title_cover_w, title_cover_h;
+static sr_canvas kilix_frames[8][2];
+static bool kilix_ready;
+static sr_canvas enemy_frames[8][2];
+static bool enemies_ready;
+static sr_canvas item_frames[8];
+static bool items_ready;
+static sr_canvas tile_tex[WORLD_COUNT][4];   /* plank uses [2] */
+static sr_canvas tile_quad[WORLD_COUNT][4][4]; /* fill, top, -, back: 2x2 per cell */
+static bool tiles_ready[WORLD_COUNT];
+static sr_canvas boss_cache[BOSS_COUNT][2];
+static int boss_cache_h[BOSS_COUNT];
+static sr_canvas portrait_cache;
+static int portrait_cache_size;
+
+static const Palette PALETTES[WORLD_COUNT] = {
+    /* sky top, sky bottom, fill, dark, rim, back, plat, accent, accent2, liquid, text */
+    {0x1c120e, 0x3b2318, 0x6b4430, 0x2a1910, 0xe8923a, 0x2e1f17, 0xb7793f, 0xfbbf24, 0xf97316, 0xff7a1a, 0xfde68a},
+    {0x0b0b24, 0x1c1846, 0x3a3570, 0x15133a, 0x7ee7f5, 0x1a1840, 0x8b86c9, 0xe879f9, 0x22d3ee, 0xd946ef, 0xc4b5fd},
+    {0x0b2322, 0x18403a, 0x3c6650, 0x173528, 0x9be27a, 0x1a3a30, 0x9c7a4c, 0x4ade80, 0xfacc15, 0x34d399, 0xbbf7d0},
+    {0x14080e, 0x2c1018, 0x463645, 0x1d141d, 0xff6b6b, 0x281a24, 0x9aa1ad, 0xfbbf24, 0xf43f5e, 0xff4fa3, 0xfecaca},
 };
-static const uint32_t theme_secondary[10] = {
-    0x7dd3fc, 0xfdba74, 0x86efac, 0xf0abfc, 0x93c5fd,
-    0xfda4af, 0xc4b5fd, 0x5eead4, 0xfde68a, 0xcbd5e1
-};
-static const uint32_t chapter_void_a[10] = {
-    0x07101d, 0x160c0a, 0x07140f, 0x100b1b, 0x07121c,
-    0x190b08, 0x11081c, 0x061311, 0x171304, 0x10121a
-};
-static const uint32_t chapter_void_b[10] = {
-    0x0b1827, 0x21130d, 0x0b1c15, 0x17102a, 0x0a1d2a,
-    0x26100b, 0x1c0d2d, 0x091d18, 0x242007, 0x1b2230
-};
-static const uint32_t chapter_motif[10] = {
-    0x22d3ee, 0xfb923c, 0x4ade80, 0xe879f9, 0x60a5fa,
-    0xfb7185, 0xc084fc, 0x2dd4bf, 0xfacc15, 0xe2e8f0
-};
+
+const Palette *palette_for(int world)
+{
+    if (world < 0 || world >= WORLD_COUNT) world = 0;
+    return &PALETTES[world];
+}
 
 static uint32_t vhash(uint32_t value)
 {
@@ -44,1212 +59,1462 @@ static uint32_t vhash(uint32_t value)
     return value ^ (value >> 16);
 }
 
-static float unit_hash(uint32_t value)
+static float hash01(uint32_t value)
 {
-    return (vhash(value) >> 8) * (1.0f / 16777216.0f);
+    return (float)(vhash(value) >> 8) * (1.0f / 16777216.0f);
 }
 
-static void rect(float x, float y, float w, float h, uint32_t color, float alpha)
+/* ------------------------------------------------------------ primitives */
+
+void rect(float x, float y, float w, float h, uint32_t color, float alpha)
+{ sr_fill_rect(&view, x, y, w, h, color, alpha); }
+void frame_rect(float x, float y, float w, float h, float l, uint32_t color, float alpha)
+{ sr_stroke_rect(&view, x, y, w, h, l, color, alpha); }
+void rrect(float x, float y, float w, float h, float r, uint32_t color, float alpha)
+{ sr_fill_round_rect(&view, x, y, w, h, r, color, alpha); }
+void rframe(float x, float y, float w, float h, float r, float l, uint32_t color, float alpha)
+{ sr_stroke_round_rect(&view, x, y, w, h, r, l, color, alpha); }
+void circle(float x, float y, float radius, uint32_t color, float alpha)
+{ sr_fill_circle(&view, x, y, radius, color, alpha); }
+void ellipse(float x, float y, float rx, float ry, uint32_t color, float alpha)
+{ sr_fill_ellipse(&view, x, y, rx, ry, color, alpha); }
+void ring(float x, float y, float radius, float width, uint32_t color, float alpha)
+{ sr_ring(&view, x, y, radius, width, color, alpha); }
+void line(float x0, float y0, float x1, float y1, float width, uint32_t color, float alpha)
+{ sr_line(&view, x0, y0, x1, y1, width, color, alpha, 0, 0); }
+void tri(float x0, float y0, float x1, float y1, float x2, float y2, uint32_t color, float alpha)
+{ sr_fill_triangle(&view, x0, y0, x1, y1, x2, y2, color, alpha); }
+void text(float x, float y, const char *s, uint32_t color, float alpha)
+{ sr_text(&view, floorf(x), floorf(y), s, color, alpha, 1); }
+void text_small(float x, float y, const char *s, uint32_t color, float alpha)
+{ sr_text_in(SR_FONT_COMPACT_7X14, &view, floorf(x), floorf(y), s, color, alpha, 1); }
+void text_center(float cx, float y, const char *s, uint32_t color, float alpha)
+{ sr_text(&view, floorf(cx - text_width(s) / 2.0f), floorf(y), s, color, alpha, 1); }
+void text_shadow(float x, float y, const char *s, uint32_t color)
 {
-    sr_fill_rect(&logical, x + offset_x, y + offset_y, w, h, color, alpha);
+    sr_text(&view, floorf(x) + 1, floorf(y) + 1, s, 0x000000, .7f, 1);
+    sr_text(&view, floorf(x), floorf(y), s, color, 1, 1);
+}
+void text_shadow_center(float cx, float y, const char *s, uint32_t color)
+{ text_shadow(cx - text_width(s) / 2.0f, y, s, color); }
+int text_width(const char *s) { return sr_text_width(s, 1); }
+
+void text_big(float cx, float y, const char *s, uint32_t color, int scale)
+{
+    float x = floorf(cx - sr_text_width(s, scale) / 2.0f);
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++)
+            if (dx || dy) sr_text(&view, x + dx * scale, y + dy * scale, s, 0x0b0b12, 1, scale);
+    sr_text(&view, x, y + scale, s, sr_scale_rgb(color, .45f), 1, scale);
+    sr_text(&view, x, y, s, color, 1, scale);
 }
 
-static void outline(float x, float y, float w, float h, float line,
-                    uint32_t color, float alpha)
+void panel(float x, float y, float w, float h, uint32_t edge, float alpha)
 {
-    sr_stroke_rect(&logical, x + offset_x, y + offset_y, w, h, line, color, alpha);
+    rrect(x + 2, y + 3, w, h, 5, 0x000000, .35f * alpha);
+    rrect(x, y, w, h, 5, 0x0c1020, .86f * alpha);
+    rframe(x, y, w, h, 5, 1, edge, .9f * alpha);
+    rframe(x + 2, y + 2, w - 4, h - 4, 4, 1, edge, .18f * alpha);
 }
 
-static void circle(float x, float y, float radius, uint32_t color, float alpha)
+void hotspot(float x, float y, float w, float h, int id)
 {
-    sr_fill_circle(&logical, x + offset_x, y + offset_y, radius, color, alpha);
+    if (G.hotspot_count >= MAX_HOTSPOTS) return;
+    G.hotspots[G.hotspot_count++] = (Hotspot){x, y, w, h, id};
 }
 
-static void ellipse(float x, float y, float rx, float ry, uint32_t color, float alpha)
+void dim(float alpha)
 {
-    sr_fill_ellipse(&logical, x + offset_x, y + offset_y, rx, ry, color, alpha);
+    rect(0, 0, (float)G.view_w, (float)G.view_h, 0x05060c, alpha);
 }
 
-static void ring(float x, float y, float radius, float width, uint32_t color, float alpha)
-{
-    sr_ring(&logical, x + offset_x, y + offset_y, radius, width, color, alpha);
-}
+/* ------------------------------------------------------------ image scaling */
 
-static void line(float x0, float y0, float x1, float y1, float width,
-                 uint32_t color, float alpha)
+/* Supersampled box filter from straight-alpha RGBA into a premultiplied
+ * canvas.  (sx, sy, sw, sh) picks a cell of the source. */
+static bool scale_cell(const uint8_t *rgba, int iw, int ih, int sx, int sy, int sw, int sh,
+                       sr_canvas *out, int dw, int dh, bool flip, bool crisp, bool key_black)
 {
-    sr_line(&logical, x0 + offset_x, y0 + offset_y, x1 + offset_x, y1 + offset_y,
-            width, color, alpha, 0, 0);
-}
-
-static void triangle(float x0, float y0, float x1, float y1, float x2, float y2,
-                     uint32_t color, float alpha)
-{
-    sr_fill_triangle(&logical, x0 + offset_x, y0 + offset_y, x1 + offset_x,
-                     y1 + offset_y, x2 + offset_x, y2 + offset_y, color, alpha);
-}
-
-static void text(float x, float y, const char *value, uint32_t color, int scale)
-{
-    sr_text(&logical, x + offset_x, y + offset_y, value, color, 1.0f, scale);
-}
-
-static void text_shadow(float x, float y, const char *value, uint32_t color, int scale)
-{
-    sr_text_shadow(&logical, x + offset_x, y + offset_y, value, color, 1.0f, scale);
-}
-
-static void text_center(float x, float y, const char *value, uint32_t color, int scale)
-{
-    sr_text_center(&logical, x + offset_x, y + offset_y, value, color, 1.0f, scale);
-}
-
-static void diamond(float cx, float cy, float rx, float ry, uint32_t color, float alpha)
-{
-    triangle(cx, cy - ry, cx + rx, cy, cx, cy + ry, color, alpha);
-    triangle(cx, cy - ry, cx, cy + ry, cx - rx, cy, color, alpha);
-}
-
-static void shape_mark(float cx, float cy, int family, uint32_t color, float alpha)
-{
-    if (family == 0) ring(cx, cy, 3.0f, 1.2f, color, alpha);
-    else if (family == 1) {
-        line(cx, cy - 3, cx + 3, cy + 3, 1, color, alpha);
-        line(cx + 3, cy + 3, cx - 3, cy + 3, 1, color, alpha);
-        line(cx - 3, cy + 3, cx, cy - 3, 1, color, alpha);
-    } else outline(cx - 3, cy - 3, 6, 6, 1, color, alpha);
-}
-
-static uint32_t family_color(int family)
-{
-    static const uint32_t colors[3] = {0x22d3ee, 0xe879f9, 0xfbbf24};
-    return colors[family < 0 ? 0 : family > 2 ? 2 : family];
-}
-
-static void build_backdrop(void)
-{
-    for (int y = 0; y < LOGICAL_H; y++) {
-        float v = (float)y / (LOGICAL_H - 1);
-        uint32_t color = v < .55f
-            ? sr_mix(0x030712, 0x11112b, v / .55f)
-            : sr_mix(0x11112b, 0x240f2b, (v - .55f) / .45f);
-        for (int x = 0; x < LOGICAL_W; x++) {
-            float edge = fabsf((float)x / (LOGICAL_W - 1) - .5f) * 2.0f;
-            backdrop.px[y * LOGICAL_W + x] = 0xff000000u |
-                sr_scale_rgb(color, 1.0f - edge * .33f);
+    sr_canvas_free(out);
+    if (dw <= 0 || dh <= 0 || !sr_canvas_init(out, dw, dh)) return false;
+    const int SS = 4;
+    for (int y = 0; y < dh; y++) {
+        for (int x = 0; x < dw; x++) {
+            float r = 0, g = 0, b = 0, a = 0;
+            for (int j = 0; j < SS; j++) {
+                for (int i = 0; i < SS; i++) {
+                    float fx = ((float)x + (i + .5f) / SS) * sw / dw;
+                    float fy = ((float)y + (j + .5f) / SS) * sh / dh;
+                    int px = sx + (int)fx, py = sy + (int)fy;
+                    if (px < 0 || py < 0 || px >= iw || py >= ih) continue;
+                    const uint8_t *p = rgba + ((size_t)py * (size_t)iw + (size_t)px) * 4;
+                    float pa = p[3] / 255.0f;
+                    if (key_black && p[0] < 14 && p[1] < 14 && p[2] < 14) pa = 0;
+                    r += p[0] * pa; g += p[1] * pa; b += p[2] * pa; a += pa;
+                }
+            }
+            float n = (float)(SS * SS);
+            float alpha = a / n;
+            if (crisp) {
+                float na = alpha < .30f ? 0 : alpha > .70f ? 1 : alpha;
+                if (alpha > 0) { float k = na / alpha; r *= k; g *= k; b *= k; }
+                alpha = na;
+            }
+            uint32_t A = (uint32_t)lrintf(clampf(alpha, 0, 1) * 255);
+            uint32_t R = (uint32_t)lrintf(clampf(r / n, 0, 255));
+            uint32_t Gc = (uint32_t)lrintf(clampf(g / n, 0, 255));
+            uint32_t B = (uint32_t)lrintf(clampf(b / n, 0, 255));
+            int ox = flip ? dw - 1 - x : x;
+            out->px[y * dw + ox] = (A << 24) | (R << 16) | (Gc << 8) | B;
         }
     }
-    for (int i = 0; i < 180; i++) {
-        int x = (int)(unit_hash(1000u + i * 7u) * LOGICAL_W);
-        int y = (int)(unit_hash(2000u + i * 11u) * LOGICAL_H);
-        uint32_t c = (i % 5 == 0) ? 0x67e8f9 : (i % 7 == 0) ? 0xf0abfc : 0x94a3b8;
-        sr_px(&backdrop, x, y, c);
-        if (i % 23 == 0) sr_px(&backdrop, x + 1, y, c);
+    return true;
+}
+
+static void build_sprite_caches(void)
+{
+    int w, h;
+    const uint8_t *px;
+    if (!kilix_ready && (px = art_pixels(ART_KILIX, &w, &h)) && w >= 8 * 16) {
+        int cell = w / 8;
+        for (int f = 0; f < 8; f++)
+            for (int o = 0; o < 2; o++)
+                scale_cell(px, w, h, f * cell, 0, cell, h, &kilix_frames[f][o], 26, 26, o == 1, true, false);
+        kilix_ready = true;
     }
+    if (!enemies_ready && (px = art_pixels(ART_ENEMIES, &w, &h)) && w >= 8 * 16) {
+        int cell = w / 8;
+        for (int f = 0; f < 8; f++)
+            for (int o = 0; o < 2; o++)
+                scale_cell(px, w, h, f * cell, 0, cell, h, &enemy_frames[f][o], 24, 24, o == 1, true, false);
+        enemies_ready = true;
+    }
+    if (!items_ready && (px = art_pixels(ART_ITEMS, &w, &h)) && w >= 8 * 8) {
+        int cell = w / 8;
+        for (int f = 0; f < 8; f++)
+            scale_cell(px, w, h, f * cell, 0, cell, h, &item_frames[f], 16, 16, false, true, false);
+        items_ready = true;
+    }
+    for (int world = 0; world < WORLD_COUNT; world++) {
+        if (tiles_ready[world]) continue;
+        if (!(px = art_pixels(ART_TILES1 + world, &w, &h)) || w < 4 * 16) continue;
+        int cell = w / 4;
+        /* each texture cell spans 2x2 tiles, so its pixel clusters survive */
+        for (int t = 0; t < 4; t++) {
+            if (t == 2) {
+                scale_cell(px, w, h, t * cell, 0, cell, h, &tile_tex[world][t], 16, 16, false, true, true);
+                continue;
+            }
+            sr_canvas big = {0};
+            if (!scale_cell(px, w, h, t * cell, 0, cell, h, &big, 32, 32, false, false, false)) continue;
+            for (int q = 0; q < 4; q++) {
+                sr_canvas *dst = &tile_quad[world][t][q];
+                sr_canvas_free(dst);
+                if (!sr_canvas_init(dst, 16, 16)) continue;
+                int ox = (q & 1) * 16, oy = (q >> 1) * 16;
+                for (int yy = 0; yy < 16; yy++)
+                    memcpy(dst->px + yy * 16, big.px + (oy + yy) * 32 + ox, 16 * 4);
+            }
+            sr_canvas_free(&big);
+        }
+        tiles_ready[world] = true;
+    }
+}
+
+static void build_backdrop(int world)
+{
+    int target = (int)(G.view_h * 1.18f);
+    if (backdrop_h[world] == target && backdrop[world].px) return;
+    int w, h;
+    const uint8_t *px = art_pixels(ART_BG1 + world, &w, &h);
+    if (!px) return;
+    int dw = w * target / h;
+    scale_cell(px, w, h, 0, 0, w, h, &backdrop[world], dw, target, false, false, false);
+    backdrop_h[world] = target;
+}
+
+static void build_title_cover(void)
+{
+    if (title_cover.px && title_cover_w == G.view_w && title_cover_h == G.view_h) return;
+    int w, h;
+    const uint8_t *px = art_pixels(ART_TITLE, &w, &h);
+    if (!px) return;
+    /* cover: crop the source to the view aspect */
+    float va = (float)G.view_w / (float)G.view_h, ia = (float)w / (float)h;
+    int sx = 0, sy = 0, sw = w, sh = h;
+    if (ia > va) { sw = (int)(h * va); sx = (w - sw) / 2; }
+    else { sh = (int)(w / va); sy = (h - sh) / 2; }
+    scale_cell(px, w, h, sx, sy, sw, sh, &title_cover, G.view_w, G.view_h, false, false, false);
+    title_cover_w = G.view_w; title_cover_h = G.view_h;
+}
+
+void draw_art_cover(int art, float alpha, float parallax_x)
+{
+    (void)parallax_x;
+    if (art == ART_TITLE) {
+        build_title_cover();
+        if (title_cover.px) { sr_blit_alpha(&view, &title_cover, 0, 0, alpha); return; }
+    } else if (art >= ART_BG1 && art <= ART_BG4) {
+        int world = art - ART_BG1;
+        build_backdrop(world);
+        if (backdrop[world].px) {
+            int bw = backdrop[world].w;
+            int ox = (int)(G.view_w - bw) / 2;
+            int oy = (int)(G.view_h - backdrop[world].h) / 2;
+            sr_blit_alpha(&view, &backdrop[world], ox, oy, alpha);
+            if (ox > 0) {
+                sr_blit_alpha(&view, &backdrop[world], ox - bw, oy, alpha);
+                sr_blit_alpha(&view, &backdrop[world], ox + bw, oy, alpha);
+            }
+            return;
+        }
+    }
+    /* procedural fallback */
+    const Palette *pal = palette_for(art >= ART_BG1 && art <= ART_BG4 ? art - ART_BG1 : 1);
+    for (int y = 0; y < G.view_h; y += 2)
+        rect(0, (float)y, (float)G.view_w, 2, sr_mix(pal->sky_top, pal->sky_bottom,
+             (float)y / (float)G.view_h), alpha);
+}
+
+bool draw_boss_art(int type, float cx, float bottom, float height, bool flip,
+                   float alpha, uint32_t tint, float tint_alpha)
+{
+    if (type < 0 || type >= BOSS_COUNT) return false;
+    int target = (int)height;
+    if (boss_cache_h[type] != target || !boss_cache[type][0].px) {
+        int w, h;
+        const uint8_t *px = art_pixels(ART_BOSS1 + type, &w, &h);
+        if (!px) return false;
+        for (int o = 0; o < 2; o++)
+            scale_cell(px, w, h, 0, 0, w, h, &boss_cache[type][o], target, target, o == 1, true, false);
+        boss_cache_h[type] = target;
+    }
+    const sr_canvas *c = &boss_cache[type][flip ? 1 : 0];
+    int x = (int)lroundf(cx - c->w / 2.0f), y = (int)lroundf(bottom - c->h);
+    sr_blit_alpha(&view, c, x, y, alpha);
+    if (tint_alpha > 0) sr_blit_tint(&view, c, x, y, tint, tint_alpha);
+    return true;
+}
+
+bool draw_portrait(float cx, float cy, float size, float alpha)
+{
+    int target = (int)size;
+    if (portrait_cache_size != target || !portrait_cache.px) {
+        int w, h;
+        const uint8_t *px = art_pixels(ART_PORTRAIT, &w, &h);
+        if (!px) return false;
+        scale_cell(px, w, h, 0, 0, w, h, &portrait_cache, target, target, false, false, false);
+        portrait_cache_size = target;
+    }
+    sr_blit_alpha(&view, &portrait_cache, (int)(cx - target / 2.0f), (int)(cy - target / 2.0f), alpha);
+    return true;
+}
+
+/* ------------------------------------------------------------ Kilix */
+
+static void kilix_fallback(float x, float y, int facing, int pose, float anim, float s)
+{
+    /* x, y: top-left of a 24x24 box */
+    float f = facing >= 0 ? 1.0f : -1.0f;
+    float cx = x + 12 * s;
+    float step = (pose >= 1 && pose <= 4) ? sinf(anim) : 0;
+    float by = y + 4 * s;
+    uint32_t orange = 0xf28a2e, dark = 0x7c2d12, cream = 0xf3e5c9, teal = 0x0f766e;
+    /* jetpack */
+    rrect(cx - f * 9 * s - 3 * s, by + 8 * s, 6 * s, 9 * s, 2 * s, 0x7e3fbf, 1);
+    rect(cx - f * 9 * s - 2 * s, by + 9 * s, 2 * s, 6 * s, 0xb68cf0, 1);
+    if (pose == 7) {
+        tri(cx - f * 9 * s - 3 * s, by + 17 * s, cx - f * 9 * s + 3 * s, by + 17 * s,
+            cx - f * 9 * s, by + (24 + sinf(anim * 3) * 2) * s, 0xfb923c, 1);
+        circle(cx - f * 9 * s, by + 19 * s, 2 * s, 0xfef08a, 1);
+    }
+    /* tail */
+    line(cx - f * 4 * s, by + 15 * s, cx - f * 11 * s, by + (11 + sinf(anim * .8f) * 2) * s,
+         2 * s, orange, 1);
+    /* legs */
+    rect(cx - 5 * s + step * 2 * s, by + 15 * s, 4 * s, 4 * s, 0x22d3ee, 1);
+    rect(cx + 1 * s - step * 2 * s, by + 15 * s, 4 * s, 4 * s, 0x22d3ee, 1);
+    /* body suit */
+    rrect(cx - 6 * s, by + 8 * s, 12 * s, 9 * s, 3 * s, cream, 1);
+    rect(cx - 6 * s, by + 11 * s, 12 * s, 2 * s, teal, 1);
+    /* head */
+    circle(cx + f * 1 * s, by + 4 * s, 7 * s, dark, 1);
+    circle(cx + f * 1 * s, by + 4 * s, 6.3f * s, orange, 1);
+    tri(cx - 5 * s, by - 0 * s, cx - 4 * s, by - 6 * s, cx - 0 * s, by - 2 * s, orange, 1);
+    tri(cx + 2 * s, by - 2 * s, cx + 6 * s, by - 6 * s, cx + 7 * s, by + 0 * s, orange, 1);
+    ellipse(cx + f * 3 * s, by + 6 * s, 3 * s, 2 * s, cream, 1);
+    rect(cx - 5 * s + f * 2 * s, by + 1 * s, 9 * s, 3 * s, 0x134e4a, 1);
+    rect(cx - 3 * s + f * 3 * s, by + 1.6f * s, 5 * s, 1.6f * s, 0x67e8f9, 1);
+}
+
+void draw_kilix_at(float x, float y, int facing, int pose, float anim, float squash, float scale)
+{
+    build_sprite_caches();
+    if (kilix_ready && pose >= 0 && pose < 8) {
+        const sr_canvas *c = &kilix_frames[pose][facing < 0 ? 1 : 0];
+        float w = c->w * scale * (1 + squash * .6f), h = c->h * scale * (1 - squash);
+        int dx = (int)lroundf(x + 12 * scale - w / 2), dy = (int)lroundf(y + 24 * scale - h);
+        if (fabsf(squash) < .02f && fabsf(scale - 1) < .01f) sr_blit_alpha(&view, c, dx, dy, 1);
+        else sr_blit_scaled(&view, c, dx, dy, (int)lroundf(w), (int)lroundf(h), 1);
+        return;
+    }
+    kilix_fallback(x, y, facing, pose, anim, scale);
+}
+
+static int kilix_pose(const Player *p)
+{
+    if (p->jetting) return 7;
+    if (!p->grounded && !p->in_water) return p->vy < 0 ? 5 : 6;
+    if (p->in_water && !p->grounded) return (int)(p->anim * .5f) % 2 ? 5 : 6;
+    if (fabsf(p->vx) > 12) return 1 + ((int)(p->anim * .9f) & 3);
+    return 0;
+}
+
+/* ------------------------------------------------------------ icons */
+
+bool draw_item_icon(int item, float cx, float cy, float size, float alpha)
+{
+    build_sprite_caches();
+    if (!items_ready || item < 0 || item >= 8) return false;
+    const sr_canvas *c = &item_frames[item];
+    if ((int)size == c->w) sr_blit_alpha(&view, c, (int)lroundf(cx - c->w / 2.0f), (int)lroundf(cy - c->h / 2.0f), alpha);
+    else sr_blit_scaled(&view, c, (int)lroundf(cx - size / 2), (int)lroundf(cy - size / 2),
+                        (int)size, (int)size, alpha);
+    return true;
+}
+
+void draw_heart(float x, float y, bool full, float scale)
+{
+    float s = scale;
+    uint32_t c = full ? 0xf43f5e : 0x3f3f46;
+    circle(x + 2.5f * s, y + 2.5f * s, 2.6f * s, c, 1);
+    circle(x + 6.5f * s, y + 2.5f * s, 2.6f * s, c, 1);
+    tri(x - .1f * s, y + 3.2f * s, x + 9.1f * s, y + 3.2f * s, x + 4.5f * s, y + 8.5f * s, c, 1);
+    if (full) circle(x + 2.2f * s, y + 2 * s, .9f * s, 0xfecdd3, .9f);
+}
+
+void draw_relic_icon(float cx, float cy, float r, bool found)
+{
+    if (found && draw_item_icon(1, cx, cy, r * 2.4f, 1)) return;
+    uint32_t c = found ? 0xfacc15 : 0x52525b;
+    float xs[10], ys[10];
+    for (int i = 0; i < 10; i++) {
+        float a = -PI / 2 + i * PI / 5;
+        float rr = (i & 1) ? r * .45f : r;
+        xs[i] = cx + cosf(a) * rr; ys[i] = cy + sinf(a) * rr;
+    }
+    sr_fill_polygon(&view, xs, ys, 10, c, 1);
+    if (found) circle(cx, cy, r * .3f, 0xfff7c2, 1);
+}
+
+void draw_bolt_icon(float cx, float cy, float r)
+{
+    if (draw_item_icon(0, cx, cy, r * 2.6f, 1)) return;
+    float xs[6], ys[6];
+    for (int i = 0; i < 6; i++) {
+        xs[i] = cx + cosf(i * PI / 3) * r;
+        ys[i] = cy + sinf(i * PI / 3) * r;
+    }
+    sr_fill_polygon(&view, xs, ys, 6, 0xeab308, 1);
+    circle(cx, cy, r * .42f, 0x713f12, 1);
+}
+
+/* ------------------------------------------------------------ enemies */
+
+static void enemy_fallback(int kind, float cx, float cy, float s, int facing, float t)
+{
+    float f = facing >= 0 ? 1.0f : -1.0f;
+    switch (kind) {
+    case E_CRAWLER:
+        rrect(cx - 7 * s, cy - 3 * s, 14 * s, 8 * s, 3 * s, 0x9a5b2e, 1);
+        rect(cx - 7 * s, cy + 4 * s, 14 * s, 3 * s, 0x27272a, 1);
+        circle(cx + f * 3 * s, cy, 2.2f * s, 0xfde047, 1);
+        break;
+    case E_HOPPER:
+        ellipse(cx, cy, 7 * s, 5.5f * s, 0x6b8f71, 1);
+        circle(cx + f * 3 * s, cy - 2 * s, 1.8f * s, 0xef4444, 1);
+        line(cx - 4 * s, cy + 4 * s, cx - 6 * s, cy + 7 * s, 1.5f * s, 0x3f3f46, 1);
+        line(cx + 4 * s, cy + 4 * s, cx + 6 * s, cy + 7 * s, 1.5f * s, 0x3f3f46, 1);
+        break;
+    case E_TURRET:
+        ellipse(cx, cy + 1 * s, 7 * s, 5 * s, 0x64748b, 1);
+        line(cx, cy - 1 * s, cx + f * 9 * s, cy - 3 * s, 3 * s, 0x334155, 1);
+        circle(cx, cy - 1 * s, 2 * s, 0xef4444, 1);
+        break;
+    case E_BAT:
+        tri(cx, cy, cx - 9 * s, cy - 4 * s + sinf(t * 18) * 3 * s, cx - 3 * s, cy + 3 * s, 0x7c3aed, 1);
+        tri(cx, cy, cx + 9 * s, cy - 4 * s + sinf(t * 18) * 3 * s, cx + 3 * s, cy + 3 * s, 0x7c3aed, 1);
+        circle(cx, cy, 4 * s, 0x4c1d95, 1);
+        circle(cx - 1.5f * s, cy - 1 * s, 1 * s, 0x67e8f9, 1);
+        circle(cx + 1.5f * s, cy - 1 * s, 1 * s, 0x67e8f9, 1);
+        break;
+    case E_SPORE:
+        for (int i = 0; i < 8; i++) {
+            float a = i * PI / 4 + t;
+            line(cx, cy, cx + cosf(a) * 8 * s, cy + sinf(a) * 8 * s, 1.2f * s, 0x86efac, 1);
+        }
+        circle(cx, cy, 5.5f * s, 0xf472b6, 1);
+        circle(cx - 1.5f * s, cy - 1.5f * s, 1.5f * s, 0xfbcfe8, 1);
+        break;
+    case E_BEETLE:
+        ellipse(cx, cy, 9 * s, 5.5f * s, 0xb08d3c, 1);
+        line(cx - 8 * s, cy, cx + 8 * s, cy, 1, 0x5b4a1e, 1);
+        circle(cx + f * 8 * s, cy + 1 * s, 2.5f * s, 0x3f3f46, 1);
+        break;
+    case E_SENTINEL:
+        circle(cx, cy, 7 * s, 0x52525b, 1);
+        circle(cx, cy, 5.5f * s, 0x71717a, 1);
+        circle(cx, cy, 2.6f * s, 0xef4444, 1);
+        break;
+    case E_DRIPPER:
+        tri(cx - 5 * s, cy - 7 * s, cx + 5 * s, cy - 7 * s, cx, cy + 8 * s, 0xa78bfa, 1);
+        tri(cx - 2 * s, cy - 7 * s, cx + 1 * s, cy - 7 * s, cx - 1 * s, cy + 3 * s, 0xe9d5ff, .8f);
+        break;
+    default:
+        circle(cx, cy, 6 * s, 0xef4444, 1);
+        break;
+    }
+}
+
+static int enemy_cell(int kind)
+{
+    switch (kind) {
+    case E_CRAWLER: return 0;
+    case E_HOPPER: return 1;
+    case E_TURRET: return 2;
+    case E_BAT: return 3;
+    case E_SPORE: return 4;
+    case E_BEETLE: return 5;
+    case E_SENTINEL: return 6;
+    case E_DRIPPER: return 7;
+    default: return -1;
+    }
+}
+
+void draw_enemy_icon(int kind, float cx, float cy, float size)
+{
+    build_sprite_caches();
+    int cell = enemy_cell(kind);
+    if (enemies_ready && cell >= 0) {
+        const sr_canvas *c = &enemy_frames[cell][0];
+        sr_blit_scaled(&view, c, (int)(cx - size / 2), (int)(cy - size / 2), (int)size, (int)size, 1);
+        return;
+    }
+    enemy_fallback(kind, cx, cy, size / 18.0f, 1, G.scene_time);
+}
+
+static void draw_enemy(const Entity *e, float ox, float oy)
+{
+    float cx = e->x + e->w / 2 - ox, cy = e->y + e->h / 2 - oy;
+    if (cx < -30 || cy < -30 || cx > G.view_w + 30 || cy > G.view_h + 30) return;
+    int facing = e->vx < 0 ? -1 : 1;
+    if (e->kind == E_TURRET || e->kind == E_SENTINEL || e->kind == E_HOPPER) {
+        float px = G.player.x + PW / 2 - ox;
+        facing = px < cx ? -1 : 1;
+    }
+    float t = e->t2;
+    float size = 22, bob = 0, sx = 1, sy = 1;
+    switch (e->kind) {
+    case E_CRAWLER: size = 18; bob = (sinf(t * 14) > 0) ? -.5f : 0; break;
+    case E_HOPPER: size = 20; if (e->state == 1) { sx = 1.15f; sy = .8f; } else if (!e->grounded && e->vy < 0) { sx = .85f; sy = 1.15f; } break;
+    case E_TURRET: size = 20; break;
+    case E_BAT: size = 20; bob = e->state == 0 ? 0 : sinf(t * 10) * 1.5f; break;
+    case E_SPORE: size = 20; sx = sy = 1 + sinf(t * 4) * .06f; break;
+    case E_BEETLE: size = 24; bob = (sinf(t * 10) > 0) ? -.5f : 0; break;
+    case E_SENTINEL: size = 20; bob = sinf(t * 3) * 1.5f; break;
+    case E_DRIPPER: size = 18; if (e->state == 1) cx += sinf(t * 60) * 1.2f; break;
+    default: break;
+    }
+    if (e->kind == E_DRIPPER && e->state == 3) return;
+    /* tells */
+    if ((e->kind == E_TURRET || e->kind == E_SENTINEL) && e->state == 1)
+        circle(cx, cy - 2, 7 + sinf(G.scene_time * 30) * 1.5f, 0xef4444, .25f);
+    build_sprite_caches();
+    int cell = enemy_cell(e->kind);
+    float w = size * sx, h = size * sy;
+    float bottom = e->y + e->h - oy + 1;
+    float top = bottom - h;
+    if (e->kind == E_BAT || e->kind == E_SPORE || e->kind == E_SENTINEL) top = cy - h / 2;
+    if (e->kind == E_DRIPPER) top = e->y - oy - 2;
+    if (e->kind == E_TURRET && e->dir < 0) top = e->y - oy - 3;
+    top += bob;
+    bool ceiling = e->kind == E_TURRET && e->dir < 0;
+    if (enemies_ready && cell >= 0) {
+        const sr_canvas *c = &enemy_frames[cell][facing < 0 ? 1 : 0];
+        int dx = (int)lroundf(cx - w / 2), dy = (int)lroundf(top);
+        if (ceiling) {
+            sr_blit_transformed(&view, c, dx, dy, SR_TRANSFORM_FLIP_VERTICAL, 1, false, 0);
+        } else if (fabsf(w - c->w) < .5f && fabsf(h - c->h) < .5f) {
+            sr_blit_alpha(&view, c, dx, dy, 1);
+        } else {
+            sr_blit_scaled(&view, c, dx, dy, (int)lroundf(w), (int)lroundf(h), 1);
+        }
+        if (e->flash > 0) sr_blit_scaled(&view, c, dx, dy, (int)lroundf(w), (int)lroundf(h), 0),
+                          sr_blit_tint(&view, c, dx, dy, 0xffffff, .85f);
+        if (e->stun > 0) for (int i = 0; i < 3; i++) {
+            float a = G.scene_time * 8 + i * 2.1f;
+            circle(cx + cosf(a) * 7, top - 2 + sinf(a) * 2, 1, 0xfde047, .9f);
+        }
+    } else {
+        enemy_fallback(e->kind, cx, top + h / 2, size / 18.0f, facing, t);
+        if (e->flash > 0) circle(cx, top + h / 2, size * .45f, 0xffffff, .6f);
+    }
+}
+
+/* ------------------------------------------------------------ terrain cache */
+
+static bool solidish(const Level *L, int x, int y)
+{
+    int t = phys_tile(L, x, y);
+    return t == T_SOLID || t == T_CRACKED || t == T_FAKE || t == T_CONV_L || t == T_CONV_R ||
+           t == T_FAN || t == T_LASER || t == T_SPRING;
+}
+
+static void cache_rect(sr_canvas *c, float x, float y, float w, float h, uint32_t col, float a)
+{ sr_fill_rect(c, x, y, w, h, col, a); }
+
+static void paint_solid(sr_canvas *c, const Level *L, int x, int y, float bx, float by, float alpha)
+{
+    const Palette *pal = palette_for(L->world);
+    bool top_open = !solidish(L, x, y - 1) && y > 0;
+    if (tiles_ready[L->world]) {
+        int q = (x & 1) + ((y & 1) << 1);
+        if (top_open) q = x & 1;
+        else if (!solidish(L, x, y - 1) || !solidish(L, x, y - 2)) q = (x & 1) + 2;
+        sr_blit_alpha(c, &tile_quad[L->world][top_open ? 1 : 0][q], (int)bx, (int)by, alpha);
+    } else {
+        uint32_t base = sr_mix(pal->fill, pal->dark, hash01((uint32_t)(x * 31 + y * 17)) * .35f);
+        cache_rect(c, bx, by, 16, 16, base, alpha);
+        for (int i = 0; i < 3; i++) {
+            uint32_t h = vhash((uint32_t)(x * 92821 + y * 68917 + i));
+            cache_rect(c, bx + (float)(h % 14), by + (float)((h >> 8) % 14), 2, 1,
+                       sr_mix(pal->fill, 0xffffff, .12f), alpha);
+        }
+        if ((x + y) % 2 == 0) cache_rect(c, bx, by + 15, 16, 1, pal->dark, .5f * alpha);
+        if (top_open) {
+            cache_rect(c, bx, by, 16, 3, pal->rim, alpha);
+            cache_rect(c, bx, by + 3, 16, 1, pal->dark, .5f * alpha);
+        }
+    }
+    if (!solidish(L, x - 1, y)) cache_rect(c, bx, by, 1, 16, pal->dark, .8f * alpha);
+    if (!solidish(L, x + 1, y)) cache_rect(c, bx + 15, by, 1, 16, pal->dark, .8f * alpha);
+    if (!solidish(L, x, y + 1) && y + 1 < L->h) cache_rect(c, bx, by + 14, 16, 2, pal->dark, .7f * alpha);
+}
+
+static void paint_spikes(sr_canvas *c, int world, float bx, float by, bool up)
+{
+    const Palette *pal = palette_for(world);
+    uint32_t col = world == 1 ? 0xc4b5fd : world == 2 ? 0x84cc16 : 0xcbd5e1;
+    for (int i = 0; i < 4; i++) {
+        float x0 = bx + i * 4.0f;
+        if (up) {
+            sr_fill_triangle(c, x0, by + 16, x0 + 4, by + 16, x0 + 2, by + 7, col, 1);
+            sr_fill_triangle(c, x0 + 2, by + 16, x0 + 4, by + 16, x0 + 2, by + 7, sr_scale_rgb(col, .6f), 1);
+        } else {
+            sr_fill_triangle(c, x0, by, x0 + 4, by, x0 + 2, by + 9, col, 1);
+            sr_fill_triangle(c, x0 + 2, by, x0 + 4, by, x0 + 2, by + 9, sr_scale_rgb(col, .6f), 1);
+        }
+    }
+    (void)pal;
+}
+
+static void paint_thorns(sr_canvas *c, const Level *L, int x, int y, float bx, float by)
+{
+    bool open_top = phys_tile(L, x, y - 1) != T_THORN;
+    float top = open_top ? by + 6 : by;
+    /* a tangle of dark stems */
+    sr_fill_rect(c, bx, top + 2, 16, by + 16 - top - 2, 0x1a2e12, 1);
+    for (int i = 0; i < 3; i++) {
+        uint32_t h = vhash((uint32_t)(x * 131 + y * 71 + i));
+        float x0 = bx + (float)(h % 16), x1 = bx + (float)((h >> 8) % 16);
+        sr_line(c, x0, by + 16, x1, top + 2, 2.0f, 0x2f4f1a, 1, 0, 0);
+        sr_line(c, x0, by + 16, x1, top + 2, .8f, 0x4d7c0f, 1, 0, 0);
+    }
+    if (open_top) {
+        /* a crown of hooked thorns along the top */
+        for (int i = 0; i < 4; i++) {
+            float tx = bx + 2 + i * 4.0f + (float)(vhash((uint32_t)(x * 17 + i)) % 2);
+            sr_fill_triangle(c, tx - 2, top + 4, tx + 2, top + 4, tx, top - 4, 0x65a30d, 1);
+            sr_fill_triangle(c, tx - .6f, top + 2, tx + .6f, top + 2, tx, top - 4, 0xfda4af, 1);
+        }
+        sr_fill_rect(c, bx, top + 2, 16, 2, 0x3f6212, 1);
+    } else {
+        for (int i = 0; i < 2; i++) {
+            uint32_t h = vhash((uint32_t)(x * 7 + y * 13 + i));
+            float tx = bx + 3 + (float)(h % 10), ty = by + 3 + (float)((h >> 6) % 10);
+            sr_fill_triangle(c, tx - 1.5f, ty, tx + 1.5f, ty, tx, ty - 3, 0xfda4af, 1);
+        }
+    }
+}
+
+static void build_level_cache(void)
+{
+    const Level *L = &G.level;
+    int w = L->w * TILE, h = L->h * TILE;
+    if (!level_cache.px || level_cache.w != w || level_cache.h != h) {
+        sr_canvas_free(&level_cache);
+        if (!sr_canvas_init(&level_cache, w, h)) return;
+    } else {
+        memset(level_cache.px, 0, (size_t)w * (size_t)h * 4);
+    }
+    build_sprite_caches();
+    const Palette *pal = palette_for(L->world);
+    sr_canvas *c = &level_cache;
+    for (int y = 0; y < L->h; y++) {
+        for (int x = 0; x < L->w; x++) {
+            int t = L->t[y][x];
+            float bx = (float)(x * TILE), by = (float)(y * TILE);
+            switch (t) {
+            case T_BACK:
+                if (tiles_ready[L->world])
+                    sr_blit_alpha(c, &tile_quad[L->world][3][(x & 1) + ((y & 1) << 1)], (int)bx, (int)by, 1);
+                else {
+                    cache_rect(c, bx, by, 16, 16, pal->back, 1);
+                    cache_rect(c, bx, by, 16, 1, sr_mix(pal->back, 0xffffff, .06f), 1);
+                    cache_rect(c, bx, by, 1, 16, sr_mix(pal->back, 0x000000, .3f), 1);
+                }
+                break;
+            case T_SOLID:
+                paint_solid(c, L, x, y, bx, by, 1);
+                break;
+            case T_PLATFORM:
+                if (tiles_ready[L->world]) {
+                    /* the plank cell's middle band, lifted to the top */
+                    sr_canvas *p = &tile_tex[L->world][2];
+                    for (int yy = 0; yy < 7; yy++)
+                        for (int xx = 0; xx < 16; xx++) {
+                            uint32_t v = p->px[(yy + 5) * 16 + xx];
+                            if (v >> 24) c->px[(size_t)(by + yy) * (size_t)w + (size_t)(bx + xx)] = v;
+                        }
+                } else {
+                    cache_rect(c, bx, by, 16, 5, pal->plat, 1);
+                    cache_rect(c, bx, by, 16, 1, sr_mix(pal->plat, 0xffffff, .35f), 1);
+                    cache_rect(c, bx, by + 4, 16, 1, sr_scale_rgb(pal->plat, .5f), 1);
+                    sr_line(c, bx + 2, by + 5, bx + 6, by + 9, 1, sr_scale_rgb(pal->plat, .6f), .8f, 0, 0);
+                    sr_line(c, bx + 14, by + 5, bx + 10, by + 9, 1, sr_scale_rgb(pal->plat, .6f), .8f, 0, 0);
+                }
+                break;
+            case T_SPIKE_UP: paint_spikes(c, L->world, bx, by, true); break;
+            case T_SPIKE_DOWN: paint_spikes(c, L->world, bx, by, false); break;
+            case T_THORN: paint_thorns(c, L, x, y, bx, by); break;
+            case T_LASER:
+                cache_rect(c, bx + 1, by, 14, 10, 0x334155, 1);
+                cache_rect(c, bx + 3, by + 10, 10, 3, 0x1e293b, 1);
+                cache_rect(c, bx + 1, by, 14, 2, 0x64748b, 1);
+                break;
+            case T_FAN:
+                cache_rect(c, bx, by + 2, 16, 14, 0x334155, 1);
+                cache_rect(c, bx, by + 2, 16, 2, 0x94a3b8, 1);
+                for (int i = 0; i < 4; i++) cache_rect(c, bx + 2 + i * 4, by + 6, 2, 8, 0x0f172a, 1);
+                break;
+            case T_SPRING:
+                cache_rect(c, bx + 1, by + 10, 14, 6, 0x475569, 1);
+                cache_rect(c, bx + 1, by + 10, 14, 1, 0x94a3b8, 1);
+                break;
+            default:
+                break;
+            }
+        }
+    }
+    level_cache_index = L->index;
+    level_cache_generation = level_generation;
+}
+
+void render_level_changed(void)
+{
+    level_generation++;
+}
+
+/* ------------------------------------------------------------ dynamic tiles */
+
+static void draw_dynamic_tiles(float ox, float oy, int x0, int y0, int x1, int y1)
+{
+    const Level *L = &G.level;
+    const Palette *pal = palette_for(L->world);
+    float t = G.scene_time;
+    for (int y = y0; y <= y1; y++) {
+        for (int x = x0; x <= x1; x++) {
+            int k = phys_tile(L, x, y);
+            if (y < 0 || y >= L->h || x < 0 || x >= L->w) continue;
+            float bx = x * TILE - ox, by = y * TILE - oy;
+            switch (k) {
+            case T_CRACKED:
+                if (G.ts.state[y][x] == 2) break;
+                paint_solid(&view, L, x, y, bx, by, 1);
+                line(bx + 3, by + 2, bx + 8, by + 8, 1, pal->dark, 1);
+                line(bx + 8, by + 8, bx + 6, by + 14, 1, pal->dark, 1);
+                line(bx + 8, by + 8, bx + 13, by + 6, 1, pal->dark, 1);
+                rect(bx + 2, by + 2, 12, 12, 0xffffff, .05f + .04f * sinf(t * 3 + x));
+                break;
+            case T_FAKE: {
+                int id = L->secret_id[y][x];
+                bool found = id && (G.secret_mask & (1u << (id - 1)));
+                /* a faint shimmer gives careful players a tell */
+                paint_solid(&view, L, x, y, bx, by, found ? .28f : 1.0f);
+                if (!found && ((int)(t * 2 + x * .7f + y) % 9) == 0)
+                    rect(bx + 4, by + 4, 2, 2, 0xffffff, .25f);
+                break;
+            }
+            case T_CONV_L: case T_CONV_R: {
+                float dir = k == T_CONV_R ? 1.0f : -1.0f;
+                rect(bx, by, 16, 16, 0x27272a, 1);
+                rect(bx, by, 16, 6, 0x3f3f46, 1);
+                float off = fmodf(t * 58 * dir, 8.0f);
+                if (off < 0) off += 8;
+                for (int i = -1; i < 3; i++) {
+                    float cx = bx + i * 8 + off;
+                    if (cx < bx - 2 || cx > bx + 14) continue;
+                    float tip = dir > 0 ? 3 : -3;
+                    line(cx, by + 1, cx + tip, by + 3, 1.2f, pal->accent, .9f);
+                    line(cx + tip, by + 3, cx, by + 5, 1.2f, pal->accent, .9f);
+                }
+                circle(bx + 4, by + 11, 3, 0x52525b, 1);
+                circle(bx + 12, by + 11, 3, 0x52525b, 1);
+                line(bx + 4, by + 11, bx + 4 + cosf(t * 8 * dir) * 2.5f, by + 11 + sinf(t * 8 * dir) * 2.5f, 1, 0x18181b, 1);
+                line(bx + 12, by + 11, bx + 12 + cosf(t * 8 * dir) * 2.5f, by + 11 + sinf(t * 8 * dir) * 2.5f, 1, 0x18181b, 1);
+                break;
+            }
+            case T_CRUMBLE: {
+                int st = G.ts.state[y][x];
+                if (st == 2) {
+                    float regrow = G.ts.timer[y][x];
+                    if (regrow < .6f) rect(bx, by, 16, 5, pal->plat, .25f);
+                    break;
+                }
+                float shake = st == 1 ? sinf(t * 70 + x) * 1.2f : 0;
+                rect(bx + shake, by, 16, 5, 0x78716c, 1);
+                for (int i = 0; i < 4; i++) rect(bx + shake + 1 + i * 4, by + 1, 2, 3, 0x292524, 1);
+                rect(bx + shake, by, 16, 1, 0xd6d3d1, .8f);
+                break;
+            }
+            case T_SPRING: {
+                bool near = fabsf(G.player.x + PW / 2 - (x * TILE + 8)) < 10 &&
+                            fabsf(G.player.y + PH - y * TILE) < 6;
+                float h = near ? 3 : 6 + sinf(t * 3 + x) * .5f;
+                for (int i = 0; i < 3; i++)
+                    line(bx + 4, by + 10 - i * h / 3, bx + 12, by + 10 - (i + .5f) * h / 3, 1.2f, 0x94a3b8, 1);
+                rrect(bx + 2, by + 9 - h, 12, 3, 1, 0x38bdf8, 1);
+                rect(bx + 3, by + 9 - h, 10, 1, 0xbae6fd, 1);
+                break;
+            }
+            case T_FAN: {
+                float spin = t * 30;
+                for (int i = 0; i < 3; i++) {
+                    float a = spin + i * 2.09f;
+                    line(bx + 8, by + 9, bx + 8 + cosf(a) * 6, by + 9 + sinf(a) * 2, 2, 0xcbd5e1, .9f);
+                }
+                /* updraft streaks */
+                for (int i = 0; i < 4; i++) {
+                    float ph = fmodf(t * 1.6f + i * .25f + x * .13f, 1.0f);
+                    float sy = by - ph * 7 * TILE;
+                    float sx = bx + 3 + (float)((i * 5 + x) % 10);
+                    line(sx, sy, sx, sy - 10, 1, 0xe0f2fe, (1 - ph) * .35f);
+                }
+                break;
+            }
+            case T_LASER: {
+                bool on = phys_laser_at(L, &G.ts, x, y);
+                float phase = fmodf(G.ts.laser_clock + (float)(x % 3) * .87f, 2.6f);
+                bool warn = !on && phase > 2.15f;
+                int end = y + 1;
+                while (end < L->h && !phys_solid_at(L, &G.ts, x, end) && end < y + 22) end++;
+                float len = (float)((end - y - 1) * TILE);
+                float lx = bx + 8;
+                if (on) {
+                    rect(lx - 3, by + 12, 6, len + 4, 0xf43f5e, .35f);
+                    rect(lx - 1.5f, by + 12, 3, len + 4, 0xfda4af, .95f);
+                    rect(lx - .5f, by + 12, 1, len + 4, 0xffffff, 1);
+                    circle(lx, by + 12, 3, 0xffe4e6, 1);
+                } else if (warn) {
+                    for (float yy = by + 14; yy < by + 12 + len; yy += 6)
+                        rect(lx - .5f, yy, 1, 3, 0xf43f5e, .55f);
+                    circle(lx, by + 12, 2, 0xf43f5e, .8f);
+                } else {
+                    circle(lx, by + 12, 1.5f, 0x7f1d1d, 1);
+                }
+                break;
+            }
+            case T_LIQUID: {
+                bool surface = phys_tile(L, x, y - 1) != T_LIQUID;
+                uint32_t deep = sr_scale_rgb(pal->liquid, .45f);
+                rect(bx, by + (surface ? 5 : 0), 16, surface ? 11 : 16, deep, 1);
+                if (surface) {
+                    for (int i = 0; i < 16; i += 2) {
+                        float wv = sinf(t * 3 + (x * 16 + i) * .35f) * 1.5f;
+                        rect(bx + i, by + 5 + wv, 2, 3, pal->liquid, 1);
+                        rect(bx + i, by + 5 + wv, 2, 1, 0xfff7d6, .7f);
+                    }
+                    rect(bx, by - 4, 16, 9, pal->liquid, .10f);
+                    if (hash01((uint32_t)(x * 7 + (int)(t * 2))) < .08f)
+                        circle(bx + 8, by + 6, 1.5f, 0xfff7d6, .8f);
+                }
+                break;
+            }
+            default:
+                break;
+            }
+        }
+    }
+}
+
+static void draw_water(float ox, float oy, int x0, int y0, int x1, int y1)
+{
+    const Level *L = &G.level;
+    float t = G.scene_time;
+    for (int y = y0; y <= y1; y++)
+        for (int x = x0; x <= x1; x++) {
+            if (phys_tile(L, x, y) != T_WATER || y < 0 || y >= L->h) continue;
+            float bx = x * TILE - ox, by = y * TILE - oy;
+            bool surface = phys_tile(L, x, y - 1) != T_WATER;
+            rect(bx, by + (surface ? 3 : 0), 16, surface ? 13 : 16, 0x0e7490, .42f);
+            if (surface) {
+                for (int i = 0; i < 16; i += 2) {
+                    float wv = sinf(t * 2.2f + (x * 16 + i) * .28f) * 1.2f;
+                    rect(bx + i, by + 3 + wv, 2, 1, 0xa5f3fc, .8f);
+                }
+            } else if (((int)(t * 1.5f) + x * 3 + y) % 11 == 0) {
+                rect(bx + (float)((x * 7) % 12), by + 6, 3, 1, 0x67e8f9, .25f);
+            }
+        }
+}
+
+/* ------------------------------------------------------------ backgrounds */
+
+static void draw_world_backdrop(float camx, float camy)
+{
+    const Level *L = &G.level;
+    const Palette *pal = palette_for(L->world);
+    build_backdrop(L->world);
+    sr_canvas *bg = &backdrop[L->world];
+    if (bg->px) {
+        float max_y = (float)(L->h * TILE - G.view_h);
+        float fy = max_y > 0 ? camy / max_y : .5f;
+        int oy = -(int)((bg->h - G.view_h) * fy);
+        int ox = -(int)fmodf(camx * .16f, (float)bg->w);
+        for (int x = ox; x < G.view_w; x += bg->w) sr_blit(&view, bg, x, oy);
+    } else {
+        for (int y = 0; y < G.view_h; y += 2)
+            rect(0, (float)y, (float)G.view_w, 2,
+                 sr_mix(pal->sky_top, pal->sky_bottom, (float)y / (float)G.view_h), 1);
+    }
+    /* a procedural middle layer in the world's own shapes */
+    float par = .42f;
+    float base = (float)G.view_h * .92f - (camy * .25f - (float)(L->h * TILE) * .1f) * .0f;
+    uint32_t mid = sr_mix(pal->sky_bottom, 0x000000, .55f);
+    int first = (int)floorf(camx * par / 64.0f) - 1;
+    for (int i = first; i < first + G.view_w / 64 + 3; i++) {
+        float x = i * 64.0f - camx * par;
+        float hgt = 40 + hash01((uint32_t)(i * 977 + L->world * 31)) * 70;
+        float yb = base - (camy - (float)(L->h * TILE - G.view_h)) * .15f;
+        switch (L->world) {
+        case 0:   /* girder towers */
+            rect(x + 20, yb - hgt, 4, hgt, mid, .55f);
+            rect(x + 36, yb - hgt, 4, hgt, mid, .55f);
+            for (float yy = yb - hgt; yy < yb; yy += 12) line(x + 22, yy, x + 38, yy + 12, 1.5f, mid, .5f);
+            if (hash01((uint32_t)i * 13u) < .3f) circle(x + 30, yb - hgt - 4, 2, pal->accent, .5f);
+            break;
+        case 1: { /* crystal spires */
+            float cx = x + 30;
+            tri(cx - 12, yb, cx + 12, yb, cx + 2, yb - hgt, mid, .6f);
+            tri(cx + 6, yb, cx + 20, yb, cx + 14, yb - hgt * .55f, mid, .6f);
+            if (hash01((uint32_t)i * 7u) < .4f) circle(cx + 2, yb - hgt * .7f, 2.5f, (i & 1) ? pal->accent : pal->accent2, .35f);
+            break;
+        }
+        case 2: { /* giant leaves */
+            float cx = x + 30;
+            line(cx, yb, cx + 8, yb - hgt, 2, mid, .6f);
+            ellipse(cx + 14, yb - hgt * .8f, 14, 5, mid, .55f);
+            ellipse(cx - 4, yb - hgt * .5f, 12, 4, mid, .55f);
+            break;
+        }
+        default: /* conduits */
+            rect(x, yb - hgt, 64, 6, mid, .55f);
+            rect(x + 28, yb - hgt, 6, hgt, mid, .55f);
+            circle(x + 31, yb - hgt + 3, 2, pal->accent2, .3f + .2f * sinf(G.scene_time * 2 + i));
+            break;
+        }
+    }
+}
+
+static void draw_ambient(float camx, float camy)
+{
+    const Palette *pal = palette_for(G.level.world);
+    float t = G.scene_time;
+    int n = G.settings.particles ? 36 : 12;
+    for (int i = 0; i < n; i++) {
+        float hx = hash01((uint32_t)i * 7919u + 1u), hy = hash01((uint32_t)i * 104729u + 3u);
+        float sp = .3f + hash01((uint32_t)i * 31u) * .7f;
+        float par = .6f + sp * .4f;
+        float x = fmodf(hx * (G.view_w + 40) - camx * par + 10000.0f, (float)G.view_w + 40) - 20;
+        float y;
+        uint32_t col;
+        float a = .5f;
+        switch (G.level.world) {
+        case 0: y = fmodf(hy * G.view_h - t * 14 * sp - camy * par + 10000.0f, (float)G.view_h); col = pal->accent2; a = .55f; break;
+        case 1: y = fmodf(hy * G.view_h + sinf(t * sp + i) * 8 - camy * par + 10000.0f, (float)G.view_h); col = (i & 1) ? pal->accent : pal->accent2; a = .4f + .3f * sinf(t * 2 + i); break;
+        case 2: y = fmodf(hy * G.view_h + t * 10 * sp - camy * par + 10000.0f, (float)G.view_h); col = 0xfef9c3; a = .35f; x += sinf(t + i) * 4; break;
+        default: y = fmodf(hy * G.view_h - t * 22 * sp - camy * par + 10000.0f, (float)G.view_h); col = pal->accent; a = .5f; break;
+        }
+        rect(x, y, 1 + (i % 3 == 0), 1 + (i % 3 == 0), col, a);
+    }
+}
+
+/* ------------------------------------------------------------ entities */
+
+static void draw_pickups(float ox, float oy)
+{
+    float t = G.scene_time;
+    for (int i = 0; i < G.ent_count; i++) {
+        const Entity *e = &G.ents[i];
+        float cx = e->x + e->w / 2 - ox, cy = e->y + e->h / 2 - oy;
+        if (cx < -40 || cy < -60 || cx > G.view_w + 40 || cy > G.view_h + 60) continue;
+        switch (e->kind) {
+        case E_BOLT: {
+            if (!e->active) break;
+            float spin = fabsf(cosf(t * 4 + e->x * .05f));
+            float bob = sinf(t * 3 + e->x * .1f) * 1.2f;
+            build_sprite_caches();
+            if (items_ready) {
+                int w = (int)lroundf(12 * fmaxf(spin, .25f));
+                sr_blit_scaled(&view, &item_frames[0], (int)lroundf(cx - w / 2.0f), (int)lroundf(cy - 6 + bob), w, 12, 1);
+            } else {
+                ellipse(cx, cy + bob, 4 * fmaxf(spin, .3f), 4, 0xeab308, 1);
+                ellipse(cx, cy + bob, 1.6f * fmaxf(spin, .3f), 1.6f, 0x713f12, 1);
+            }
+            break;
+        }
+        case E_RELIC: {
+            if (!e->active) break;
+            float bob = sinf(t * 2.2f) * 2;
+            float pulse = .5f + .5f * sinf(t * 4);
+            bool ghost = e->state == 1;
+            circle(cx, cy + bob, 10 + pulse * 2, 0xfde047, ghost ? .06f : .16f);
+            for (int k = 0; k < 4; k++) {
+                float a = t * 1.5f + k * PI / 2;
+                rect(cx + cosf(a) * 11, cy + bob + sinf(a) * 11, 1, 1, 0xfef9c3, ghost ? .3f : .9f);
+            }
+            if (!draw_item_icon(1, cx, cy + bob, 16, ghost ? .45f : 1)) draw_relic_icon(cx, cy + bob, 7, !ghost);
+            break;
+        }
+        case E_HEART:
+            if (!e->active) break;
+            draw_heart(cx - 5, cy - 4 + sinf(t * 3) * 1.5f, true, 1.1f);
+            break;
+        case E_ONEUP:
+            if (!e->active) break;
+            if (!draw_item_icon(3, cx, cy + sinf(t * 3) * 1.5f, 14, 1)) circle(cx, cy, 5, 0x86efac, 1);
+            break;
+        case E_CHECKPOINT: {
+            float bx = e->x - ox, by = e->y - oy;
+            rect(bx + 5, by + 6, 2, 26, 0x64748b, 1);
+            rect(bx + 2, by + 29, 8, 3, 0x475569, 1);
+            bool lit = e->state != 0;
+            uint32_t c = lit ? 0x22d3ee : 0x52525b;
+            circle(bx + 6, by + 5, 4, c, 1);
+            circle(bx + 6, by + 4, 1.5f, lit ? 0xecfeff : 0x71717a, 1);
+            if (lit) {
+                circle(bx + 6, by + 5, 9 + sinf(t * 4) * 1.5f, 0x22d3ee, .18f);
+                /* little flag */
+                float wv = sinf(t * 6) * 1.5f;
+                tri(bx + 7, by + 8, bx + 16, by + 11 + wv, bx + 7, by + 14, 0x22d3ee, .9f);
+            }
+            break;
+        }
+        case E_EXIT: {
+            float bx = e->x - ox, by = e->y - oy;
+            float gx = bx + 12, gy = by + 18;
+            bool open = G.exit_open;
+            rrect(bx - 2, by + 28, 28, 5, 2, 0x334155, 1);
+            ring(gx, gy, 13, 3, open ? 0x67e8f9 : 0x52525b, 1);
+            ring(gx, gy, 15.5f, 1, open ? 0xfde047 : 0x3f3f46, .8f);
+            if (open) {
+                for (int k = 0; k < 3; k++) {
+                    float r = fmodf(t * 10 + k * 4, 12);
+                    ring(gx, gy, r, 1, 0xa5f3fc, (12 - r) / 12 * .8f);
+                }
+                circle(gx, gy, 11, 0x0e7490, .55f);
+                for (int k = 0; k < 6; k++) {
+                    float a = t * 2 + k * PI / 3;
+                    rect(gx + cosf(a) * 9, gy + sinf(a) * 9, 1.5f, 1.5f, 0xffffff, .9f);
+                }
+            } else {
+                circle(gx, gy, 11, 0x18181b, .9f);
+                line(gx - 7, gy - 7, gx + 7, gy + 7, 2, 0x3f3f46, 1);
+                line(gx + 7, gy - 7, gx - 7, gy + 7, 2, 0x3f3f46, 1);
+            }
+            break;
+        }
+        case E_HINT: {
+            float bx = e->x - ox, by = e->y - oy;
+            rect(bx + 7, by + 6, 2, 10, 0x78716c, 1);
+            rrect(bx + 1, by, 14, 9, 2, 0xfde68a, 1);
+            text_small(bx + 5, by - 3, "?", 0x78350f, 1);
+            break;
+        }
+        case E_PLAT_H: case E_PLAT_V: {
+            float bx = e->x - ox, by = e->y - oy;
+            const Palette *pal = palette_for(G.level.world);
+            rrect(bx, by, e->w, 7, 2, 0x475569, 1);
+            rect(bx + 1, by, e->w - 2, 2, 0x94a3b8, 1);
+            for (float xx = bx + 6; xx < bx + e->w - 4; xx += 10) rect(xx, by + 3, 4, 2, pal->accent, .8f);
+            /* thruster glow beneath */
+            circle(bx + 6, by + 9, 2 + sinf(t * 20) * .5f, 0xfb923c, .7f);
+            circle(bx + e->w - 6, by + 9, 2 + sinf(t * 20 + 1) * .5f, 0xfb923c, .7f);
+            break;
+        }
+        default:
+            break;
+        }
+    }
+}
+
+static void draw_hints(float ox, float oy)
+{
+    if (!G.level.hints) return;
+    const Player *p = &G.player;
+    for (int i = 0; i < G.ent_count; i++) {
+        const Entity *e = &G.ents[i];
+        if (e->kind != E_HINT || e->arg < 0 || e->arg >= G.level.hint_count) continue;
+        float dx = p->x + PW / 2 - (e->x + 8), dy = p->y - e->y;
+        if (fabsf(dx) > 72 || fabsf(dy) > 48) continue;
+        float a = clampf((72 - fabsf(dx)) / 24.0f, 0, 1);
+        const char *msg = G.level.hints[e->arg];
+        int w = text_width(msg);
+        float bx = clampf(e->x + 8 - ox - w / 2.0f - 6, 4, G.view_w - w - 16.0f);
+        float by = e->y - oy - 34;
+        if (by < 22) by = 22;
+        rrect(bx, by, w + 12, 20, 4, 0x0f172a, .82f * a);
+        rframe(bx, by, w + 12, 20, 4, 1, 0xfde68a, .8f * a);
+        text(bx + 6, by + 2, msg, 0xfef3c7, a);
+    }
+}
+
+static void draw_shots(float ox, float oy)
+{
+    for (int i = 0; i < MAX_SHOTS; i++) {
+        const Shot *s = &G.shots[i];
+        if (!s->active) continue;
+        float x = s->x - ox, y = s->y - oy;
+        if (!s->hostile) {
+            float len = 7;
+            float sp = sqrtf(s->vx * s->vx + s->vy * s->vy) + 1;
+            line(x - s->vx / sp * len, y - s->vy / sp * len, x, y, 3, 0x22d3ee, .5f);
+            line(x - s->vx / sp * len * .7f, y - s->vy / sp * len * .7f, x, y, 1.5f, 0xecfeff, 1);
+            circle(x, y, 1.8f, 0xffffff, 1);
+        } else if (s->kind == 2) {
+            float a = atan2f(s->vy, s->vx);
+            tri(x + cosf(a) * 5, y + sinf(a) * 5, x + cosf(a + 2.4f) * 3, y + sinf(a + 2.4f) * 3,
+                x + cosf(a - 2.4f) * 3, y + sinf(a - 2.4f) * 3, 0xe879f9, 1);
+            circle(x, y, 4, 0xf0abfc, .25f);
+        } else if (s->kind == 3) {
+            circle(x, y, 3.5f, 0x65a30d, 1);
+            circle(x - 1, y - 1, 1.2f, 0xd9f99d, 1);
+        } else {
+            circle(x, y, 4.5f, 0xef4444, .3f);
+            circle(x, y, 2.5f, 0xfca5a5, 1);
+            circle(x, y, 1.2f, 0xffffff, 1);
+        }
+    }
+}
+
+static void draw_particles(float ox, float oy)
+{
+    for (int i = 0; i < MAX_PARTICLES; i++) {
+        const Particle *p = &G.parts[i];
+        if (!p->active) continue;
+        float k = p->life / p->max_life;
+        float x = p->x - ox, y = p->y - oy;
+        if (x < -8 || y < -8 || x > G.view_w + 8 || y > G.view_h + 8) continue;
+        switch (p->kind) {
+        case PART_FLAME: {
+            uint32_t c = k > .6f ? 0xfef08a : k > .3f ? 0xfb923c : 0xb91c1c;
+            circle(x, y, 1 + k * 2.2f, c, .9f);
+            break;
+        }
+        case PART_SMOKE: circle(x, y, p->size * (1.6f - k), p->color, .35f * k); break;
+        case PART_GLOW: circle(x, y, p->size * k + .5f, p->color, k); break;
+        case PART_BUBBLE: ring(x, y, 1.5f, .7f, p->color, k); break;
+        case PART_DEBRIS: rect(x, y, p->size, p->size, p->color, fminf(1, k * 2)); break;
+        case PART_DUST: circle(x, y, 1 + (1 - k) * 1.5f, p->color, .5f * k); break;
+        default: rect(x, y, 1.5f, 1.5f, p->color, k); break;
+        }
+    }
+    for (int i = 0; i < MAX_POPUPS; i++) {
+        const Popup *u = &G.popups[i];
+        if (!u->active) continue;
+        float a = clampf(u->life * 2, 0, 1);
+        float x = u->x - ox - text_width(u->text) / 2.0f;
+        text_small(x + 1, u->y - oy + 1, u->text, 0x000000, a * .7f);
+        text_small(x, u->y - oy, u->text, u->color, a);
+    }
+}
+
+static void draw_player(float ox, float oy)
+{
+    const Player *p = &G.player;
+    if (G.hurt_timer > 0 && !G.dead && ((int)(G.hurt_timer * 20) & 1)) return;
+    float x = p->x + PW / 2 - 12 - ox, y = p->y + PH - 24 - oy + 1;
+    int pose = G.dead ? 6 : kilix_pose(p);
+    if (G.dead) {
+        float a = G.scene_time * 10;
+        for (int i = 0; i < 5; i++)
+            circle(x + 12 + cosf(a + i * 1.25f) * 12, y + 8 + sinf(a + i * 1.25f) * 6, 1.3f, 0xfde047, .9f);
+    }
+    /* soft ground shadow */
+    if (p->grounded) ellipse(p->x + PW / 2 - ox, p->y + PH - oy + 1, 7, 1.6f, 0x000000, .35f);
+    draw_kilix_at(x, y, p->facing, pose, p->anim, p->squash, 1.0f);
+    /* fuel arc when the tank is draining */
+    if (!G.dead && p->fuel < p->max_fuel - .01f && !p->grounded) {
+        float cx = p->x + PW / 2 - ox, cy = p->y - oy - 8;
+        float f = p->fuel / p->max_fuel;
+        uint32_t c = f > .35f ? 0x67e8f9 : (((int)(G.scene_time * 8)) & 1 ? 0xef4444 : 0xfca5a5);
+        rect(cx - 9, cy, 18, 3, 0x0f172a, .7f);
+        rect(cx - 8, cy + 1, 16 * f, 1, c, 1);
+    }
+}
+
+static void draw_boss(float ox, float oy)
+{
+    const Boss *b = &G.boss;
+    if (!b->active || (b->defeated && !boss_is_dying())) {
+        if (b->defeated) return;
+    }
+    if (!b->active) return;
+    float cx = b->x + b->w / 2 - ox, bottom = b->y + b->h - oy;
+    float t = G.scene_time;
+    float alpha = 1;
+    if (boss_is_faded()) alpha = .25f + .25f * sinf(t * 30);
+    if (boss_is_intro()) alpha = clampf(b->intro * 1.5f, 0, 1);
+    bool flip = b->dir > 0;
+    uint32_t tint = 0xffffff;
+    float tint_a = 0;
+    if (boss_is_telling()) { tint = 0xef4444; tint_a = .18f + .14f * sinf(t * 30); }
+    else if (b->vulnerable && ((int)(t * 6) & 1)) { tint = 0xfde047; tint_a = .22f; }
+    if (b->flash > 0) { tint = 0xffffff; tint_a = fmaxf(tint_a, clampf(b->flash * 6, 0, .5f)); }
+    float size = b->h * 1.55f;
+    switch (b->type) {
+    case BOSS_CRANE:
+        size = b->w * 1.45f;
+        if (boss_is_attacking() || b->arm_angle > 0) {
+            /* claw target marker on the floor */
+            if (b->sweep != 0 && b->arm_angle > 0) {
+                float ax = b->aim_x - ox;
+                float pulse = .5f + .5f * sinf(t * 20);
+                ellipse(ax, bottom - 1, 12, 3, 0xef4444, .25f + .3f * pulse);
+                line(cx, bottom - b->h * .8f, ax, bottom - b->h - 30, 2, 0x44403c, .9f);
+                line(ax, bottom - b->h - 30, ax, bottom - 22 - (1 - b->arm_angle) * 30, 2, 0x44403c, .9f);
+                rrect(ax - 9, bottom - 22 - (1 - b->arm_angle) * 30, 18, 14, 3, 0x78716c, 1);
+            }
+        }
+        break;
+    case BOSS_THORNBACK:
+        size = b->w * 1.35f;
+        if (boss_is_attacking()) {
+            /* rolling ball */
+            float r = b->h * .62f;
+            float cy = bottom - r;
+            circle(cx, cy, r, 0x8a6d2b, alpha);
+            circle(cx, cy, r - 3, 0xb08d3c, alpha);
+            for (int k = 0; k < 6; k++) {
+                float a = b->t2 * 9 * (float)b->dir + k * PI / 3;
+                line(cx, cy, cx + cosf(a) * r, cy + sinf(a) * r, 2, 0x5b4a1e, alpha);
+                tri(cx + cosf(a) * r, cy + sinf(a) * r, cx + cosf(a + .2f) * (r + 5),
+                    cy + sinf(a + .2f) * (r + 5), cx + cosf(a + .35f) * r, cy + sinf(a + .35f) * r,
+                    0x84cc16, alpha);
+            }
+            return;
+        }
+        break;
+    case BOSS_WARDEN: {
+        float xs[6], ys[6];
+        int n = boss_shields(xs, ys, 6);
+        for (int i = 0; i < n; i++) {
+            float sx = xs[i] - ox, sy = ys[i] - oy;
+            tri(sx, sy - 7, sx + 4, sy, sx - 4, sy, 0xc084fc, alpha);
+            tri(sx, sy + 7, sx + 4, sy, sx - 4, sy, 0x7c3aed, alpha);
+            circle(sx, sy, 6, 0xe9d5ff, .15f * alpha);
+        }
+        size = b->w * 1.7f;
+        bottom += 10;
+        break;
+    }
+    case BOSS_HOARDER: {
+        size = b->w * 1.5f;
+        float ccx = cx, ccy = b->y + b->h / 2 - oy;
+        if (boss_is_attacking() || boss_is_telling()) {
+            if (b->sweep == 0) {
+                float dx = b->aim_x - (b->x + b->w / 2), dy = b->aim_y - (b->y + b->h / 2);
+                float len = sqrtf(dx * dx + dy * dy) + 1;
+                if (boss_is_telling())
+                    for (float d = 20; d < fminf(len + 30, 210); d += 10)
+                        rect(ccx + dx / len * d, ccy + dy / len * d, 2, 2, 0xef4444, .7f);
+                else {
+                    float reach = fminf(len + 30, 210) * b->arm_angle;
+                    float hx = ccx + dx / len * reach, hy = ccy + dy / len * reach;
+                    line(ccx, ccy, hx, hy, 5, 0x57534e, 1);
+                    line(ccx, ccy, hx, hy, 2, 0xa8a29e, 1);
+                    circle(hx, hy, 7, 0xd4a017, 1);
+                    tri(hx - 7, hy, hx, hy + 10, hx + 7, hy, 0x78716c, 1);
+                }
+            } else if (b->sweep == 1) {
+                if (boss_is_telling()) {
+                    circle(ccx, ccy, 10 + sinf(t * 40) * 3, 0xef4444, .4f);
+                } else {
+                    float a = b->arm_angle;
+                    float ex = ccx + cosf(a) * 175, ey = ccy + sinf(a) * 175;
+                    line(ccx, ccy, ex, ey, 9, 0xef4444, .35f);
+                    line(ccx, ccy, ex, ey, 4, 0xfca5a5, .9f);
+                    line(ccx, ccy, ex, ey, 1.5f, 0xffffff, 1);
+                    circle(ex, ey, 5, 0xfecaca, .6f);
+                }
+            }
+        }
+        break;
+    }
+    default:
+        break;
+    }
+    if (!draw_boss_art(b->type, cx, bottom + 2, size, flip, alpha, tint, tint_a)) {
+        rrect(cx - b->w / 2, bottom - b->h, b->w, b->h, 8, 0x7f1d1d, alpha);
+        circle(cx, bottom - b->h / 2, 8, 0xef4444, alpha);
+    }
+}
+
+static void draw_boss_minions(float ox, float oy)
+{
+    float t = G.scene_time;
+    const Palette *pal = palette_for(G.level.world);
+    for (int i = 0; i < G.ent_count; i++) {
+        const Entity *e = &G.ents[i];
+        if (!e->active) continue;
+        float x = e->x - ox, y = e->y - oy;
+        if (e->kind == E_DEBRIS) {
+            if (e->state == 0) {
+                /* warning: a falling marker and dust */
+                float fy = (float)G.view_h;
+                for (int ty = (int)(e->y / TILE); ty < G.level.h; ty++)
+                    if (phys_solid_at(&G.level, &G.ts, (int)((e->x + 6) / TILE), ty)) { fy = ty * TILE - oy; break; }
+                ellipse(x + 6, fy - 1, 8, 2, 0xef4444, .3f + .3f * sinf(t * 25));
+                rect(x + 2, y, 8, 3, 0x78716c, .8f);
+            } else if (G.level.world == 3) {
+                circle(x + 6, y + 6, 6, pal->liquid, .35f);
+                circle(x + 6, y + 6, 4, 0xffd1e8, 1);
+            } else {
+                rrect(x, y, 12, 12, 2, 0x78716c, 1);
+                rect(x + 2, y + 2, 4, 3, 0xa8a29e, 1);
+                line(x + 3, y + 9, x + 9, y + 5, 1, 0x44403c, 1);
+            }
+        } else if (e->kind == E_SHOCKWAVE) {
+            float h = 10 + sinf(t * 30 + i) * 2;
+            tri(x, y + 12, x + 12, y + 12, x + 6, y + 12 - h, 0xfbbf24, .85f);
+            tri(x + 2, y + 12, x + 10, y + 12, x + 6, y + 12 - h * .6f, 0xfef3c7, .9f);
+        } else if (e->kind == E_ORB) {
+            circle(x + 6, y + 6, 8, 0xef4444, .2f);
+            circle(x + 6, y + 6, 5, 0xb91c1c, 1);
+            circle(x + 6, y + 6, 2.5f, 0xfecaca, 1);
+        }
+    }
+}
+
+/* ------------------------------------------------------------ world */
+
+static void apply_vignette(float strength)
+{
+    if (!vignette || vignette_w != G.view_w || vignette_h != G.view_h) {
+        free(vignette);
+        vignette = malloc((size_t)G.view_w * (size_t)G.view_h);
+        if (!vignette) return;
+        vignette_w = G.view_w; vignette_h = G.view_h;
+        for (int y = 0; y < G.view_h; y++)
+            for (int x = 0; x < G.view_w; x++) {
+                float dx = (x - G.view_w * .5f) / (G.view_w * .5f);
+                float dy = (y - G.view_h * .5f) / (G.view_h * .5f);
+                float d = dx * dx * .7f + dy * dy;
+                vignette[y * G.view_w + x] = (uint8_t)lrintf(clampf(255 - d * d * 95, 120, 255));
+            }
+    }
+    if (strength <= 0) return;
+    uint32_t *px = view.px;
+    size_t n = (size_t)G.view_w * (size_t)G.view_h;
+    for (size_t i = 0; i < n; i++) {
+        uint32_t m = 255 - (uint32_t)((255 - vignette[i]) * strength);
+        uint32_t c = px[i];
+        uint32_t r = ((c >> 16) & 255) * m >> 8, g = ((c >> 8) & 255) * m >> 8, b = (c & 255) * m >> 8;
+        px[i] = 0xff000000u | (r << 16) | (g << 8) | b;
+    }
+}
+
+static void draw_world(void)
+{
+    if (level_cache_index != G.level.index || level_cache_generation != level_generation)
+        build_level_cache();
+    float camx = floorf(G.cam.x + G.cam.shake_x), camy = floorf(G.cam.y + G.cam.shake_y);
+    draw_world_backdrop(camx, camy);
+    if (level_cache.px) sr_blit_alpha(&view, &level_cache, (int)-camx, (int)-camy, 1);
+    int x0 = (int)floorf(camx / TILE) - 1, y0 = (int)floorf(camy / TILE) - 1;
+    int x1 = x0 + G.view_w / TILE + 3, y1 = y0 + G.view_h / TILE + 3;
+    draw_dynamic_tiles(camx, camy, x0, y0, x1, y1);
+    draw_pickups(camx, camy);
+    for (int i = 0; i < G.ent_count; i++)
+        if (G.ents[i].active && G.ents[i].kind >= E_CRAWLER && G.ents[i].kind <= E_DRIPPER)
+            draw_enemy(&G.ents[i], camx, camy);
+    if (G.level.kind == LK_BOSS) { draw_boss(camx, camy); draw_boss_minions(camx, camy); }
+    draw_player(camx, camy);
+    draw_shots(camx, camy);
+    draw_water(camx, camy, x0, y0, x1, y1);
+    draw_particles(camx, camy);
+    draw_ambient(camx, camy);
+    apply_vignette(G.level.world == 1 ? 1.0f : .55f);
+    if (G.state != GS_INTRO) draw_hints(camx, camy);
+    if (G.flash > 0) rect(0, 0, (float)G.view_w, (float)G.view_h, G.flash_color, clampf(G.flash * 1.6f, 0, .5f));
+}
+
+/* Iris transition around Kilix (or the centre) */
+static void draw_transition(void)
+{
+    if (G.transition <= 0) return;
+    float k = G.transition;
+    float cx = G.view_w * .5f, cy = G.view_h * .5f;
+    if (G.state == GS_PLAY || G.state == GS_INTRO) {
+        cx = G.player.x + PW / 2 - G.cam.x;
+        cy = G.player.y + PH / 2 - G.cam.y;
+    }
+    float maxr = sqrtf((float)(G.view_w * G.view_w + G.view_h * G.view_h));
+    float r = (1 - k) * maxr;
+    float r2 = r * r;
+    for (int y = 0; y < G.view_h; y++) {
+        float dy = y - cy;
+        for (int x = 0; x < G.view_w; x++) {
+            float dx = x - cx;
+            if (dx * dx + dy * dy > r2) view.px[y * G.view_w + x] = 0xff05060c;
+        }
+    }
+    if (r > 2) ring(cx, cy, r, 2, 0xf97316, .8f);
+}
+
+/* ------------------------------------------------------------ frame */
+
+static bool ensure_view(void)
+{
+    if (view.px && view.w == G.view_w && view.h == G.view_h) return true;
+    sr_canvas_free(&view);
+    if (!sr_canvas_init(&view, G.view_w, G.view_h)) return false;
+    /* view-sized caches follow the view */
+    for (int w = 0; w < WORLD_COUNT; w++) backdrop_h[w] = 0;
+    title_cover_w = 0;
+    return true;
 }
 
 bool render_init(int width, int height)
 {
-    memset(&logical, 0, sizeof logical);
-    memset(&backdrop, 0, sizeof backdrop);
-    memset(&screen, 0, sizeof screen);
-    if (!sr_canvas_init(&logical, LOGICAL_W, LOGICAL_H) ||
-        !sr_canvas_init(&backdrop, LOGICAL_W, LOGICAL_H)) {
-        render_shutdown(); return false;
-    }
-    build_backdrop();
+    art_init();
     return render_resize(width, height);
 }
 
 bool render_resize(int width, int height)
 {
     if (width <= 0 || height <= 0) return false;
+    game_set_view(width, height);
+    if (!ensure_view()) return false;
     sr_canvas_free(&screen);
-    free(framebuffer); framebuffer = NULL;
+    free(framebuffer);
+    framebuffer = NULL;
     if (!sr_canvas_init(&screen, width, height)) return false;
     framebuffer = malloc((size_t)width * (size_t)height * 4);
-    if (!framebuffer) { sr_canvas_free(&screen); return false; }
-    screen_width = width; screen_height = height;
+    if (!framebuffer) return false;
+    screen_w = width; screen_h = height;
+    present_scale = G.pixel_scale;
+    present_x = (width - G.view_w * present_scale) / 2;
+    present_y = (height - G.view_h * present_scale) / 2;
+    sr_clear(&screen, 0x000000);
     return true;
 }
 
 void render_shutdown(void)
 {
-    sr_canvas_free(&logical);
-    sr_canvas_free(&backdrop);
+    sr_canvas_free(&view);
     sr_canvas_free(&screen);
+    sr_canvas_free(&level_cache);
+    sr_canvas_free(&title_cover);
+    sr_canvas_free(&portrait_cache);
+    for (int w = 0; w < WORLD_COUNT; w++) {
+        sr_canvas_free(&backdrop[w]);
+        for (int t = 0; t < 4; t++) {
+            sr_canvas_free(&tile_tex[w][t]);
+            for (int q = 0; q < 4; q++) sr_canvas_free(&tile_quad[w][t][q]);
+        }
+        tiles_ready[w] = false;
+        backdrop_h[w] = 0;
+    }
+    for (int f = 0; f < 8; f++) {
+        for (int o = 0; o < 2; o++) { sr_canvas_free(&kilix_frames[f][o]); sr_canvas_free(&enemy_frames[f][o]); }
+        sr_canvas_free(&item_frames[f]);
+    }
+    for (int b = 0; b < BOSS_COUNT; b++) { sr_canvas_free(&boss_cache[b][0]); sr_canvas_free(&boss_cache[b][1]); boss_cache_h[b] = 0; }
+    kilix_ready = enemies_ready = items_ready = false;
+    level_cache_index = -1;
+    title_cover_w = portrait_cache_size = 0;
     free(framebuffer); framebuffer = NULL;
-    screen_width = screen_height = 0;
+    free(vignette); vignette = NULL;
+    art_shutdown();
 }
 
 uint8_t *render_fb(void) { return framebuffer; }
 
-static void draw_void_cell(float x, float y, int tx, int ty)
+void render_screen_to_logical(float sx, float sy, float *lx, float *ly)
 {
-    int theme = G.level_data.theme;
-    uint32_t base = ((tx + ty + theme) & 1)
-                  ? chapter_void_a[theme] : chapter_void_b[theme];
-    uint32_t motif = chapter_motif[theme];
-    uint32_t hash = vhash((uint32_t)(G.level + 1) * 0x9e3779b9u ^
-                          (uint32_t)(tx * 37 + ty * 149));
-    rect(x, y, TILE_SIZE, TILE_SIZE, base, 1);
-    if ((hash & 7u) != 0u) return;
-    switch (theme) {
-    case 0: /* intake conduits */
-        line(x + 2, y + 5, x + 11, y + 5, 1, motif, .19f);
-        line(x + 11, y + 5, x + 13, y + 8, 1, motif, .19f);
-        circle(x + 2, y + 5, 1, motif, .3f);
-        break;
-    case 1: /* copper pipes and rivets */
-        line(x + 3, y + 2, x + 3, y + 13, 2, motif, .13f);
-        line(x + 3, y + 3, x + 12, y + 3, 1, motif, .18f);
-        circle(x + 12, y + 3, 1, 0xfbbf24, .3f);
-        break;
-    case 2: /* lichen tendrils */
-        line(x + 2, y + 13, x + 7, y + 7, 1, motif, .18f);
-        line(x + 7, y + 7, x + 12, y + 9, 1, motif, .16f);
-        circle(x + 7, y + 7, 1.4f, motif, .24f);
-        break;
-    case 3: /* prism facets */
-        line(x + 1, y + 13, x + 8, y + 2, 1, motif, .19f);
-        line(x + 8, y + 2, x + 14, y + 11, 1, 0x60a5fa, .16f);
-        break;
-    case 4: /* magnetic field nodes */
-        ring(x + 8, y + 8, 5, 1, motif, .13f);
-        circle(x + 8, y + 8, 1, 0x67e8f9, .28f);
-        break;
-    case 5: /* ember vents */
-        for (int i = 0; i < 3; i++)
-            line(x + 3 + i * 4, y + 4, x + 3 + i * 4, y + 11,
-                 1, motif, .16f);
-        circle(x + 12, y + 3, 1, 0xfcd34d, .32f);
-        break;
-    case 6: /* nested lock frames */
-        outline(x + 3, y + 3, 10, 10, 1, motif, .13f);
-        outline(x + 6, y + 6, 4, 4, 1, 0x67e8f9, .13f);
-        break;
-    case 7: /* null-garden seed constellations */
-        circle(x + 4, y + 11, 1.2f, motif, .26f);
-        circle(x + 11, y + 4, .8f, motif, .2f);
-        line(x + 4, y + 11, x + 11, y + 4, 1, motif, .12f);
-        break;
-    case 8: /* crown circuit forks */
-        line(x + 8, y + 13, x + 8, y + 7, 1, motif, .2f);
-        line(x + 8, y + 7, x + 3, y + 3, 1, motif, .16f);
-        line(x + 8, y + 7, x + 13, y + 3, 1, motif, .16f);
-        break;
-    default: /* core iris spokes */
-        ring(x + 8, y + 8, 5, 1, motif, .13f);
-        line(x + 8, y + 2, x + 8, y + 14, 1, motif, .12f);
-        line(x + 2, y + 8, x + 14, y + 8, 1, motif, .12f);
-        break;
-    }
+    float s = present_scale > 0 ? (float)present_scale : 1.0f;
+    *lx = (sx - present_x) / s;
+    *ly = (sy - present_y) / s;
 }
 
-static void draw_panel(float x, float y, uint32_t base, uint32_t edge, bool carbon)
+static void present(void)
 {
-    rect(x, y, 16, 16, sr_scale_rgb(base, .48f), 1);
-    rect(x + 1, y + 1, 14, 14, base, 1);
-    rect(x + 2, y + 2, 12, 3, sr_scale_rgb(base, 1.34f), .85f);
-    line(x + 1, y + 15, x + 15, y + 15, 1, 0x020617, .75f);
-    if (carbon) {
-        for (int d = -12; d < 16; d += 5)
-            line(x + d, y + 14, x + d + 14, y, 1, edge, .18f);
-    } else {
-        circle(x + 3, y + 12, 1, edge, .55f);
-        circle(x + 13, y + 12, 1, edge, .55f);
-    }
-}
-
-static void draw_tile(int tx, int ty)
-{
-    int tile = G.level_data.tiles[ty][tx];
-    float x = FIELD_X + tx * TILE_SIZE;
-    float y = FIELD_Y + ty * TILE_SIZE;
-    float pulse = .5f + .5f * sinf(G.scene_time * 4.2f + tx * .6f + ty * .3f);
-    uint32_t primary = theme_primary[G.level_data.theme];
-    uint32_t secondary = theme_secondary[G.level_data.theme];
-    draw_void_cell(x, y, tx, ty);
-
-    switch (tile) {
-    case T_EMPTY:
-        break;
-    case T_PANEL:
-        draw_panel(x, y, sr_mix(0x65351b, primary, .28f), secondary, false);
-        break;
-    case T_PANEL_DARK:
-        draw_panel(x, y, sr_mix(0x172033, primary, .18f), secondary, true);
-        break;
-    case T_STONE:
-        rect(x, y, 16, 16, 0x111827, 1);
-        rect(x + 1, y + 1, 14, 14, 0x334155, 1);
-        line(x + 2, y + 4, x + 13, y + 2, 1, 0x64748b, .65f);
-        line(x + 5, y + 4, x + 3, y + 12, 1, 0x0f172a, .8f);
-        line(x + 3, y + 12, x + 12, y + 14, 1, 0x0f172a, .8f);
-        break;
-    case T_LADDER: {
-        float shift = fmodf(G.scene_time * 12 + ty * 3, 6.0f);
-        line(x + 4, y, x + 4, y + 16, 2, 0x64748b, 1);
-        line(x + 12, y, x + 12, y + 16, 2, 0x64748b, 1);
-        for (float yy = y - 6 + shift; yy < y + 18; yy += 6)
-            line(x + 4, yy, x + 12, yy, 1.5f, 0x22d3ee, .82f);
-        if (ty == 0 || G.level_data.tiles[ty - 1][tx] != T_LADDER)
-            line(x + 2, y + 1, x + 14, y + 1, 1, 0xa5f3fc, .7f);
-        if (ty == FIELD_ROWS - 1 || G.level_data.tiles[ty + 1][tx] != T_LADDER)
-            line(x + 2, y + 14, x + 14, y + 14, 1, 0xa5f3fc, .7f);
-        break;
-    }
-    case T_CRYSTAL:
-        ring(x + 8, y + 11, 5, 1, primary, .25f + pulse * .2f);
-        diamond(x + 8, y + 7, 5, 7, 0xa5f3fc, 1);
-        triangle(x + 8, y, x + 8, y + 14, x + 3, y + 7, 0x22d3ee, .65f);
-        line(x + 8, y + 1, x + 8, y + 12, 1, 0xffffff, .7f);
-        break;
-    case T_CRYSTAL_EMPTY:
-        ellipse(x + 8, y + 12, 6, 3, 0x1e293b, 1);
-        ring(x + 8, y + 11, 4, 1, 0x64748b, .75f);
-        break;
-    case T_FUEL:
-        rect(x + 3, y + 3, 10, 11, 0x0f172a, 1);
-        outline(x + 3, y + 3, 10, 11, 1, 0xf8fafc, .75f);
-        rect(x + 6, y + 1, 4, 2, 0x94a3b8, 1);
-        rect(x + 5, y + 6, 6, 5, 0xf97316, 1);
-        line(x + 8, y + 5, x + 8, y + 12, 1, 0xfde68a, .8f);
-        break;
-    case T_CHARGER:
-        ring(x + 8, y + 8, 6, 1.5f, 0x22d3ee, .5f + pulse * .4f);
-        ring(x + 8, y + 8, 3 + pulse, 1, 0xa5f3fc, .9f);
-        line(x + 8, y + 3, x + 5, y + 9, 2, 0xffffff, .7f);
-        line(x + 5, y + 9, x + 10, y + 8, 2, 0xffffff, .7f);
-        line(x + 10, y + 8, x + 7, y + 14, 2, 0xffffff, .7f);
-        break;
-    case T_DRAIN:
-        ring(x + 8, y + 8, 6, 2, 0xa855f7, .55f);
-        ring(x + 8, y + 8, 4 - pulse, 1, 0xe879f9, .9f);
-        circle(x + 8, y + 8, 1.5f, 0x020617, 1);
-        for (int i = 0; i < 3; i++) {
-            float a = G.scene_time * 2.5f + i * 2.094f;
-            circle(x + 8 + cosf(a) * 5, y + 8 + sinf(a) * 5, 1, 0xf0abfc, .8f);
+    int s = present_scale;
+    uint32_t *dst = screen.px;
+    if (present_x > 0 || present_y > 0) sr_clear(&screen, 0x000000);
+    for (int y = 0; y < G.view_h; y++) {
+        const uint32_t *src = view.px + (size_t)y * (size_t)G.view_w;
+        uint32_t *row = dst + (size_t)(present_y + y * s) * (size_t)screen_w + present_x;
+        for (int x = 0; x < G.view_w; x++) {
+            uint32_t c = src[x] | 0xff000000u;
+            for (int k = 0; k < s; k++) row[x * s + k] = c;
         }
-        break;
-    case T_COIN:
-        circle(x + 8, y + 8, 6, 0x92400e, 1);
-        circle(x + 8, y + 8, 4.8f, 0xfacc15, 1);
-        ring(x + 8, y + 8, 3, 1, 0xfef3c7, .75f);
-        line(x + 8, y + 5, x + 8, y + 11, 1, 0x92400e, .7f);
-        break;
-    case T_RELIC:
-        diamond(x + 8, y + 8, 7, 7, 0x78350f, 1);
-        diamond(x + 8, y + 8, 5, 5, 0xf59e0b, 1);
-        shape_mark(x + 8, y + 8, (tx + ty) % 3, 0xfffbeb, .9f);
-        break;
-    case T_LIFE:
-        circle(x + 8, y + 9, 6, 0xf97316, 1);
-        triangle(x + 3, y + 6, x + 4, y + 1, x + 7, y + 5, 0xf97316, 1);
-        triangle(x + 9, y + 5, x + 12, y + 1, x + 13, y + 6, 0xf97316, 1);
-        circle(x + 6, y + 8, 1, 0x082f49, 1);
-        circle(x + 10, y + 8, 1, 0x082f49, 1);
-        line(x + 7, y + 11, x + 9, y + 11, 1, 0xffedd5, 1);
-        break;
-    case T_STUN:
-        circle(x + 8, y + 8, 6, 0x312e81, 1);
-        ring(x + 8, y + 8, 5, 1, 0x818cf8, 1);
-        line(x + 5, y + 3, x + 9, y + 7, 2, 0xe0e7ff, 1);
-        line(x + 9, y + 7, x + 6, y + 13, 2, 0xe0e7ff, 1);
-        line(x + 9, y + 7, x + 12, y + 5, 1, 0xe0e7ff, 1);
-        break;
-    case T_SHIELD:
-        ring(x + 8, y + 8, 6, 2, 0x4ade80, .8f);
-        triangle(x + 8, y + 3, x + 12, y + 6, x + 8, y + 13, 0x86efac, .5f);
-        triangle(x + 8, y + 3, x + 8, y + 13, x + 4, y + 6, 0x22c55e, .5f);
-        break;
-    case T_SPIKES:
-        for (int i = 0; i < 3; i++) {
-            float sx = x + 1 + i * 5;
-            triangle(sx, y + 14, sx + 3, y + 3 + (i & 1) * 3, sx + 6, y + 14,
-                     0xfb7185, 1);
-            line(sx + 3, y + 5, sx + 3, y + 12, 1, 0xffe4e6, .7f);
-        }
-        break;
-    case T_ICE:
-        draw_panel(x, y, 0x155e75, 0xcffafe, false);
-        line(x + 2, y + 3, x + 11, y + 1, 1, 0xecfeff, .85f);
-        line(x + 5, y + 7, x + 14, y + 5, 1, 0x67e8f9, .55f);
-        break;
-    case T_MOSS:
-        draw_panel(x, y, 0x365314, 0xbbf7d0, true);
-        for (int i = 0; i < 5; i++)
-            circle(x + 2 + (i * 7) % 13, y + 2 + (i * 5) % 7, 1.5f,
-                   i & 1 ? 0x4ade80 : 0xa3e635, .75f);
-        break;
-    case T_CONVEYOR_LEFT:
-    case T_CONVEYOR_RIGHT: {
-        draw_panel(x, y, 0x374151, primary, true);
-        int direction = tile == T_CONVEYOR_RIGHT ? 1 : -1;
-        float shift = fmodf(G.scene_time * 16, 8.0f);
-        for (int i = -1; i < 3; i++) {
-            float cx = x + i * 8 + (direction > 0 ? shift : 8 - shift);
-            line(cx - direction * 3, y + 5, cx + direction, y + 8, 1.5f, secondary, .9f);
-            line(cx + direction, y + 8, cx - direction * 3, y + 11, 1.5f, secondary, .9f);
-        }
-        break;
+        for (int k = 1; k < s; k++)
+            memcpy(row + (size_t)k * (size_t)screen_w, row, (size_t)G.view_w * (size_t)s * 4);
     }
-    case T_TELEPORT_CYAN: case T_TELEPORT_MAGENTA: case T_TELEPORT_AMBER: {
-        int family = tile - T_TELEPORT_CYAN;
-        uint32_t color = family_color(family);
-        ring(x + 8, y + 8, 6.5f, 1.5f, color, .45f + pulse * .4f);
-        ring(x + 8, y + 8, 4.2f, 1, 0xf8fafc, .4f);
-        shape_mark(x + 8, y + 8, family, color, 1);
-        break;
-    }
-    case T_SWITCH_CYAN: case T_SWITCH_MAGENTA: case T_SWITCH_AMBER: {
-        int family = tile - T_SWITCH_CYAN;
-        uint32_t color = family_color(family);
-        rect(x + 2, y + 7, 12, 7, 0x1e293b, 1);
-        outline(x + 2, y + 7, 12, 7, 1, 0x64748b, 1);
-        rect(x + 4, y + 4, 8, 6, color, 1);
-        shape_mark(x + 8, y + 7, family, 0xffffff, .9f);
-        break;
-    }
-    case T_BARRIER_CYAN: case T_BARRIER_MAGENTA: case T_BARRIER_AMBER: {
-        int family = tile - T_BARRIER_CYAN;
-        uint32_t color = family_color(family);
-        bool open = G.barriers_open[family];
-        rect(x + 1, y, 3, 16, 0x475569, 1);
-        rect(x + 12, y, 3, 16, 0x475569, 1);
-        if (!open) {
-            for (int yy = 2; yy < 16; yy += 4)
-                line(x + 4, y + yy, x + 12, y + yy, 2, color, .62f + pulse * .3f);
-            shape_mark(x + 8, y + 8, family, 0xffffff, .75f);
-        } else {
-            circle(x + 2.5f, y + 3, 1, color, .6f);
-            circle(x + 13.5f, y + 13, 1, color, .6f);
-        }
-        break;
-    }
-    case T_PHASE_GLASS: case T_PHASE_DENSE: case T_PHASE_STEEL: {
-        uint16_t time = G.phase_time[ty][tx];
-        bool absent = time >= 100 && tile != T_PHASE_STEEL;
-        uint32_t color = tile == T_PHASE_STEEL ? 0x94a3b8 :
-                         tile == T_PHASE_DENSE ? 0xa855f7 : 0xc084fc;
-        if (!absent) {
-            rect(x, y, 16, 16, sr_scale_rgb(color, .32f), .88f);
-            outline(x + 1, y + 1, 14, 14, 1, color, .8f);
-            for (int py = 2; py < 15; py += 4) for (int px = 2; px < 15; px += 4)
-                if (((px + py + (int)(G.scene_time * 8)) / 4) & 1)
-                    circle(x + px, y + py, .8f, 0xf5d0fe, .7f);
-            if (time > 0 && time < 100) {
-                float fraction = time / (tile == T_PHASE_GLASS ? 28.0f : 64.0f);
-                rect(x, y, 16 * clampf(fraction, 0, 1), 16, 0xf0abfc, .32f);
-            }
-            if (tile == T_PHASE_STEEL) shape_mark(x + 8, y + 8, 2, 0xffffff, .85f);
-        } else {
-            for (int i = 0; i < 4; i++)
-                circle(x + 3 + i * 3, y + 3 + ((i * 5 + time) % 10), 1, color, .35f);
-        }
-        break;
-    }
-    case T_EXIT: {
-        uint32_t color = G.exit_open ? 0x4ade80 : 0xfb7185;
-        ring(x + 8, y + 8, 7, 2, 0x475569, 1);
-        ring(x + 8, y + 8, 5.2f + (G.exit_open ? pulse * .7f : 0), 1.5f, color, .9f);
-        if (G.exit_open) circle(x + 8, y + 8, 3.5f, 0x052e16, 1);
-        else {
-            line(x + 4, y + 4, x + 12, y + 12, 2, color, .8f);
-            line(x + 12, y + 4, x + 4, y + 12, 2, color, .8f);
-        }
-        break;
-    }
-    default:
-        break;
-    }
-}
-
-static void draw_kilix(float x, float y, float scale, int facing,
-                       bool thrust, bool phase, float gait, float animation)
-{
-    float flip = facing >= 0 ? 1.0f : -1.0f;
-    uint32_t orange = 0xf97316, dark = 0x9a3412;
-    float wave = sinf(animation);
-    float step = wave * gait;
-    float bob = fabsf(wave) * .55f * gait;
-    float body_y = y - bob * scale;
-    /* micro-thruster behind the torso */
-    rect(x + (flip > 0 ? -1 : 8) * scale, body_y + 6 * scale, 4 * scale, 7 * scale,
-         0x6d28d9, 1);
-    rect(x + (flip > 0 ? 0 : 9) * scale, body_y + 7 * scale, 2 * scale, 4 * scale,
-         0xa78bfa, 1);
-    if (thrust) {
-        triangle(x + (flip > 0 ? 0 : 11) * scale, body_y + 12 * scale,
-                 x + (flip > 0 ? 2 : 9) * scale, body_y + 12 * scale,
-                 x + (flip > 0 ? 1 : 10) * scale,
-                 body_y + (16 + sinf(animation * 2) * 1.5f) * scale, 0xfb923c, .95f);
-        circle(x + (flip > 0 ? 1 : 10) * scale, body_y + 15 * scale, 1.2f * scale,
-               0xfef08a, .9f);
-    }
-    /* tail remains readable even at one-cell gameplay scale */
-    line(x + (flip > 0 ? 4 : 7) * scale, body_y + 10 * scale,
-         x + (flip > 0 ? -1 : 12) * scale,
-         body_y + (8 + sinf(animation * .72f) * (1.3f + gait)) * scale,
-         1.4f * scale, orange, 1);
-    ellipse(x + 5.5f * scale, body_y + 9.5f * scale, 4.3f * scale, 5.0f * scale,
-            dark, 1);
-    rect(x + 2 * scale, body_y + 7 * scale, 7 * scale, 6 * scale, orange, 1);
-    /* Arms swing opposite the boots, giving the one-cell sprite a readable
-     * gait rather than merely sliding its whole silhouette. */
-    line(x + (flip > 0 ? 8 : 3) * scale, body_y + 8 * scale,
-         x + (flip > 0 ? 9 + step : 2 - step) * scale,
-         body_y + (11 - step * .7f) * scale, 1.5f * scale, 0xfdba74, 1);
-    circle(x + 5.5f * scale, body_y + 5.5f * scale, 4.5f * scale, orange, 1);
-    triangle(x + 2 * scale, body_y + 4 * scale, x + 2.5f * scale, body_y,
-             x + 5 * scale, body_y + 3 * scale, orange, 1);
-    triangle(x + 6 * scale, body_y + 3 * scale, x + 9 * scale, body_y,
-             x + 9.2f * scale, body_y + 5 * scale, orange, 1);
-    triangle(x + 2.7f * scale, body_y + 3.4f * scale,
-             x + 3 * scale, body_y + 1.4f * scale,
-             x + 4.2f * scale, body_y + 3.1f * scale, 0xfda4af, .9f);
-    triangle(x + 7 * scale, body_y + 3.1f * scale,
-             x + 8.4f * scale, body_y + 1.2f * scale,
-             x + 8.7f * scale, body_y + 3.7f * scale, 0xfda4af, .9f);
-    rect(x + (flip > 0 ? 5 : 2.2f) * scale, body_y + 4 * scale,
-         4 * scale, 2.4f * scale,
-         0x083344, 1);
-    rect(x + (flip > 0 ? 6 : 2.7f) * scale, body_y + 4.4f * scale, 2.6f * scale,
-         .8f * scale, 0x67e8f9, 1);
-    float left_lift = fmaxf(0.0f, step) * 1.5f;
-    float right_lift = fmaxf(0.0f, -step) * 1.5f;
-    rect(x + (2.2f + step * .75f) * scale,
-         body_y + (12 - left_lift) * scale, 3.3f * scale, 2.6f * scale,
-         0x22d3ee, 1);
-    rect(x + (6.3f - step * .75f) * scale,
-         body_y + (12 - right_lift) * scale, 3.3f * scale, 2.6f * scale,
-         0x22d3ee, 1);
-    if (phase) {
-        ring(x + 5.5f * scale, body_y + 7.5f * scale, 7.3f * scale,
-             1.0f * scale, 0xe879f9, .48f);
-        line(x - scale, body_y + 3 * scale, x + 12 * scale, body_y + 11 * scale,
-             .7f * scale, 0xf5d0fe, .35f);
-    }
-}
-
-static void draw_player(void)
-{
-    const Player *p = &G.player;
-    float x = FIELD_X + p->x;
-    float y = FIELD_Y + p->y;
-    if (p->invulnerable > 0) {
-        float halo = .5f + .5f * sinf(G.scene_time * 3.0f);
-        ring(x + 5.5f, y + 7.5f, 8.4f + halo * .8f, 1.0f,
-             0xf8fafc, .28f + halo * .28f);
-        for (int i = 0; i < 3; i++) {
-            float a = G.scene_time * .9f + i * 2.094f;
-            circle(x + 5.5f + cosf(a) * 9.5f,
-                   y + 7.5f + sinf(a) * 7.5f, .8f, 0xfcd34d, .55f);
-        }
-    }
-    if (p->grounded && p->gait_amount > .05f)
-        ellipse(x + 5.5f, y + 14.5f, 5.5f, 1.3f, 0x020617, .38f);
-    draw_kilix(x, y, 1.0f, p->facing, p->thrusting, p->phasing,
-               p->gait_amount, p->gait_phase + G.scene_time * (1.0f - p->gait_amount));
-    if (p->shield > 0) {
-        ring(x + 5.5f, y + 7.5f, 9.0f + sinf(G.scene_time * 5) * .6f,
-             1.2f, 0x4ade80, .48f);
-        ring(x + 5.5f, y + 7.5f, 7.5f, .6f, 0xbbf7d0, .35f);
-    }
-    if (p->stunner > 0) {
-        float a = G.scene_time * 7;
-        for (int i = 0; i < 3; i++)
-            circle(x + 5.5f + cosf(a + i * 2.094f) * 10,
-                   y + 7.5f + sinf(a + i * 2.094f) * 7,
-                   1.2f, 0x818cf8, .8f);
-    }
-}
-
-static void draw_enemy(const Enemy *e, int index)
-{
-    if (!e->active) return;
-    float x = FIELD_X + e->x, y = FIELD_Y + e->y;
-    float pulse = .5f + .5f * sinf(e->phase * 3 + index);
-    float stun = e->stun > 0 ? .72f : 1.0f;
-    /* A shared danger ring keeps every machine identifiable as hostile even
-     * when its individual palette resembles a pickup or chapter motif. */
-    ring(x + 6, y + 6.5f, 7.2f, .75f, 0xfb7185, .12f + pulse * .08f);
-    if (e->alert > 0) {
-        float warning = .5f + .5f * sinf(G.scene_time * 6.0f + index);
-        ring(x + 6, y + 6.5f, 8.2f + warning, 1.0f, 0xfbbf24,
-             .28f + warning * .28f);
-    }
-    if (e->tell > 0) {
-        triangle(x + 3, y - 2, x + 9, y - 2, x + 6, y - 7,
-                 0xfbbf24, .9f);
-        line(x + 6, y - 6, x + 6, y - 3, 1, 0x451a03, .9f);
-    }
-    switch (e->kind) {
-    case EN_TRACKER:
-        rect(x + 1, y + 5, 10, 6, 0x991b1b, stun);
-        triangle(x + 2, y + 5, x + 5, y + 1, x + 6, y + 5, 0xfb7185, stun);
-        circle(x + (e->vx >= 0 ? 9 : 3), y + 7, 1.5f, 0xfef2f2, stun);
-        circle(x + 3, y + 11, 2, 0x334155, stun);
-        circle(x + 9, y + 11, 2, 0x334155, stun);
-        break;
-    case EN_ROLLER:
-        circle(x + 6, y + 6, 5.5f, 0x475569, stun);
-        ring(x + 6, y + 6, 4, 1.2f, 0xcbd5e1, stun);
-        for (int i = 0; i < 3; i++) {
-            float a = e->phase * 4 + i * 2.094f;
-            circle(x + 6 + cosf(a) * 3.2f, y + 6 + sinf(a) * 3.2f, 1,
-                   0x22d3ee, stun);
-        }
-        break;
-    case EN_POGO:
-        circle(x + 6, y + 3, 3, 0xa3e635, stun);
-        line(x + 6, y + 6, x + 6, y + 10, 2, 0xe2e8f0, stun);
-        line(x + 3, y + 7, x + 9, y + 9, 1, 0x84cc16, stun);
-        line(x + 6, y + 10, x + 3, y + 12, 1, 0xe2e8f0, stun);
-        line(x + 3, y + 12, x + 9, y + 12, 1, 0xe2e8f0, stun);
-        break;
-    case EN_DART: {
-        float angle = atan2f(e->vy, e->vx);
-        float dx = cosf(angle), dy = sinf(angle), px = -dy, py = dx;
-        triangle(x + 6 + dx * 6, y + 6 + dy * 6,
-                 x + 6 - dx * 5 + px * 4, y + 6 - dy * 5 + py * 4,
-                 x + 6 - dx * 5 - px * 4, y + 6 - dy * 5 - py * 4,
-                 0xf59e0b, stun);
-        line(x + 6 - dx * 2, y + 6 - dy * 2, x + 6 + dx * 4,
-             y + 6 + dy * 4, 1, 0xfffbeb, stun);
-        break;
-    }
-    case EN_SHARD:
-        diamond(x + 6, y + 6, 6, 6, 0xfb7185, stun);
-        diamond(x + 6, y + 6, 2.5f, 5, 0xffe4e6, stun);
-        break;
-    case EN_BLINKER:
-        for (int i = 0; i < 6; i++) {
-            float a = e->phase * 3 + i * PI / 3;
-            circle(x + 6 + cosf(a) * (3.5f + pulse),
-                   y + 6 + sinf(a) * (3.5f + pulse), 1.4f,
-                   i & 1 ? 0xe879f9 : 0x67e8f9, stun);
-        }
-        circle(x + 6, y + 6, 2, 0xffffff, stun);
-        break;
-    case EN_WISP:
-        ring(x + 6, y + 6, 5.3f, 1.5f, 0xa78bfa, .55f * stun);
-        circle(x + 6, y + 6, 3.8f, 0x312e81, .75f * stun);
-        ellipse(x + 6, y + 6, 2.3f, 1.5f, 0xf5d0fe, stun);
-        circle(x + 6 + (G.player.x > e->x ? 1 : -1), y + 6, .8f, 0x111827, 1);
-        break;
-    case EN_WING:
-        ellipse(x + 6, y + 7, 3.4f, 4.5f, 0x0f766e, stun);
-        triangle(x + 4, y + 6, x - 1, y + 2 + pulse * 2, x + 2, y + 10,
-                 0x2dd4bf, .9f * stun);
-        triangle(x + 8, y + 6, x + 13, y + 2 + pulse * 2, x + 10, y + 10,
-                 0x2dd4bf, .9f * stun);
-        circle(x + 5, y + 5, 1, 0xfef08a, stun);
-        circle(x + 8, y + 5, 1, 0xfef08a, stun);
-        break;
-    }
-    if (e->stun > 0) {
-        ring(x + 6, y + 6, 7.6f, 1.0f, 0x818cf8, .78f);
-        line(x + 1, y + 1, x + 4, y - 2, 1.4f, 0xc7d2fe, 1);
-        line(x + 7, y, x + 10, y - 2, 1.4f, 0xc7d2fe, 1);
-        line(x + 3, y + 13, x + 9, y - 1, .8f, 0x818cf8, .7f);
-    }
-}
-
-static void draw_particles(void)
-{
-    for (int i = 0; i < MAX_PARTICLES; i++) {
-        const Particle *p = &G.particles[i];
-        if (!p->active) continue;
-        float alpha = clampf(p->life / p->max_life, 0, 1);
-        float x = p->x, y = p->y;
-        if (G.state != GS_TITLE) { x += FIELD_X; y += FIELD_Y; }
-        if (p->kind == PARTICLE_THRUST)
-            line(x, y, x - p->vx * .035f, y - p->vy * .035f,
-                 p->size, p->color, alpha);
-        else if (p->kind == PARTICLE_SHARD)
-            diamond(x, y, p->size, p->size * 1.5f, p->color, alpha);
-        else circle(x, y, p->size, p->color, alpha);
-    }
-}
-
-static bool structure_tile(int tile)
-{
-    return tile == T_PANEL || tile == T_PANEL_DARK || tile == T_STONE ||
-           tile == T_ICE || tile == T_MOSS ||
-           tile == T_CONVEYOR_LEFT || tile == T_CONVEYOR_RIGHT;
-}
-
-static void draw_structure_contours(void)
-{
-    uint32_t edge = theme_secondary[G.level_data.theme];
-    for (int ty = 0; ty < FIELD_ROWS; ty++) for (int tx = 0; tx < FIELD_COLS; tx++) {
-        if (!structure_tile(G.level_data.tiles[ty][tx])) continue;
-        float x = FIELD_X + tx * TILE_SIZE;
-        float y = FIELD_Y + ty * TILE_SIZE;
-        bool above = ty > 0 && structure_tile(G.level_data.tiles[ty - 1][tx]);
-        bool below = ty + 1 < FIELD_ROWS && structure_tile(G.level_data.tiles[ty + 1][tx]);
-        bool left_solid = tx > 0 && structure_tile(G.level_data.tiles[ty][tx - 1]);
-        bool right_solid = tx + 1 < FIELD_COLS && structure_tile(G.level_data.tiles[ty][tx + 1]);
-        if (!above) line(x + 1, y + 1, x + 15, y + 1, 1, edge, .42f);
-        if (!below) line(x + 1, y + 15, x + 15, y + 15, 1, 0x020617, .72f);
-        if (!left_solid) line(x + 1, y + 3, x + 1, y + 14, 1, edge, .27f);
-        if (!right_solid) line(x + 15, y + 3, x + 15, y + 14, 1, edge, .27f);
-    }
-}
-
-static void draw_route_anchors(void)
-{
-    float sx = FIELD_X + G.level_data.spawn_x * TILE_SIZE + 8;
-    float sy = FIELD_Y + G.level_data.spawn_y * TILE_SIZE + 8;
-    uint32_t primary = theme_primary[G.level_data.theme];
-    float spawn_halo = clampf(1.0f - G.level_time / 1.8f, 0.0f, 1.0f);
-    ring(sx, sy + 2, 8.5f, 1, 0xf97316, .28f * spawn_halo);
-    line(sx - 6, sy + 7, sx + 6, sy + 7, 2, 0xf97316, .8f);
-    triangle(sx - 5, sy + 4, sx, sy + 7, sx - 5, sy + 10, 0xfdba74, .75f);
-    triangle(sx + 5, sy + 4, sx, sy + 7, sx + 5, sy + 10, 0xfdba74, .75f);
-
-    float ex = FIELD_X + G.level_data.exit_x * TILE_SIZE + 8;
-    float ey = FIELD_Y + G.level_data.exit_y * TILE_SIZE + 8;
-    ring(ex, ey, 11 + sinf(G.scene_time * 2.5f) * .8f, 1.2f,
-         G.exit_open ? 0x4ade80 : 0xfb7185, .28f);
-    ring(ex, ey, 14, 1, primary, .14f);
-    line(ex, ey - 18, ex, ey - 10, 1, primary, .25f);
-    line(ex, ey + 10, ex, ey + 18, 1, primary, .25f);
-}
-
-static void draw_hud(void)
-{
-    offset_x = offset_y = 0;
-    uint32_t primary = theme_primary[G.level_data.theme];
-    rect(4, 3, 504, 34, 0x050914, .92f);
-    outline(4, 3, 504, 34, 1, primary, .48f);
-    char buffer[96];
-    snprintf(buffer, sizeof buffer, "%03d  %s", G.level + 1, G.level_data.title);
-    text_shadow(10, 8, buffer, 0xf8fafc, 1);
-    snprintf(buffer, sizeof buffer, "S %07d", G.score);
-    text_shadow(426, 8, buffer, 0xfcd34d, 1);
-    int awake = 0;
-    for (int i = 0; i < MAX_ENEMIES; i++)
-        if (G.enemies[i].active && G.enemies[i].alert > 0) awake++;
-    int elapsed = (int)G.level_time;
-    if (elapsed > 99 * 60 + 59) elapsed = 99 * 60 + 59;
-    snprintf(buffer, sizeof buffer, "M%02d/%02d  %02d:%02d", awake,
-             G.level_data.enemy_count, elapsed / 60, elapsed % 60);
-    text(318, 22, buffer, awake ? 0xfb7185 : 0x94a3b8, 1);
-
-    rect(429, 42, 79, 256, 0x050914, .94f);
-    outline(429, 42, 79, 256, 1, primary, .5f);
-    text_center(468, 49, "KILIX", 0xfdba74, 1);
-    line(437, 67, 500, 67, 1, primary, .3f);
-    text(438, 73, "FUEL", 0x94a3b8, 1);
-    rect(438, 91, 61, 8, 0x111827, 1);
-    outline(438, 91, 61, 8, 1, 0x475569, 1);
-    float fuel_width = 59 * clampf(G.player.fuel / 100.0f, 0, 1);
-    uint32_t fuel_color = G.player.fuel < 18 ? 0xfb7185 :
-                          G.player.fuel < 42 ? 0xfbbf24 : 0x22d3ee;
-    rect(439, 92, fuel_width, 6, fuel_color, 1);
-    snprintf(buffer, sizeof buffer, "%3d%%", (int)G.player.fuel);
-    text(450, 103, buffer, 0xe2e8f0, 1);
-
-    int total_motes = 0;
-    for (int y = 0; y < FIELD_ROWS; y++) for (int x = 0; x < FIELD_COLS; x++)
-        if (G.level_data.tiles[y][x] == T_CRYSTAL ||
-            G.level_data.tiles[y][x] == T_CRYSTAL_EMPTY) total_motes++;
-    int collected = total_motes - G.crystals_remaining;
-    text(438, 124, "MOTES", 0x94a3b8, 1);
-    snprintf(buffer, sizeof buffer, "%02d", G.crystals_remaining);
-    text_shadow(438, 142, buffer, 0x67e8f9, 2);
-    snprintf(buffer, sizeof buffer, "/ %02d", total_motes);
-    text(472, 151, buffer, 0x64748b, 1);
-    for (int i = 0; i < total_motes && i < 8; i++)
-        diamond(441 + i * 8, 174, 2.5f, 3.5f,
-                i < collected ? 0x22d3ee : 0x334155, 1);
-
-    text(438, 180, "LIVES", 0x94a3b8, 1);
-    circle(446, 204, 4, 0xf97316, 1);
-    triangle(442, 202, 443, 198, 446, 201, 0xf97316, 1);
-    triangle(446, 201, 449, 198, 450, 202, 0xf97316, 1);
-    snprintf(buffer, sizeof buffer, "X %d", G.lives);
-    text(461, 198, buffer, 0xffedd5, 1);
-
-    bool effect_active = false;
-    if (G.player.shield > 0) {
-        snprintf(buffer, sizeof buffer, "AEGIS %02d", (int)ceilf(G.player.shield));
-        text(438, 220, buffer, 0x4ade80, 1);
-        effect_active = true;
-    }
-    if (G.player.stunner > 0) {
-        snprintf(buffer, sizeof buffer, "EMP   %02d", (int)ceilf(G.player.stunner));
-        text(438, effect_active ? 239 : 220, buffer, 0x818cf8, 1);
-        effect_active = true;
-    }
-    if (!effect_active) {
-        text(438, 220, "STATUS", 0x64748b, 1);
-        text(438, 239, "NOMINAL", 0x4ade80, 1);
-    }
-    line(437, 262, 500, 262, 1, primary, .22f);
-    text(438, 266, "IRIS", 0x94a3b8, 1);
-    ring(492, 273, 6, 1.5f, G.exit_open ? 0x4ade80 : 0xfb7185, .9f);
-    text(438, 280, G.exit_open ? "OPEN" : "LOCKED",
-         G.exit_open ? 0x4ade80 : 0xfb7185, 1);
-    text(11, 301, "A/D MOVE  W/S RAIL  SPACE JET  X PHASE  H HELP  P PAUSE  M SFX",
-         0x94a3b8, 1);
-    if (G.banner_timer > 0) {
-        float alpha = clampf(G.banner_timer * 2, 0, 1);
-        rect(8, 21, 296, 13, 0x020617, .9f * alpha);
-        sr_text_center(&logical, 156, 22, G.banner, 0xf8fafc, alpha, 1);
-    }
-}
-
-static void draw_world(void)
-{
-    int shake = (int)G.shake;
-    offset_x = shake ? (int)(vhash((uint32_t)G.ticks * 3u) %
-                                  (uint32_t)(shake * 2 + 1)) - shake : 0;
-    offset_y = shake ? (int)(vhash((uint32_t)G.ticks * 7u) %
-                                  (uint32_t)(shake * 2 + 1)) - shake : 0;
-    sr_canvas_set_clip(&logical, FIELD_X, FIELD_Y, FIELD_W, FIELD_H);
-    for (int y = 0; y < FIELD_ROWS; y++)
-        for (int x = 0; x < FIELD_COLS; x++) draw_tile(x, y);
-    draw_structure_contours();
-    draw_route_anchors();
-    for (int i = 0; i < MAX_ENEMIES; i++) draw_enemy(&G.enemies[i], i);
-    draw_player();
-    draw_particles();
-    sr_canvas_reset_clip(&logical);
-    offset_x = offset_y = 0;
-    if (G.flash > 0) {
-        sr_canvas_set_clip(&logical, FIELD_X, FIELD_Y, FIELD_W, FIELD_H);
-        rect(FIELD_X, FIELD_Y, FIELD_W, FIELD_H,
-             G.state == GS_LEVEL_CLEAR ? 0xfef08a : 0xffffff,
-             clampf(G.flash, 0, 1) * .27f);
-        sr_canvas_reset_clip(&logical);
-    }
-    outline(FIELD_X - 1, FIELD_Y - 1, FIELD_W + 2, FIELD_H + 2, 1,
-            theme_primary[G.level_data.theme], .55f);
-    draw_hud();
-}
-
-static void panel(float x, float y, float w, float h, uint32_t edge)
-{
-    rect(x, y, w, h, 0x050914, .94f);
-    outline(x, y, w, h, 1, edge, .72f);
-    outline(x + 3, y + 3, w - 6, h - 6, 1, 0x334155, .42f);
-}
-
-static void draw_title(void)
-{
-    uint32_t cyan = 0x22d3ee, orange = 0xf97316;
-    /* an original starvault iris, orbit, and enlarged Kilix silhouette */
-    for (int r = 120; r > 42; r -= 18)
-        ring(126, 160, r, 1, r & 2 ? 0x312e81 : 0x164e63, .18f);
-    for (int i = 0; i < 14; i++) {
-        float a = G.scene_time * (.12f + i * .006f) + i * .73f;
-        circle(126 + cosf(a) * (45 + i * 4), 160 + sinf(a) * (28 + i * 2),
-               i % 3 == 0 ? 2 : 1, i & 1 ? cyan : 0xe879f9, .45f);
-    }
-    ring(126, 161, 59 + sinf(G.scene_time) * 2, 4, 0x475569, .8f);
-    ring(126, 161, 49, 2, cyan, .5f);
-    circle(126, 161, 43, 0x061326, .95f);
-    draw_kilix(83, 103, 7.0f, 1, true, false, 0, G.scene_time * 4);
-
-    text_shadow(273, 31, "KILIX", orange, 5);
-    text_shadow(291, 102, "JPAK", cyan, 4);
-    text(294, 161, "DEEP SALVAGE", 0xf8fafc, 2);
-    line(294, 190, 477, 190, 1, cyan, .35f);
-    text(307, 194, "A STARVAULT EXPEDITION", 0x94a3b8, 1);
-
-    static const char *const choices[4] = {
-        "START CAMPAIGN", "LEVEL SELECT", "FIELD MANUAL", "RETURN TO SHELL"
-    };
-    panel(270, 211, 222, 80, cyan);
-    for (int i = 0; i < 4; i++) {
-        float y = 217 + i * 18;
-        if (G.menu_choice == i) {
-            rect(277, y - 2, 208, 18, 0x0e7490, .42f);
-            triangle(282, y + 7, 289, y + 3, 289, y + 11, cyan, 1);
-        }
-        const char *choice = i == 0 && G.unlocked_level > 0
-                           ? "CONTINUE CAMPAIGN" : choices[i];
-        text(296, y, choice, G.menu_choice == i ? 0xecfeff : 0x94a3b8, 1);
-    }
-    panel(22, 264, 222, 28, orange);
-    char status[96];
-    snprintf(status, sizeof status, "BEST %07d   OPEN %03d/100",
-             G.high_score, G.unlocked_level + 1);
-    text(31, 270, status, 0xe2e8f0, 1);
-    char footer[96];
-    snprintf(footer, sizeof footer,
-             "ARROWS / W S + ENTER     H HELP     M SOUND %s     Q QUIT",
-             G.sound_on ? "ON" : "OFF");
-    text(14, 301, footer, 0x94a3b8, 1);
-    draw_particles();
-}
-
-static void draw_level_preview(const LevelData *preview, float x, float y)
-{
-    const float cell = 4.0f;
-    rect(x - 3, y - 3, FIELD_COLS * cell + 6, FIELD_ROWS * cell + 6,
-         0x020617, 1);
-    outline(x - 3, y - 3, FIELD_COLS * cell + 6, FIELD_ROWS * cell + 6,
-            1, theme_primary[preview->theme], .65f);
-    for (int ty = 0; ty < FIELD_ROWS; ty++) for (int tx = 0; tx < FIELD_COLS; tx++) {
-        int tile = preview->tiles[ty][tx];
-        float px = x + tx * cell, py = y + ty * cell;
-        rect(px, py, cell, cell,
-             ((tx + ty) & 1) ? chapter_void_a[preview->theme]
-                             : chapter_void_b[preview->theme], 1);
-        if (tile == T_STONE || tile == T_PHASE_STEEL) {
-            rect(px, py, 4, 4, tile == T_STONE ? 0x64748b : 0x475569, .95f);
-        } else if (structure_tile(tile)) {
-            uint32_t color = tile == T_ICE ? 0x22d3ee : tile == T_MOSS ? 0x65a30d :
-                             (tile == T_CONVEYOR_LEFT || tile == T_CONVEYOR_RIGHT)
-                             ? 0xfbbf24 : theme_secondary[preview->theme];
-            rect(px, py + 2, 4, 2, color, .92f);
-            line(px, py + 2, px + 4, py + 2, .7f, 0xe2e8f0, .38f);
-        } else if (tile == T_LADDER) {
-            rect(px + 1, py, 1, 4, 0x64748b, 1);
-            rect(px + 3, py, 1, 4, 0x22d3ee, .9f);
-        } else if (tile == T_CRYSTAL) {
-            diamond(px + 2, py + 2, 1.6f, 2.0f, 0x67e8f9, 1);
-        } else if (tile == T_SPIKES) {
-            triangle(px, py + 4, px + 2, py, px + 4, py + 4, 0xfb7185, 1);
-        } else if (tile == T_PHASE_GLASS || tile == T_PHASE_DENSE) {
-            rect(px + 1, py, 3, 4, 0xc084fc, .72f);
-            line(px, py + 4, px + 4, py, .7f, 0xf5d0fe, .65f);
-        } else if (tile >= T_BARRIER_CYAN && tile <= T_BARRIER_AMBER) {
-            rect(px + 1, py, 2, 4, family_color(tile - T_BARRIER_CYAN), 1);
-        } else if (tile >= T_TELEPORT_CYAN && tile <= T_TELEPORT_AMBER) {
-            ring(px + 2, py + 2, 1.7f, .7f,
-                 family_color(tile - T_TELEPORT_CYAN), 1);
-        } else if (tile >= T_SWITCH_CYAN && tile <= T_SWITCH_AMBER) {
-            circle(px + 2, py + 3, 1.2f, family_color(tile - T_SWITCH_CYAN), 1);
-        } else if (tile == T_EXIT) {
-            ring(px + 2, py + 2, 1.8f, .8f, 0x4ade80, 1);
-        } else if (tile != T_EMPTY && tile != T_CRYSTAL_EMPTY) {
-            circle(px + 2, py + 2, 1.2f,
-                   tile == T_DRAIN || tile == T_STUN ? 0xc084fc :
-                   tile == T_CHARGER || tile == T_SHIELD ? 0x4ade80 : 0xf59e0b, 1);
-        }
-    }
-    float sx = x + preview->spawn_x * cell + 2;
-    float sy = y + preview->spawn_y * cell + 2;
-    int direction = preview->exit_x > preview->spawn_x ? 1 : -1;
-    triangle(sx + direction * 2, sy, sx - direction * 1.5f, sy - 1.8f,
-             sx - direction * 1.5f, sy + 1.8f, 0xf97316, 1);
-    for (int i = 0; i < preview->enemy_count; i++) {
-        float ex = x + preview->enemies[i].x * cell + 2;
-        float ey = y + preview->enemies[i].y * cell + 2;
-        bool airborne = preview->enemies[i].kind == EN_BLINKER ||
-                        preview->enemies[i].kind == EN_WISP ||
-                        preview->enemies[i].kind == EN_WING;
-        if (airborne) diamond(ex, ey, 1.4f, 1.4f, 0xfb7185, 1);
-        else rect(ex - 1.5f, ey, 3, 1.5f, 0xfb7185, 1);
-    }
-}
-
-static void draw_level_select(void)
-{
-    text_center(256, 14, "STARVAULT NAVIGATION", 0x67e8f9, 2);
-    panel(18, 49, 476, 232, 0x22d3ee);
-    text(35, 61, "VAULT GRID", 0x94a3b8, 1);
-    int selected_row = G.selected_level / 10;
-    int selected_col = G.selected_level % 10;
-    rect(33, 80 + selected_row * 16, 282, 15,
-         theme_primary[selected_row], .08f);
-    rect(33 + selected_col * 28, 78, 27, 163,
-         theme_primary[selected_row], .055f);
-    for (int row = 0; row < 10; row++)
-        rect(29, 83 + row * 16, 3, 8, theme_primary[row], .8f);
-    for (int row = 0; row < 10; row++) for (int col = 0; col < 10; col++) {
-        int level = row * 10 + col;
-        float x = 35 + col * 28, y = 82 + row * 16;
-        bool unlocked = level <= G.unlocked_level;
-        bool selected = level == G.selected_level;
-        if (selected) {
-            rect(x - 2, y - 2, 27, 15, 0x0e7490, .72f);
-            outline(x - 2, y - 2, 27, 15, 1, 0x67e8f9, .75f);
-        }
-        char number[4]; snprintf(number, sizeof number, "%03d", level + 1);
-        text(x, y, number, selected ? 0xffffff : unlocked ? 0x67e8f9 : 0x334155, 1);
-    }
-    LevelData preview;
-    level_build(G.selected_level, &preview);
-    draw_level_preview(&preview, 357, 75);
-    char chapter[40], stage_name[40];
-    const char *slash = strstr(preview.title, " / ");
-    if (slash) {
-        size_t count = (size_t)(slash - preview.title);
-        if (count >= sizeof chapter) count = sizeof chapter - 1;
-        memcpy(chapter, preview.title, count); chapter[count] = '\0';
-        snprintf(stage_name, sizeof stage_name, "%s", slash + 3);
-    } else {
-        snprintf(chapter, sizeof chapter, "%s", preview.title);
-        stage_name[0] = '\0';
-    }
-    text(337, 152, chapter, theme_primary[preview.theme], 1);
-    text(337, 170, stage_name, 0xf8fafc, 1);
-    int motes = 0, hazards = 0, enemy_types = 0;
-    bool has_phase = false, has_shutter = false, has_gate = false;
-    bool has_ice = false, has_moss = false, has_belts = false;
-    unsigned kind_mask = 0;
-    for (int y = 0; y < FIELD_ROWS; y++) for (int x = 0; x < FIELD_COLS; x++) {
-        int tile = preview.tiles[y][x];
-        if (tile == T_CRYSTAL) motes++;
-        if (tile == T_SPIKES) hazards++;
-        if (tile == T_PHASE_GLASS || tile == T_PHASE_DENSE) has_phase = true;
-        if (tile >= T_BARRIER_CYAN && tile <= T_BARRIER_AMBER) has_shutter = true;
-        if (tile >= T_TELEPORT_CYAN && tile <= T_TELEPORT_AMBER) has_gate = true;
-        if (tile == T_ICE) has_ice = true;
-        if (tile == T_MOSS) has_moss = true;
-        if (tile == T_CONVEYOR_LEFT || tile == T_CONVEYOR_RIGHT) has_belts = true;
-    }
-    for (int i = 0; i < preview.enemy_count; i++)
-        kind_mask |= 1u << preview.enemies[i].kind;
-    for (int kind = 0; kind < ENEMY_KIND_COUNT; kind++)
-        if (kind_mask & (1u << kind)) enemy_types++;
-    char info[64];
-    snprintf(info, sizeof info, "MOTES %d  MACH %d", motes, preview.enemy_count);
-    text(337, 192, info, 0x67e8f9, 1);
-    snprintf(info, sizeof info, "HAZ %02d  TYPES %02d", hazards, enemy_types);
-    text(337, 210, info, hazards ? 0xfb7185 : 0x94a3b8, 1);
-    int pressure = 1 + (preview.enemy_count + enemy_types + hazards * 2 +
-                        (has_phase ? 1 : 0) + (has_shutter ? 2 : 0) +
-                        (has_gate ? 1 : 0)) / 5;
-    if (pressure > 5) pressure = 5;
-    snprintf(info, sizeof info, "PRESS %d/5", pressure);
-    text(337, 228, info, 0x94a3b8, 1);
-    for (int i = 0; i < 5; i++)
-        diamond(416 + i * 11, 233, 3, 4, i < pressure ? 0xf59e0b : 0x334155, 1);
-    char entry_side = preview.spawn_x < FIELD_COLS / 2 ? 'L' : 'R';
-    char iris_side = preview.exit_x < FIELD_COLS / 2 ? 'L' : 'R';
-    char horizontal = preview.exit_x > preview.spawn_x ? '>' :
-                      preview.exit_x < preview.spawn_x ? '<' : '=';
-    int vertical = preview.exit_y - preview.spawn_y;
-    const char *vertical_name = vertical < 0 ? "UP" : vertical > 0 ? "DN" : "LV";
-    snprintf(info, sizeof info, "ROUTE %c%c%c %s%02d", entry_side, horizontal,
-             iris_side, vertical_name, abs(vertical));
-    text(337, 246, info, 0xfcd34d, 1);
-    char tags[64] = "";
-    if (has_phase) strcat(tags, "PH ");
-    if (has_shutter) strcat(tags, "SH ");
-    if (has_gate) strcat(tags, "GT ");
-    if (has_ice) strcat(tags, "IC ");
-    if (has_moss) strcat(tags, "LI ");
-    if (has_belts) strcat(tags, "BT ");
-    if (!tags[0]) strcat(tags, "OPEN");
-    text(337, 264, tags, 0x4ade80, 1);
-    text_center(256, 289, "LEFT/RIGHT +/-1   UP/DOWN +/-10   ENTER DEPLOY   ESC BACK",
-                0x94a3b8, 1);
-    text_center(256, 305, "PH PHASE  SH SHUTTER  GT GATE  IC/LI/BT SURFACES",
-                0x64748b, 1);
-}
-
-static void keycap(float x, float y, const char *label, uint32_t color)
-{
-    rect(x, y, 34, 30, 0x111827, 1);
-    outline(x, y, 34, 30, 2, color, .8f);
-    text_center(x + 17, y + 7, label, 0xf8fafc, 1);
-}
-
-static void draw_help_object_icon(float x, float y, int tile)
-{
-    float cx = x + 8, cy = y + 8;
-    switch (tile) {
-    case T_CRYSTAL:
-        ring(cx, cy + 2, 6, 1, 0x22d3ee, .35f);
-        diamond(cx, cy, 5, 7, 0xa5f3fc, 1);
-        line(cx, cy - 6, cx, cy + 5, 1, 0xffffff, .75f);
-        break;
-    case T_FUEL:
-        rect(x + 3, y + 3, 10, 11, 0x0f172a, 1);
-        outline(x + 3, y + 3, 10, 11, 1, 0xf8fafc, .8f);
-        rect(x + 6, y + 1, 4, 2, 0x94a3b8, 1);
-        rect(x + 5, y + 6, 6, 5, 0xf97316, 1);
-        break;
-    case T_CHARGER:
-        ring(cx, cy, 6, 1.5f, 0x22d3ee, .8f);
-        ring(cx, cy, 3, 1, 0xa5f3fc, 1);
-        line(cx, cy - 5, cx - 3, cy + 1, 2, 0xffffff, .8f);
-        line(cx - 3, cy + 1, cx + 2, cy, 2, 0xffffff, .8f);
-        line(cx + 2, cy, cx - 1, cy + 6, 2, 0xffffff, .8f);
-        break;
-    case T_DRAIN:
-        ring(cx, cy, 6, 2, 0xa855f7, .75f);
-        ring(cx, cy, 3.5f, 1, 0xe879f9, 1);
-        circle(cx, cy, 1.5f, 0x020617, 1);
-        break;
-    case T_STUN:
-        circle(cx, cy, 6, 0x312e81, 1);
-        ring(cx, cy, 5, 1, 0x818cf8, 1);
-        line(cx - 3, cy - 5, cx + 1, cy - 1, 2, 0xe0e7ff, 1);
-        line(cx + 1, cy - 1, cx - 2, cy + 5, 2, 0xe0e7ff, 1);
-        line(cx + 1, cy - 1, cx + 4, cy - 3, 1, 0xe0e7ff, 1);
-        break;
-    case T_SHIELD:
-        ring(cx, cy, 6, 2, 0x4ade80, .85f);
-        triangle(cx, cy - 5, cx + 4, cy - 2, cx, cy + 5, 0x86efac, .65f);
-        triangle(cx, cy - 5, cx, cy + 5, cx - 4, cy - 2, 0x22c55e, .65f);
-        break;
-    case T_TELEPORT_CYAN:
-        ring(cx, cy, 6.5f, 1.5f, family_color(0), .9f);
-        ring(cx, cy, 4.2f, 1, 0xf8fafc, .45f);
-        shape_mark(cx, cy, 0, family_color(0), 1);
-        break;
-    case T_SWITCH_CYAN:
-        rect(x + 2, y + 7, 12, 7, 0x1e293b, 1);
-        outline(x + 2, y + 7, 12, 7, 1, 0x64748b, 1);
-        rect(x + 4, y + 4, 8, 6, family_color(0), 1);
-        shape_mark(cx, y + 7, 0, 0xffffff, .95f);
-        break;
-    default:
-        outline(x + 2, y + 2, 12, 12, 1, 0x94a3b8, 1);
-        break;
-    }
-}
-
-static void draw_help(void)
-{
-    static const char *const titles[3] = {"FLIGHT CONTROLS", "SALVAGE PROTOCOL", "THREATS & TERRAIN"};
-    text_center(256, 15, titles[G.help_page], 0x67e8f9, 2);
-    panel(24, 55, 464, 228, 0x6366f1);
-    if (G.help_page == 0) {
-        keycap(70, 92, "W", 0x22d3ee); keycap(34, 126, "A", 0x22d3ee);
-        keycap(70, 126, "S", 0x22d3ee); keycap(106, 126, "D", 0x22d3ee);
-        keycap(170, 108, "SPACE", 0xf97316);
-        keycap(242, 108, "X", 0xe879f9);
-        draw_kilix(366, 92, 5, 1, false, false, 1, G.scene_time * 7);
-        text(42, 177, "A / D", 0x67e8f9, 1); text(108, 177, "WALK", 0xf8fafc, 1);
-        text(42, 197, "W / S", 0x67e8f9, 1); text(108, 197, "CLIMB MAGNETIC RAILS", 0xf8fafc, 1);
-        text(42, 217, "SPACE / Z", 0xfb923c, 1); text(148, 217, "FIRE MICRO-THRUSTER", 0xf8fafc, 1);
-        text(42, 237, "X / E", 0xe879f9, 1); text(108, 237, "ERODE PHASE FOAM", 0xf8fafc, 1);
-        text(42, 257, "P / ESC", 0x94a3b8, 1); text(116, 257, "PAUSE", 0xf8fafc, 1);
-    } else if (G.help_page == 1) {
-        text(43, 75, "RECOVER EVERY STAR MOTE. THE IRIS OPENS ONLY WHEN", 0xf8fafc, 1);
-        text(43, 94, "THE DECK IS CLEAN. REACH IT TO DESCEND ONE VAULT.", 0xf8fafc, 1);
-        int examples[] = {T_CRYSTAL, T_FUEL, T_CHARGER, T_DRAIN, T_STUN, T_SHIELD,
-                          T_TELEPORT_CYAN, T_SWITCH_CYAN};
-        const char *labels[] = {"STAR MOTE", "COMET CELL", "CHARGE COIL", "SIPHON",
-                                "EMP BELL", "AEGIS", "CIRCLE GATE", "CIRCLE SWITCH"};
-        for (int i = 0; i < 8; i++) {
-            int col = i & 1, row = i / 2;
-            float x = 52 + col * 216, y = 126 + row * 34;
-            draw_help_object_icon(x, y, examples[i]);
-            text(x + 25, y, labels[i], 0xe2e8f0, 1);
-        }
-    } else {
-        text(43, 74, "EIGHT MACHINE FAMILIES PATROL ACROSS THE CAMPAIGN.", 0xf8fafc, 1);
-        text(43, 93, "AEGIS DEFLECTS CONTACT; EMP FREEZES ITS HALO.", 0xf8fafc, 1);
-        static const char *const behavior[ENEMY_KIND_COUNT] = {
-            "CHASE", "ROLL", "BOUNCE", "CARDINAL",
-            "RICOCHET", "WANDER", "HOMING", "FLIGHT"
-        };
-        for (int i = 0; i < ENEMY_KIND_COUNT; i++) {
-            Enemy sample = {.active=true, .kind=i, .x=45 + (i%2)*222,
-                            .y=82 + (i/2)*36, .phase=G.scene_time, .vx=20};
-            draw_enemy(&sample, i);
-            char label[40];
-            snprintf(label, sizeof label, "%s  %s", enemy_name(i), behavior[i]);
-            text(72 + (i % 2) * 222, 129 + (i / 2) * 36,
-                 label, i & 1 ? 0xf0abfc : 0xfda4af, 1);
-        }
-        text(42, 260, "GLAZE SLIDES  -  LICHEN DRAGS  -  FLUX BELTS PUSH", 0x94a3b8, 1);
-    }
-    char page[16]; snprintf(page, sizeof page, "%d / 3", G.help_page + 1);
-    char footer[96];
-    snprintf(footer, sizeof footer, "LEFT / RIGHT PAGE      H OR ESC %s      %s",
-             G.help_return_state == GS_TITLE ? "CLOSE" : "RESUME", page);
-    text_center(256, 297, footer, 0x94a3b8, 1);
-}
-
-static void overlay_box(const char *title, const char *subtitle, uint32_t color)
-{
-    rect(0, 0, LOGICAL_W, LOGICAL_H, 0x020617, .58f);
-    panel(104, 104, 304, 112, color);
-    text_center(256, 123, title, color, 2);
-    text_center(256, 165, subtitle, 0xe2e8f0, 1);
-}
-
-static void draw_state_overlay(void)
-{
-    char buffer[128];
-    if (G.state == GS_PAUSED) {
-        rect(0, 0, LOGICAL_W, LOGICAL_H, 0x020617, .62f);
-        panel(104, 70, 304, 180, 0x67e8f9);
-        text_center(256, 88, "PAUSED", 0x67e8f9, 2);
-        line(128, 126, 384, 126, 1, 0x22d3ee, .28f);
-        text(138, 138, "P / ESC", 0x67e8f9, 1);
-        text(245, 138, "RESUME FLIGHT", 0xf8fafc, 1);
-        text(138, 163, "H", 0x818cf8, 1);
-        text(245, 163, "FIELD MANUAL", 0xf8fafc, 1);
-        text(138, 188, "R", 0xfcd34d, 1);
-        text(245, 188, "SPEND LIFE / RESTART", 0xf8fafc, 1);
-        text(138, 213, "Q", 0xfb7185, 1);
-        text(245, 213, "RETURN TO TITLE", 0xf8fafc, 1);
-    } else if (G.state == GS_LEVEL_CLEAR) {
-        rect(0, 0, LOGICAL_W, LOGICAL_H, 0x020617, .58f);
-        panel(88, 90, 336, 142, 0x4ade80);
-        text_center(256, 107, "VAULT SECURED", 0x4ade80, 2);
-        snprintf(buffer, sizeof buffer, "BASE +0500   TIME +%04d", G.clear_time_bonus);
-        text_center(256, 148, buffer, 0xe2e8f0, 1);
-        snprintf(buffer, sizeof buffer, "FUEL +%04d   TOTAL %07d",
-                 G.clear_fuel_bonus, G.score);
-        text_center(256, 169, buffer, 0xfcd34d, 1);
-        text_center(256, 204, "ENTER TO DESCEND", 0x94a3b8, 1);
-    } else if (G.state == GS_LIFE_LOST) {
-        snprintf(buffer, sizeof buffer, "%d LIVES REMAIN", G.lives);
-        overlay_box("SIGNAL LOST", buffer, 0xfb7185);
-        char cause[80];
-        snprintf(cause, sizeof cause, "CAUSE: %s",
-                 G.death_reason[0] ? G.death_reason : "UNKNOWN");
-        text_center(256, 187, cause, 0xfda4af, 1);
-        text_center(256, 202, "REDEPLOYING...", 0x94a3b8, 1);
-    } else if (G.state == GS_GAMEOVER) {
-        rect(0, 0, LOGICAL_W, LOGICAL_H, 0x02030a, .88f);
-        text_center(256, 65, "EXPEDITION ENDED", 0xfb7185, 3);
-        snprintf(buffer, sizeof buffer, "FINAL SCORE  %07d", G.score);
-        text_center(256, 145, buffer, 0xfcd34d, 2);
-        snprintf(buffer, sizeof buffer, "DEEPEST VAULT  %03d", G.level + 1);
-        text_center(256, 188, buffer, 0xcbd5e1, 1);
-        text_center(256, 244, "ENTER TO RETURN", 0x94a3b8, 1);
-    }
-}
-
-static void draw_victory(void)
-{
-    for (int i = 0; i < 70; i++) {
-        float a = i * 2.39996f + G.scene_time * .08f;
-        float r = 12 + i * 3.3f;
-        circle(256 + cosf(a) * r, 145 + sinf(a) * r * .55f,
-               i % 9 == 0 ? 2 : 1, i & 1 ? 0x67e8f9 : 0xfcd34d, .65f);
-    }
-    ring(256, 145, 75 + sinf(G.scene_time) * 3, 5, 0x22d3ee, .55f);
-    ring(256, 145, 58, 2, 0xfcd34d, .8f);
-    circle(256, 145, 48, 0x052e16, .9f);
-    draw_kilix(223, 97, 6.0f, 1, true, false, 0, G.scene_time * 5);
-    text_center(256, 25, "STARVAULT RESTORED", 0xfcd34d, 3);
-    text_center(256, 246, "ALL 100 VAULTS SECURED", 0x67e8f9, 2);
-    char buffer[64]; snprintf(buffer, sizeof buffer, "FINAL SCORE %07d", G.score);
-    text_center(256, 282, buffer, 0xf8fafc, 1);
-    text_center(256, 302, "ENTER TO RETURN TO THE STARS", 0x94a3b8, 1);
+    (void)sr_pack_rgba(&screen, framebuffer, (size_t)screen_w * (size_t)screen_h * 4);
 }
 
 void render_frame(void)
 {
-    offset_x = offset_y = 0;
-    sr_blit(&logical, &backdrop, 0, 0);
-    if (G.state == GS_TITLE) draw_title();
-    else if (G.state == GS_LEVEL_SELECT) draw_level_select();
-    else if (G.state == GS_HELP) draw_help();
-    else if (G.state == GS_VICTORY) draw_victory();
-    else {
+    if (!ensure_view()) return;
+    G.hotspot_count = 0;
+    sr_clear(&view, 0x05060c);
+    switch (G.state) {
+    case GS_TITLE: ui_draw_title(); break;
+    case GS_MAP: ui_draw_map(); break;
+    case GS_SETTINGS:
+        if (G.prev_state == GS_PAUSE) { draw_world(); dim(.6f); }
+        ui_draw_settings();
+        break;
+    case GS_HELP:
+        if (G.prev_state == GS_PAUSE) { draw_world(); dim(.6f); }
+        ui_draw_help();
+        break;
+    case GS_RECORDS: ui_draw_records(); break;
+    case GS_VICTORY: ui_draw_victory(); break;
+    default:
         draw_world();
-        draw_state_overlay();
+        ui_draw_hud();
+        if (G.state == GS_INTRO) ui_draw_intro();
+        else if (G.state == GS_PAUSE) ui_draw_pause();
+        else if (G.state == GS_RESULTS) ui_draw_results();
+        else if (G.state == GS_GAMEOVER) ui_draw_gameover();
+        break;
     }
-    sr_scale_canvas(&screen, &logical);
-    (void)sr_pack_rgba(&screen, framebuffer,
-                       (size_t)screen_width * (size_t)screen_height * 4);
+    draw_transition();
+    present();
 }
 
 bool render_dump_ppm(const char *path)

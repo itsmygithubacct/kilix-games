@@ -1,195 +1,217 @@
 # Kilix JPAK: Deep Salvage
 
-Kilix JPAK is a complete clean-room action-puzzle game for Kitty-protocol
-terminals. Guide Kilix, an orange star-vault salvager, through 100 deterministic
-vaults. Recover every star mote, manage jet fuel, erode phase foam, operate
-shape-coded gates and shutters, evade eight machine families, and reach the
-iris exit.
+A side-scrolling jetpack platformer for Kitty-protocol terminals.
 
-This is a new game. It is neither the original DOS game nor an audiovisual
-parity reconstruction. It does not load, copy, decode, or require any original
-executable, level, graphics, palette, demo, startup, configuration, score, or
-sound file.
+Kilix, an orange cat salvager with a fuel-limited jetpack, crosses four
+worlds of a derelict station:
+- three handcrafted stages per world, then a guardian fight
+- a secret vault in each world for players who find every relic
 
-![Kilix exploring a code-drawn starvault](docs/screenshot.png)
+![Title screen](docs/screenshot-title.png)
 
-## What is included
+| | |
+|---|---|
+| ![Conveyor Canyon, Rust Docks](docs/screenshot-conveyor-canyon.png) | ![Greenhouse Gate, Hydro Gardens](docs/screenshot-hydro-gardens.png) |
+| ![The Hoarder, the Star Core guardian](docs/screenshot-guardian.png) | ![World map](docs/screenshot-world-map.png) |
 
-- A finite 100-level campaign with 100 unique structural signatures derived
-  from ten named macro families and more than 30 entry-to-iris routes
-- Mandatory phase, shutter, and ring-gate side vaults, plus reservation-aware
-  placement that keeps objectives, hazards, machines, and route anchors
-  purposeful and safely reachable
-- Movement-driven Kilix animation: walking and climbing advance a persistent
-  gait phase, while eased gait amount drives body bob, alternating arms and
-  magnetic boots, and a responsive tail
-- Gravity, exact held-key movement, rail climbing, limited-fuel jet flight,
-  and a phase tool
-- Star-mote objective and animated exit progression
-- Fuel cells, charge coils, siphons, treasure, extra lives, EMP, and shields
-- Ice, lichen, bidirectional conveyors, thorns, paired teleporters,
-  shape-coded switches and shutters, and two erodible phase materials
-- One to fifteen distributed machines per vault, drawn from eight enemy
-  families with local activation, visible warning tells, and independent
-  movement models
-- Four lives, scoring, fuel/time clear bonuses, game over, final victory,
-  high-score storage, and persistent level unlocks
-- Three-page in-game field manual and level selector with a layered semantic
-  mini-map, route direction, pressure rating, and present-system tags
-- Native Kitty graphics with a distinct procedural motif for every chapter,
-  exact press/release input, responsive resize, and silent audio fallback
-- Fourteen deterministic procedural sound roles, including a held jet loop
-- Headless rules, input, campaign, renderer, and sanitizer checks
+## Features
 
-All game-specific graphics are drawn at runtime from C primitives. There are
-no bitmap or sound assets to install.
+- **Twenty stages in four worlds**:
+  - the Rust Docks, the Glow Mines, the Hydro Gardens and the Star Core
+  - each world has its own art, tiles, palette, music and hazards
+- **Jetpack platforming that feels tight**:
+  - coyote time, a jump buffer and variable jump height
+  - holding jump past the top of a jump hands the climb to the jetpack
+  - the tank refills when you land
+- **Machines and terrain**:
+  - conveyor belts, springs, fans and water
+  - crumbling grates, cracked blocks you shoot open, and false walls
+  - timed laser gates, spikes, brambles, molten pools, and sideways and
+    vertical lifts
+- **Eight enemy kinds**, each with its own behaviour and counter: crawlers,
+  hoppers, turrets, glow bats, spore pods, shell beetles, sentinels and drip
+  crystals.
+- **Four guardians**:
+  - Crusher Crane, Prism Warden, Thornback and The Hoarder
+  - they flash red before they strike
+  - each gets faster at half health
+- **Secrets and collecting**:
+  - three relics and at least one hidden area per stage
+  - bolts, with an extra life every hundred
+  - heart crystals, and beacons that checkpoint and heal
+  - nine relics in a world open its vault
+- **Complete game**:
+  - title screen, world map, records and a three-page help
+  - settings: volume, music, sound effects, difficulty, shake, particles
+    and mouse aim
+  - pause, stage cards, results, game over and an ending
+- **Attract demo**: an idle title screen hands the controls to a bot. It
+  plays with the same planner that proves every stage can be finished.
+- **Juice**:
+  - particles, screen shake, hit-stop, squash and stretch, jet flames and an
+    iris transition
+  - 26 synthesized sound effects and seven procedural music loops
+- **Saved progress**: unlocks, best times, relics, secrets and records.
+- **Keyboard, mouse and gamepad.** The view scales to the terminal and
+  follows live resizes.
+
+## Requirements
+
+- Linux with a C11 compiler, `make`, zlib and pthreads.
+- `python3` for the pseudo-terminal smoke test in `make test`.
+- A terminal that speaks the Kitty graphics and keyboard protocols, such as
+  Kitty, Ghostty or WezTerm.
+- Sound plays through `pw-play`, `aplay` or SoX `play` when one is available.
+  Without one the game is silent.
 
 ## Build and run
 
-Linux needs a C11 compiler, zlib, libm, pthreads, and a Kitty graphics-protocol
-terminal such as Kitty, Ghostty, or WezTerm.
+The game lives in the kilix-games repository and builds against its shared
+SDK, which is a Git submodule:
 
 ```sh
-git submodule update --init --recursive
+git clone --recursive https://github.com/itsmygithubacct/kilix-games.git
+cd kilix-games/kilix-jpak
 make
 ./kilix-jpak
 ```
 
-Start a particular level for development or testing:
+In an existing checkout, run `git submodule update --init --recursive`
+first. From the Kilix launcher, `kilix games play kilix-jpak` runs the same
+binary.
+
+Practise any stage without touching saved progress:
 
 ```sh
-./kilix-jpak --level 37
+./kilix-jpak --level 7        # stage 7 is 2-2, Deep Shaft
 ```
 
-The title screen continues from the highest unlocked vault; the selector can
-revisit any unlocked level. `--level` starts a practice session and never
-changes unlock progress or the campaign high score.
+`make install` puts the binary, the art and the manual page (`man 6
+kilix-jpak`) under `PREFIX` (default `/usr/local`).
 
 ## Controls
 
 | Key | Action |
 |---|---|
-| Left / A | walk left |
-| Right / D | walk right |
-| Up / W | climb a magnetic rail |
-| Down / S | descend a magnetic rail |
-| Space / Z | fire the micro-thruster while fuel remains |
-| X / E | erode nearby purple phase foam |
-| P / Esc | pause or resume |
-| R | spend one life and restart the current vault |
-| M | toggle sound |
-| H | open or close the field manual |
-| Q | leave a menu or return to the title from pause |
-| Ctrl-C | restore the terminal and quit |
+| ← → / A D | run |
+| Space / Z / K | jump; hold it, or press it again in the air, to jetpack |
+| X / J | blaster (hold to autofire) |
+| ↑ / ↓ with fire | aim up / down |
+| ↓ / S | drop through a ledge |
+| P / Esc | pause |
+| R | back to the last beacon (costs a heart) |
+| H | help |
+| M | sound on / off |
+| Ctrl-C | quit at once |
 
-Menu controls use arrows or WASD and Enter. The game uses Kitty keyboard
-press/release events when available, with a 0.30-second press-only compatibility
-latch for older terminals.
+Menus take the arrows and Enter, or the mouse. With **mouse aim** on in
+the settings, a click during play fires toward the pointer.
 
-## Objective and rules
+On a gamepad:
+- the stick or D-pad moves
+- A jumps
+- X, B or Y fire
+- Start pauses
 
-Every vault contains five to eight cyan star motes. The circular exit iris is
-locked until all motes have been collected. Fuel powers only the thruster;
-walking and magnetic rails always remain available. Charge coils refill fuel
-while Kilix occupies them and purple siphons drain it. If the tank is emptied,
-safe footing slowly restores an 18% emergency reserve, preventing fuel
-softlocks without providing free charge in flight.
+The game uses press and release events when the terminal reports them.
+Otherwise each press is latched briefly, so movement still works.
 
-The named stages `FIRST LIGHT`, `CROSSLINK`, `SWITCHBACK`, `FLOATING KEYS`,
-`PHASE LESSON`, `TWIN ASCENT`, `BROKEN ORBIT`, `SHUTTER TEST`, `FALSE FLOOR`,
-and `DEEP GATE` define ten macro families. Chapter-specific mirroring, carved
-gaps, added ledges, materials, and fixtures turn those families into 100 unique
-structural signatures. The campaign uses more than 30 entry-to-iris route
-pairs, alternating insertion sides and seeking a high supported iris toward
-the opposite side.
+## How to play
 
-Focus-mechanic levels build real side vaults around phase foam, linked
-switches and shutters, or paired ring gates, then validate that the featured
-system is required to traverse them. Reservation-aware placement protects
-entry and iris anchors, rails, mandatory cells, objectives, and safe routes;
-hazards and machines are added only after those purposeful spaces are secured.
+- **Bolts.** A hundred bolts give an extra life. Collecting every bolt in a
+  stage scores a bonus.
+- **Relics.** Every stage hides three. Some sit in plain sight, some behind
+  false walls or cracked blocks. Find all nine in a world to open its vault
+  on the world map.
+- **Beacons.** Touching one sets your checkpoint and restores a heart.
+- **Hearts and lives.** Spikes, brambles, lasers, enemies and shots cost a
+  heart. Molten pools and falls cost a heart and send you back to the beacon.
+  Losing your last heart costs a life.
+- **Difficulty.** Easy gives five hearts and five lives, Normal three and
+  three, Hard two and two. Guardians get tougher on Hard and gentler on Easy.
+- **Guardians.** They telegraph every attack: they flash red, or a target
+  marker appears. Shots fired while a guardian is stunned or dizzy do
+  double damage.
 
-Purple quantum foam can be dissolved temporarily by holding phase next to it.
-Dense foam takes longer. Gray basalt phase locks cannot be dissolved. Ring
-gates match by both color and center glyph. The same circle, triangle, and
-square language connects switches to energy shutters, so the interactions do
-not depend on color perception alone.
+## Saved data
 
-EMP freezes nearby enemies. Aegis lets Kilix survive contact and knock enemies
-back. Either effect lasts ten seconds. Unprotected machine or thorn contact
-costs one life and restarts the current vault. Machines remain dormant outside
-their local detection range and display a nonlethal activation tell before
-moving; retries restore the score banked at deployment while keeping elapsed
-vault time.
+Settings and progress are saved in
+`${XDG_DATA_HOME:-$HOME/.local/share}/kilix-jpak/profile`. Set
+`KILIX_JPAK_DATA_HOME` to an absolute directory to keep them elsewhere, or
+`KILIX_JPAK_NO_PROFILE=1` to neither read nor write them. The demo, practice
+runs and the test modes never write the profile.
 
-## Data inspection
+Other environment variables:
 
-The campaign is deterministic and can be inspected without a terminal. Dump
-the complete manifest or one level's annotated semantic grid:
+| Variable | Effect |
+|---|---|
+| `KILIX_JPAK_ASSETS` | directory that holds `art/`, if not next to the binary |
+| `KILIX_JPAK_FPS` | frame rate, 15–120 (the simulation always runs at 60 Hz) |
+| `KILIX_JPAK_SKIP_PROBE` | skip the terminal graphics probe |
+| `KILIX_JPAK_RENDER_DIR` | output directory of `--render-test` |
+| `KILIX_JPAK_TRACE` | file that receives a line of game state per frame |
+| `KILIX_JPAK_BOT_TRACE` | print the selftest bot's state to stderr |
 
-```sh
-./kilix-jpak --dump-campaign
-./kilix-jpak --dump-level 37
-```
-
-User progress is a 24-byte, versioned, checksummed profile stored under:
-
-```text
-${XDG_DATA_HOME:-$HOME/.local/share}/kilix-jpak/profile.v1
-```
-
-`KILIX_JPAK_DATA_HOME` overrides the parent data directory for tests and
-portable packaging. Profile writes use a mode-0600 temporary file, `fsync`,
-atomic rename, and directory `fsync`. A corrupt or newer-format file is ignored
-without partially applying it.
-
-## Development and verification
+## Development
 
 ```sh
-make test                           # complete deterministic suite
-make test-fast                      # shorter local loop
-make sanitize                       # ASan + UBSan rules/campaign run
-./kilix-jpak --rules-test
-./kilix-jpak --input-test
-./kilix-jpak --selftest 1337 12000
-./kilix-jpak --render-test 7        # writes twenty-two PPM scenes
-./kilix-jpak --sound-test
+make test          # everything below, plus CLI and asset-provenance checks
+make test-fast     # rules, input and a short selftest
+make sanitize      # the same under AddressSanitizer and UBSan
 ```
 
-The render test checks that drawing a scene does not mutate `GameState`.
-Simulation has no atlas pointer or graphics-derived values; changing a sprite
-silhouette cannot change collision, AI, teleporter behavior, or gameplay RNG.
-Its 22-scene corpus includes the title, layered selector mini-map, all three
-manual pages, three macro-family showcases, three mandatory mechanic side
-vaults, the same stage varied across three chapters, two opposite walking
-strides, live play, pause, clear, life-lost, game-over, and victory
-compositions.
+| Mode | Checks |
+|---|---|
+| `--rules-test` | the items listed below |
+| `--input-test` | menus, held and press-only keys, pause, gamepad and mouse hotspots |
+| `--selftest [seed] [ticks]` | the bot plays the campaign twice and both runs must match; invariants are checked every tick |
+| `--render-test [seed]` | 32 screenshots of every screen at three terminal sizes; drawing must not change the simulation |
+| `--sound-test` | every effect and music loop is synthesized and is not silent |
+| `--dump-campaign` | a table of the stages and what the planner can reach |
+| `--dump-level N` | the map of stage N |
+| `tests/pty_smoke.py` | the real binary on a pseudo-terminal: keys, mouse, resize, saved settings and the demo |
 
-## Architecture
+`--rules-test` covers:
+- physics: jump heights, coyote time, the jump buffer, ledges, springs, water,
+  fans, belts, grates, cracked blocks, spikes and pools
+- every enemy rule and all four guardians
+- scoring, unlocks and the profile format
+- a reachability proof for every exit, relic and beacon in all 20 stages
+
+### Level design
+
+The stages are drawn in `tools/paint_levels.py`. Edit it, then regenerate
+the maps and check them:
+
+```sh
+python3 tools/paint_levels.py > src/levels_maps.h
+make && ./kilix-jpak --dump-campaign && ./kilix-jpak --rules-test
+```
+
+The legend of map characters is at the top of `src/levels.c`.
+
+### Source layout
 
 | File | Responsibility |
 |---|---|
-| `src/data.c` | ten macro families, 100 unique vault structures, safe purposeful placement, titles, semantic names, reachability/mechanic audits |
-| `src/game.c` | fixed-step physics, collisions, mechanics, enemies, progression, scoring, atomic profile |
-| `src/render.c` | code-native game art, per-chapter motifs, layered selector/HUD scenes, logical-to-terminal scaling |
-| `src/sound.c` | deterministic 44.1 kHz procedural synthesis and PCM mixing |
-| `src/term.c` | shared Kitty session adapter, held input, presentation, resize, restoration |
-| `src/main.c` | terminal loop, CLI, rules/input/campaign/render test modes |
+| `src/physics.c` | pure tile queries and Kilix's movement, shared by the game and the planner |
+| `src/levels.c`, `src/levels_maps.h` | stage names, hints, the map parser and the maps |
+| `src/game.c` | game flow, menus, camera, scoring, checkpoints, input merging |
+| `src/entities.c` | pickups, lifts, enemy AI and the blaster |
+| `src/boss.c` | the four guardians |
+| `src/bot.c` | the reachability planner and the demo bot |
+| `src/profile.c` | saved settings and progress |
+| `src/render.c`, `src/ui.c`, `src/art.c` | world drawing, screens and HUD, PNG art |
+| `src/sound.c` | synthesized effects and procedural music |
+| `src/term.c`, `src/main.c` | terminal session, input, the main loop and the CLI |
+| `src/tests.c` | the headless test modes |
 
-Shared libraries are pinned as Git submodules:
+## License
 
-| Library | Use |
-|---|---|
-| `kitty-terminal-session` | Kitty framebuffer and keyboard lifecycle |
-| `soft-raster` | clipped RGBA primitives, nearest scaling, public-domain console font |
-| `pcm-mixer` | mono PCM voices and CLI-sink transport |
-
-## License and provenance
-
-Kilix JPAK game code, generated graphics, generated sound definitions, level
-grammar, names, and prose are MIT licensed. See [LICENSE](LICENSE).
-
-No external bitmap, recording, screenshot, traced silhouette, generative-image
-model output, or original-game binary asset is used. The embedded font comes
-from `soft-raster` and carries its own public-domain provenance in that
-submodule. The shared libraries retain their respective licenses.
+The code is MIT licensed (see [LICENSE](LICENSE)). The art in `assets/art/`
+is original and dedicated to the public domain under CC0 1.0. Its
+provenance and generation prompts are in
+[`assets/art/PROVENANCE.md`](assets/art/PROVENANCE.md) and
+`assets/art/prompts.json`. Sound and music are synthesized at runtime from
+code. Names, characters and levels are original to this game. The shared
+libraries keep their own licenses.

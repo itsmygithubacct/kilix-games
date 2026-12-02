@@ -1,6 +1,6 @@
-.TH KILIX-JPAK 6 "July 2026" "kilix-jpak 0.1.0" "Games"
+.TH KILIX-JPAK 6 "December 2026" "kilix-jpak 1.0.0" "Games"
 .SH NAME
-kilix-jpak \- clean-room Kitty-protocol starvault action game
+kilix-jpak \- side-scrolling jetpack platformer for Kitty-protocol terminals
 .SH SYNOPSIS
 .B kilix-jpak
 .RI [ --level " N" ]
@@ -15,104 +15,125 @@ kilix-jpak \- clean-room Kitty-protocol starvault action game
 .BI --dump-level " N"
 .SH DESCRIPTION
 .B Kilix JPAK: Deep Salvage
-is a native terminal action-puzzle game with a 100-level campaign. Recover
-every star mote, manage the micro-thruster, phase through quantum foam, operate
-shape-coded gates and shutters, avoid eight machine families, and enter the
-open starvault iris.
+is a side-scrolling platformer. Kilix, an orange cat salvager with a
+fuel-limited jetpack, crosses four worlds of a derelict station: the Rust
+Docks, the Glow Mines, the Hydro Gardens and the Star Core. Each world has
+three handcrafted stages, a guardian fight and a secret vault.
 .PP
-Vault pressure grows from one safely placed machine in the opening level to
-as many as fifteen in the deepest chambers. Machines activate locally with a
-visible, nonlethal warning tell instead of converging from the whole vault.
+Jumps have coyote time, a jump buffer and a variable height. Holding jump
+past the top of a jump hands the climb to the jetpack, and pressing jump
+again in the air also fires it. The tank refills on the ground and in
+water. Stages are built from conveyor belts, springs, fans, water,
+crumbling grates, cracked blocks that break when shot, false walls, timed
+laser gates, spikes, brambles, molten pools and moving lifts. Eight kinds
+of enemy patrol them.
 .PP
-The title continues from the highest unlocked vault. Empty thruster fuel
-slowly recovers to an eighteen-percent emergency reserve while Kilix is safely
-grounded or on a rail. Retry attempts roll back unbanked score while preserving
-elapsed vault time.
+Each stage hides three relics and at least one secret area. Finding all
+nine relics in a world opens that world's vault. A hundred bolts give an
+extra life. Beacons are checkpoints and restore a heart. Progress, best
+times, records and settings are saved in the user data directory.
 .PP
-The campaign derives 100 unique structural signatures from ten named macro
-families and uses more than 30 entry-to-iris routes. Chapter mutation changes
-the macro layouts, while mandatory phase, shutter, and ring-gate side vaults
-make featured mechanics meaningful. Reservation-aware generation protects
-route anchors, required cells, objectives, and safe paths before placing
-hazards and machines.
-.PP
-The game renders a code-native RGBA scene through the Kitty graphics protocol.
-Each chapter has its own procedural background motif. The level selector uses
-a layered semantic mini-map with entry and iris direction, pressure pips, and
-present-system tags. The game has no external asset files and no dependency on
-an original game installation.
+When the title screen is idle, an attract demo plays a stage with the
+same planner that the tests use to prove every stage can be finished.
 .SH CONTROLS
 .TP
 .B Left, A / Right, D
-Walk.
+Run.
 .TP
-.B Up, W / Down, S
-Climb or descend magnetic rails.
+.B Space, Z, K
+Jump. Hold it, or press it again in the air, to fly with the jetpack.
 .TP
-.B Space, Z
-Fire the fuel-limited micro-thruster.
+.B X, J
+Fire the blaster. Hold it to autofire. Hold Up or Down to aim upward
+or downward.
 .TP
-.B X, E
-Erode adjacent phase foam.
+.B Down, S
+Drop through a ledge.
 .TP
 .B P, Escape
-Pause or resume.
+Pause.
 .TP
 .B R
-Spend one life and restart the current vault.
+Return to the last beacon, at the cost of a heart.
+.TP
+.B H
+Help.
 .TP
 .B M
 Toggle sound.
 .TP
-.B H
-Open or close the field manual.
+.B Mouse
+Choose menu entries. During play, a click fires toward the pointer when
+mouse aim is on in the settings.
 .TP
-.B Q
-Back or return to the title from pause.
+.B Gamepad
+Stick or D-pad to move, A to jump, X, B or Y to fire, Start to pause.
+Gamepads are read from the Linux input event devices.
 .SH OPTIONS
 .TP
 .BI --level " N"
-Start level 1 through 100 in practice mode. Practice does not change campaign
-unlocks or high score.
+Play stage N (1 to 20) in practice mode. Practice does not change saved
+progress or records.
 .TP
 .BI --selftest " [seed] [ticks]"
-Run deterministic headless simulation and every campaign level.
+Let the planner bot play the campaign headless twice with the same seed,
+check invariants on every tick, and require both runs to match.
 .TP
 .B --rules-test
-Run focused mechanics and campaign validation fixtures.
+Check physics, enemies, guardians, scoring, progress, the profile format
+and the reachability of every exit, relic and beacon in all 20 stages.
 .TP
 .B --input-test
-Test held-key and press-only input paths.
+Check menus, held and press-only keys, pause, gamepad and mouse routing.
 .TP
 .BI --render-test " [seed]"
-Write twenty-two deterministic PPM scenes, including macro-family, mandatory
-mechanic, chapter-variant, walking-stride, selector, and state fixtures.
+Write PPM screenshots of every screen to
+.B KILIX_JPAK_RENDER_DIR
+(default: the current directory).
 .TP
 .B --sound-test
-Play every generated sound, or validate silent fallback.
+Synthesize every sound and music loop and check that none is silent.
 .TP
 .B --dump-campaign
-Print the exact 100-row generated campaign manifest.
+Print a table of the stages with their contents and reachability.
 .TP
 .BI --dump-level " N"
-Print level 1 through 100 as an annotated semantic grid with entry, iris,
-objectives, rails, hazards, and featured systems.
+Print the map of stage N.
 .TP
-.B --version
-Print the version.
+.B --version, --help
+Print the version or the usage.
 .SH ENVIRONMENT
 .TP
 .B KILIX_JPAK_DATA_HOME
-Override the parent directory used for the versioned profile.
+Absolute directory for the saved profile, used instead of
+.BR $XDG_DATA_HOME/kilix-jpak .
+.TP
+.B KILIX_JPAK_NO_PROFILE
+Do not read or write the profile.
+.TP
+.B KILIX_JPAK_ASSETS
+Directory that holds the
+.B art/
+images, when they are not next to the binary or in the installed share
+directory.
 .TP
 .B KILIX_JPAK_RENDER_DIR
-Output directory for render-test images.
+Output directory for
+.BR --render-test .
 .TP
 .B KILIX_JPAK_SKIP_PROBE
-Skip the Kitty graphics capability probe for controlled integration tests.
+Skip the terminal graphics probe.
+.TP
+.B KILIX_JPAK_FPS
+Frame rate from 15 to 120 (default 60). The simulation always runs at
+60 ticks per second.
+.TP
+.B KILIX_JPAK_TRACE
+File that receives one line of game state per frame, for automated tests.
 .SH FILES
 .TP
-.I ${XDG_DATA_HOME:-$HOME/.local/share}/kilix-jpak/profile.v1
-Versioned high score, highest unlocked level, and sound preference.
-.SH SEE ALSO
-.BR kitty (1)
+.I $XDG_DATA_HOME/kilix-jpak/profile
+Settings, unlocks, records and per-stage results.
+.SH EXIT STATUS
+0 on success, 1 when a test fails or the terminal is unsuitable, and 2 for
+invalid arguments.
