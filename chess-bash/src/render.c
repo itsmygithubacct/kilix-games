@@ -1473,7 +1473,7 @@ static void draw_title(void)
         int ry = py + 22 + i * row_h;
         bool enabled = !(i == MENU_SIDE && G.mode != MODE_HUMAN_AI) &&
                        !(i == MENU_DIFF && G.mode == MODE_HUMAN_HUMAN);
-        bool sel = i == G.title_row;
+        bool sel = i == G.page_row[PAGE_SETUP];
         uint32_t col = !enabled ? 0x475569 : sel ? 0xfacc15 : 0xe5e7eb;
         if (sel)
             fill_rect(px + 14, ry - 5, pw - 28, row_h - 4, 0x334155, 0.62f);
@@ -1498,9 +1498,9 @@ static void draw_title(void)
             label = "Battlefield";
             snprintf(val, sizeof val, "%s", board_theme_name(G.board_theme));
             break;
-        case MENU_MUSIC:
-            label = "Music";
-            snprintf(val, sizeof val, "%s", G.music_on ? "On" : "Off");
+        case MENU_CLOCK:
+            label = "Clock";
+            snprintf(val, sizeof val, "%s", clock_kind_name(G.clock_kind));
             break;
         case MENU_SPEED:
             label = "Battles";
@@ -1701,4 +1701,285 @@ void render_frame(void)
 bool render_dump_ppm(const char *path)
 {
     return sr_write_ppm(&canvas, path);
+}
+
+/* ---------- picking ---------- */
+
+bool render_square_screen(int sq, float *x, float *y)
+{
+    if (tile_w <= 0 || sq < 0 || sq >= 64) return false;
+    square_center(sq, x, y);
+    return true;
+}
+
+/* Inverse of square_center: the diamond under a screen point.  A click on
+ * a piece's body (which stands above its square) also picks that square,
+ * front-most piece first, unless the diamond under the pointer is a legal
+ * destination of the selected piece. */
+int render_pick_square(int x, int y)
+{
+    if (tile_w <= 0) return -1;
+    float dx = (x - board_cx - shake_x) / (tile_w * 0.5f);
+    float dy = (y - board_top - tile_h - shake_y) / (tile_h * 0.5f);
+    int vf = (int)floorf((dx + dy) * 0.5f + 0.5f);
+    int vr = (int)floorf((dy - dx) * 0.5f + 0.5f);
+    int diamond = -1;
+    if (vf >= 0 && vf < 8 && vr >= 0 && vr < 8) {
+        bool flipped = game_view_flipped();
+        int f = flipped ? 7 - vf : vf;
+        int r = flipped ? vr : 7 - vr;
+        diamond = make_sq(f, r);
+    }
+    if (diamond >= 0 && G.selected >= 0) {
+        for (int i = 0; i < G.legal_count; i++)
+            if (G.legal[i].from == G.selected && G.legal[i].to == diamond)
+                return diamond;
+    }
+    if (diamond >= 0 && G.board[diamond] != '.') return diamond;
+    /* sprite bodies, nearest the viewer first */
+    bool flipped = game_view_flipped();
+    for (int diag = 14; diag >= 0; diag--) {
+        for (int vr2 = 0; vr2 < 8; vr2++) {
+            int vf2 = diag - vr2;
+            if (vf2 < 0 || vf2 >= 8) continue;
+            int f = flipped ? 7 - vf2 : vf2;
+            int r = flipped ? vr2 : 7 - vr2;
+            int sq = make_sq(f, r);
+            if (G.board[sq] == '.') continue;
+            float cx, cy;
+            square_center(sq, &cx, &cy);
+            float feet = cy + tile_h * 0.33f;
+            if (fabsf(x - cx) < tile_w * 0.26f && y < feet && y > feet - tile_w * 0.92f)
+                return sq;
+        }
+    }
+    return diamond;
+}
+
+/* ---------- hit regions ---------- */
+
+void hit_reset(void)
+{
+    G.hit_count = 0;
+}
+
+void hit_add(int id, int x, int y, int w, int h)
+{
+    if (G.hit_count >= MAX_HITS || w <= 0 || h <= 0) return;
+    G.hits[G.hit_count++] = (HitRect){ id, x, y, w, h };
+}
+
+int render_hit_test(int x, int y)
+{
+    for (int i = G.hit_count - 1; i >= 0; i--) {
+        const HitRect *r = &G.hits[i];
+        if (x >= r->x && x < r->x + r->w && y >= r->y && y < r->y + r->h)
+            return r->id;
+    }
+    return HIT_NONE;
+}
+
+/* ---------- particles ---------- */
+
+enum { PK_SPARK, PK_DUST, PK_CONFETTI, PK_LEAF, PK_MOTE, PK_SAND, PK_SNOW,
+       PK_EMBER, PK_STAR };
+
+static Particle parts[MAX_PARTICLES];
+static int part_count;
+static uint32_t fx_rng = 0x9e3779b9u;
+
+static float fx_rand(void)
+{
+    fx_rng ^= fx_rng << 13;
+    fx_rng ^= fx_rng >> 17;
+    fx_rng ^= fx_rng << 5;
+    return (fx_rng >> 8) * (1.0f / 16777216.0f);
+}
+
+int fx_count(void) { return part_count; }
+void fx_clear(void) { part_count = 0; }
+
+static Particle *fx_new(void)
+{
+    if (part_count >= MAX_PARTICLES) return NULL;
+    Particle *p = &parts[part_count++];
+    memset(p, 0, sizeof *p);
+    return p;
+}
+
+void fx_burst(int kind, float x, float y, int count, uint32_t color)
+{
+    if (!G.profile.particles) return;
+    float scale = tile_w > 0 ? tile_w / 90.0f : 1.0f;
+    for (int i = 0; i < count; i++) {
+        Particle *p = fx_new();
+        if (!p) return;
+        float a = fx_rand() * 6.2831853f;
+        p->x = x;
+        p->y = y;
+        p->kind = (uint8_t)(kind == 0 ? PK_SPARK : PK_DUST);
+        if (kind == 0) {
+            float sp = (120.0f + 260.0f * fx_rand()) * scale;
+            p->vx = cosf(a) * sp;
+            p->vy = sinf(a) * sp * 0.7f - 90.0f * scale;
+            p->gravity = 520.0f * scale;
+            p->max_life = p->life = 0.35f + 0.35f * fx_rand();
+            p->size = (2.0f + 2.5f * fx_rand()) * scale;
+            p->color = fx_rand() < 0.3f ? 0xffffff : color;
+        } else {
+            float sp = (25.0f + 55.0f * fx_rand()) * scale;
+            p->vx = cosf(a) * sp;
+            p->vy = sinf(a) * sp * 0.45f - 18.0f * scale;
+            p->gravity = -10.0f * scale;
+            p->max_life = p->life = 0.5f + 0.5f * fx_rand();
+            p->size = (4.0f + 5.0f * fx_rand()) * scale;
+            p->color = color;
+        }
+    }
+}
+
+void fx_square_burst(int kind, int sq, int count, uint32_t color)
+{
+    float x, y;
+    if (!render_square_screen(sq, &x, &y)) return;
+    fx_burst(kind, x, y + tile_h * 0.2f - (kind == 0 ? tile_w * 0.55f : 0), count, color);
+}
+
+void fx_confetti(int count)
+{
+    if (!G.profile.particles || W <= 0) return;
+    static const uint32_t cols[6] = { 0xfacc15, 0xff6b4a, 0x38d9ff, 0xf8fafc, 0x4ade80, 0xf472b6 };
+    for (int i = 0; i < count; i++) {
+        Particle *p = fx_new();
+        if (!p) return;
+        p->kind = PK_CONFETTI;
+        p->screen = true;
+        p->x = W * fx_rand();
+        p->y = -20.0f - H * 0.6f * fx_rand();
+        p->vx = (fx_rand() - 0.5f) * 60.0f;
+        p->vy = 60.0f + 90.0f * fx_rand();
+        p->gravity = 30.0f;
+        p->max_life = p->life = 3.5f + 2.0f * fx_rand();
+        p->size = 3.0f + 3.0f * fx_rand();
+        p->color = cols[i % 6];
+    }
+}
+
+/* drifting weather that suits each battlefield */
+static void fx_ambient(float dt)
+{
+    if (!G.profile.particles || W <= 0) return;
+    int theme = G.state == GS_TITLE || G.state == GS_INTRO ? 4 : G.board_theme;
+    static const uint8_t kinds[BOARD_THEME_COUNT] = {
+        PK_LEAF, PK_MOTE, PK_SAND, PK_SNOW, PK_EMBER, PK_STAR
+    };
+    static float acc;
+    int kind = kinds[theme % BOARD_THEME_COUNT];
+    float rate = kind == PK_STAR ? 3.0f : kind == PK_SAND ? 9.0f : 6.0f;
+    rate *= (float)W / 1000.0f;
+    acc += dt * rate;
+    int ambient = 0;
+    for (int i = 0; i < part_count; i++)
+        if (parts[i].kind >= PK_LEAF) ambient++;
+    while (acc >= 1.0f) {
+        acc -= 1.0f;
+        if (ambient >= 70) continue;
+        Particle *p = fx_new();
+        if (!p) return;
+        ambient++;
+        p->kind = (uint8_t)kind;
+        p->screen = false;
+        p->x = W * fx_rand();
+        p->max_life = p->life = 5.0f + 4.0f * fx_rand();
+        switch (kind) {
+        case PK_LEAF:
+            p->y = -10; p->vx = 12 + 18 * fx_rand(); p->vy = 22 + 18 * fx_rand();
+            p->size = 3 + 2 * fx_rand();
+            p->color = fx_rand() < 0.5f ? 0x6b8e23 : 0xa3b84a;
+            break;
+        case PK_MOTE:
+            p->y = H * fx_rand(); p->vx = 4 * (fx_rand() - 0.5f); p->vy = -6 - 6 * fx_rand();
+            p->size = 1.5f + 1.5f * fx_rand(); p->color = 0xf8f3e6;
+            break;
+        case PK_SAND:
+            p->x = -10; p->y = H * (0.2f + 0.8f * fx_rand());
+            p->vx = 70 + 60 * fx_rand(); p->vy = 6 * (fx_rand() - 0.5f);
+            p->size = 1.2f + 1.3f * fx_rand(); p->color = 0xe8c98a;
+            break;
+        case PK_SNOW:
+            p->y = -8; p->vx = 6 * (fx_rand() - 0.5f) - 4; p->vy = 28 + 22 * fx_rand();
+            p->size = 1.5f + 2.0f * fx_rand(); p->color = 0xf1f7ff;
+            break;
+        case PK_EMBER:
+            p->y = H + 6; p->vx = 10 * (fx_rand() - 0.5f); p->vy = -30 - 40 * fx_rand();
+            p->size = 1.5f + 2.0f * fx_rand();
+            p->color = fx_rand() < 0.5f ? 0xff8a3d : 0xffd166;
+            break;
+        default:
+            p->y = H * fx_rand(); p->size = 1.0f + 1.6f * fx_rand();
+            p->color = 0xe0e7ff; p->max_life = p->life = 2.0f + 3.0f * fx_rand();
+            break;
+        }
+    }
+}
+
+void fx_tick(float dt)
+{
+    fx_ambient(dt);
+    int n = 0;
+    for (int i = 0; i < part_count; i++) {
+        Particle p = parts[i];
+        p.life -= dt;
+        if (p.life <= 0) continue;
+        p.vy += p.gravity * dt;
+        if (p.kind == PK_LEAF || p.kind == PK_CONFETTI || p.kind == PK_SNOW)
+            p.x += sinf(p.life * 3.0f + p.size) * 18.0f * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        if (p.kind == PK_DUST) { p.vx *= 0.94f; p.vy *= 0.94f; }
+        if (p.y > H + 40 || p.x > W + 40 || p.x < -60) continue;
+        parts[n++] = p;
+    }
+    part_count = n;
+}
+
+void fx_draw(bool screen_layer)
+{
+    for (int i = 0; i < part_count; i++) {
+        const Particle *p = &parts[i];
+        if (p->screen != screen_layer) continue;
+        float k = p->max_life > 0 ? p->life / p->max_life : 0;
+        float x = p->x + (screen_layer ? 0 : shake_x * 0.5f);
+        float y = p->y + (screen_layer ? 0 : shake_y * 0.5f);
+        switch (p->kind) {
+        case PK_SPARK:
+            fill_circle(x, y, p->size * (0.4f + 0.6f * k), p->color, clampf(k * 1.4f, 0, 1));
+            break;
+        case PK_DUST:
+            fill_circle(x, y, p->size * (1.6f - 0.6f * k), p->color, 0.45f * k);
+            break;
+        case PK_CONFETTI: {
+            float w = p->size * (0.4f + 0.6f * fabsf(sinf(p->life * 7.0f + p->size)));
+            fill_rect((int)(x - w), (int)(y - p->size * 0.5f), (int)(2 * w) + 1,
+                      (int)p->size + 1, p->color, clampf(k * 2.5f, 0, 1));
+            break;
+        }
+        case PK_STAR: {
+            float tw = 0.5f + 0.5f * sinf(p->life * 5.0f + p->x);
+            fill_circle(x, y, p->size, p->color, 0.6f * tw * clampf(k * 2, 0, 1));
+            break;
+        }
+        case PK_EMBER:
+            fill_circle(x, y, p->size * 1.8f, p->color, 0.15f * k);
+            fill_circle(x, y, p->size, p->color, 0.8f * k);
+            break;
+        case PK_LEAF:
+            fill_rect((int)x, (int)y, (int)(p->size * 1.6f) + 1, (int)p->size + 1,
+                      p->color, 0.85f * clampf(k * 3, 0, 1));
+            break;
+        default:
+            fill_circle(x, y, p->size, p->color, 0.65f * clampf(k * 2.5f, 0, 1));
+            break;
+        }
+    }
 }

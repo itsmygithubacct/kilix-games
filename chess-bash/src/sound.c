@@ -17,6 +17,11 @@ static bool mixer_started;
 static uint32_t srng = 0x51a7c0deu;
 /* cues asked for, heard or not: lets headless tests count them */
 static unsigned sound_requests;
+/* player volume settings, 0..1 */
+static float music_gain = 0.7f, sfx_gain = 0.8f;
+static float music_base = 0.4f;
+static int music_id = -1;
+static bool music_loop;
 
 static float frand_audio(void)
 {
@@ -290,7 +295,26 @@ void sound_music_play(int id, float vol, bool loop)
     pcmmix_sample track = {
         music_tracks[id].data, (size_t)music_tracks[id].len
     };
-    pcmmix_music_play(&mixer, &track, clampf(vol, 0, 1.2f), loop);
+    music_base = vol;
+    music_id = id;
+    music_loop = loop;
+    pcmmix_music_play(&mixer, &track, clampf(vol * music_gain, 0, 1.2f), loop);
+}
+
+void sound_set_volumes(int music_vol, int sfx_vol)
+{
+    float m = clampf((float)music_vol / 10.0f, 0, 1);
+    float s = clampf((float)sfx_vol / 10.0f, 0, 1);
+    bool changed = m != music_gain;
+    music_gain = m;
+    sfx_gain = s;
+    if (!changed || !mixer_started || music_id < 0) return;
+    if (pcmmix_music_current(&mixer) != music_tracks[music_id].data) return;
+    pcmmix_sample track = {
+        music_tracks[music_id].data, (size_t)music_tracks[music_id].len
+    };
+    pcmmix_music_play(&mixer, &track, clampf(music_base * music_gain, 0, 1.2f),
+                      music_loop);
 }
 
 void sound_music_stop(float fade_seconds)
@@ -317,7 +341,8 @@ void sound_play(int id, float vol, float pitch)
     if (id < 0 || id >= SOUND_COUNT) return;
     sound_requests++;
     if (!mixer_started) return;
+    if (sfx_gain <= 0.001f) return;
     (void)pcmmix_bank_play(&mixer, &sound_bank, (uint32_t)id,
-                           clampf(vol, 0, 1.5f),
+                           clampf(vol * sfx_gain, 0, 1.5f),
                            pitch <= 0 ? 1.0f : pitch);
 }

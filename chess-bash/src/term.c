@@ -121,3 +121,9 @@ int term_poll_key(void)
     }
     return -1;
 }
+
+int term_key_from_gamepad(int control_kind, int control, int value)
+{
+    (void)control_kind; (void)control; (void)value;
+    return -1;
+}

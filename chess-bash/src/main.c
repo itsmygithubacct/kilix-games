@@ -784,6 +784,213 @@ static int sound_test(void)
     return 0;
 }
 
+/* ---------- built-in engine tests ---------- */
+
+static int ai_suite(void)
+{
+    int failures = 0;
+#define AI_EXPECT(cond, ...) do { \
+    if (!(cond)) { printf("FAIL: " __VA_ARGS__); printf("\n"); failures++; } \
+} while (0)
+    static const struct { const char *fen; int depth; uint64_t nodes; } perfts[] = {
+        { AI_START_FEN, 4, 197281 },
+        { "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1", 3, 97862 },
+        { "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1", 4, 43238 },
+        { "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1", 3, 9467 },
+        { "rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8", 3, 62379 },
+    };
+    for (size_t i = 0; i < sizeof perfts / sizeof perfts[0]; i++) {
+        uint64_t n = ai_perft(perfts[i].fen, perfts[i].depth);
+        AI_EXPECT(n == perfts[i].nodes, "engine perft %zu depth %d = %llu, expected %llu",
+                  i, perfts[i].depth, (unsigned long long)n,
+                  (unsigned long long)perfts[i].nodes);
+    }
+
+    /* tactics every level from Captain up must find */
+    static const struct { const char *fen; const char *best; const char *what; } tactics[] = {
+        { "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "a1a8", "back-rank mate in one" },
+        { "6rk/6pp/8/6N1/8/8/8/6K1 w - - 0 1", "g5f7", "smothered mate in one" },
+        { "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4", "h5f7",
+          "scholar's mate" },
+        { "4k3/8/8/2q5/8/8/8/2Q1K3 w - - 0 1", "c1c5", "take the undefended queen" },
+        { "k7/8/1K6/8/8/8/8/7R w - - 0 1", "h1h8", "rook mate in one" },
+    };
+    for (size_t i = 0; i < sizeof tactics / sizeof tactics[0]; i++) {
+        for (int level = 3; level < AI_LEVELS; level++) {
+            char mv[8] = {0};
+            bool ok = ai_think(tactics[i].fen, "", level, 7, 400, mv, NULL);
+            AI_EXPECT(ok && !strcmp(mv, tactics[i].best), "%s at %s: played %s, wanted %s",
+                      tactics[i].what, ai_level_name(level), mv, tactics[i].best);
+        }
+    }
+
+    /* the queen, not the blocked rook, delivers the back-rank mate */
+    {
+        char mv[8] = {0};
+        bool ok = ai_think("6k1/5ppp/8/8/8/8/1Q6/1R4K1 w - - 0 1", "", 4, 9, 800, mv, NULL);
+        AI_EXPECT(ok && (!strcmp(mv, "b2b8") || !strcmp(mv, "b1b8")),
+                  "Warlord finds the back-rank mate, played %s", mv);
+    }
+
+    /* the solver behind the puzzles */
+    char sol[8][8];
+    AI_EXPECT(ai_mating_moves("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", 1, sol, 8) == 1 &&
+              !strcmp(sol[0], "a1a8"), "solver: one mate in one");
+    AI_EXPECT(ai_mating_moves(AI_START_FEN, 2, sol, 8) == 0, "solver: no mate from the start");
+    AI_EXPECT(ai_forced_mate(AI_START_FEN, "f2f3 e7e5 g2g4 d8h4", 1),
+              "solver: Fool's Mate is mate");
+    AI_EXPECT(!ai_forced_mate(AI_START_FEN, "f2f3 e7e5 g2g4", 1),
+              "solver: a position with replies is not mate");
+
+    /* time control and the asynchronous worker */
+    {
+        AiInfo info = {0};
+        char mv[8] = {0};
+        bool ok = ai_think(AI_START_FEN, "e2e4 e7e5 g1f3 b8c6", AI_LEVELS - 1, 3, 250, mv, &info);
+        AI_EXPECT(ok && info.ms < 1000 && info.depth >= 3,
+                  "a 250 ms search keeps its budget (%d ms, depth %d)", info.ms, info.depth);
+        AI_EXPECT(ai_start(AI_START_FEN, "", 2, 5, 0), "async request accepted");
+        AI_EXPECT(!ai_start(AI_START_FEN, "", 2, 5, 0), "a second request waits its turn");
+        int r = ENGINE_PENDING;
+        for (int i = 0; i < 4000 && r == ENGINE_PENDING; i++) {
+            r = ai_poll(mv, NULL);
+            if (r == ENGINE_PENDING) sleep_ms(1);
+        }
+        AI_EXPECT(r == ENGINE_DONE && strlen(mv) >= 4, "async reply arrives");
+        AI_EXPECT(ai_start(AI_START_FEN, "", AI_LEVELS - 1, 5, 5000), "long request accepted");
+        double t0 = now_ms();
+        ai_cancel();
+        AI_EXPECT(now_ms() - t0 < 500 && !ai_busy(), "cancel stops a long search promptly");
+    }
+
+    /* the levels are ordered: Warlord beats the Recruit */
+    {
+        int score2 = 0;   /* half points for the stronger side */
+        for (int g = 0; g < 2; g++) {
+            char moves[UCI_HISTORY_MAX] = "";
+            int strong = g & 1 ? SIDE_BLACK : SIDE_WHITE;
+            int result = 1;   /* 2 strong wins, 1 draw, 0 strong loses */
+            game_init(1000, 640, 77u + (unsigned)g);
+            game_start(MODE_HUMAN_HUMAN);
+            for (int ply = 0; ply < 200; ply++) {
+                int side = G.side;
+                int level = side == strong ? 4 : 0;
+                char mv[8];
+                if (!ai_think(AI_START_FEN, moves, level, 100u + (unsigned)ply, 40, mv, NULL)) break;
+                if (!game_apply_uci_move(mv)) break;
+                anim_run_out();
+                size_t len = strlen(moves);
+                snprintf(moves + len, sizeof moves - len, "%s%s", len ? " " : "", mv);
+                if (G.state == GS_GAMEOVER) break;
+            }
+            if (G.state == GS_GAMEOVER && G.winner_side >= 0)
+                result = G.winner_side == strong ? 2 : 0;
+            else if (G.state != GS_GAMEOVER) {
+                /* adjudicate long games on material */
+                int ev = ai_static_eval(AI_START_FEN, moves);
+                if (strong == SIDE_BLACK) ev = -ev;
+                result = ev > 200 ? 2 : ev < -200 ? 0 : 1;
+            }
+            score2 += result;
+            game_shutdown();
+        }
+        AI_EXPECT(score2 >= 3, "Warlord should beat the Recruit (scored %d of 4 half points)", score2);
+    }
+#undef AI_EXPECT
+    if (failures) {
+        printf("ai-suite: %d failure%s\n", failures, failures == 1 ? "" : "s");
+        return 1;
+    }
+    printf("PASS: engine perft, tactics at every strong level, solver, timing, async, level order\n");
+    return 0;
+}
+
+/* how deep and fast each level searches a few typical positions */
+static int ai_bench(void)
+{
+    static const char *fens[] = {
+        AI_START_FEN,
+        "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+        "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+        "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+    };
+    for (int level = 0; level < AI_LEVELS; level++) {
+        for (size_t i = 0; i < sizeof fens / sizeof fens[0]; i++) {
+            AiInfo info = {0};
+            char mv[8] = {0};
+            ai_think(fens[i], "", level, 1, 0, mv, &info);
+            printf("%-12s pos%zu %-6s depth %2d score %6d nodes %9llu %5d ms %6.0f knps\n",
+                   ai_level_name(level), i, mv, info.depth, info.score,
+                   (unsigned long long)info.nodes, info.ms,
+                   info.ms ? (double)info.nodes / info.ms : 0.0);
+        }
+    }
+    return 0;
+}
+
+/* every shipped puzzle must be a proven mate with exactly one key move */
+static int puzzle_test(void)
+{
+    int failures = 0, n = puzzle_count();
+    for (int i = 0; i < n; i++) {
+        const Puzzle *p = puzzle_get(i);
+        char sol[8][8];
+        int found = ai_mating_moves(p->fen, p->mate_in, sol, 8);
+        int shorter = p->mate_in > 1 ? ai_mating_moves(p->fen, p->mate_in - 1, NULL, 0) : 0;
+        if (found != 1 || shorter != 0) {
+            printf("FAIL: puzzle %d \"%s\" has %d key moves for mate in %d (%d shorter)\n",
+                   i + 1, p->name, found, p->mate_in, shorter);
+            failures++;
+        }
+    }
+    if (n < 1) { printf("FAIL: no puzzles\n"); failures++; }
+    if (failures) return 1;
+    printf("PASS: %d puzzles, each a forced mate with one key move\n", n);
+    return 0;
+}
+
+/* Harvest puzzle candidates from engine self-play: positions where the side
+ * to move has exactly one move that forces mate in N and no shorter mate. */
+static int puzzle_gen(unsigned seed, int games)
+{
+    int found = 0;
+    for (int g = 0; g < games; g++) {
+        char moves[UCI_HISTORY_MAX] = "";
+        game_init(1000, 640, seed + (unsigned)g);
+        game_start(MODE_HUMAN_HUMAN);
+        for (int ply = 0; ply < 160 && G.state != GS_GAMEOVER; ply++) {
+            char fen[100];
+            game_current_fen(fen, sizeof fen);
+            if (ply >= 12) {
+                for (int n = 1; n <= 3; n++) {
+                    char sol[4][8];
+                    int c = ai_mating_moves(fen, n, sol, 4);
+                    if (c > 1) break;
+                    if (c == 1) {
+                        if (n >= 2 || (ply & 3) == 0) {
+                            printf("{ \"%s\", %d, \"game %u ply %d\" },\n", fen, n,
+                                   seed + (unsigned)g, ply);
+                            found++;
+                        }
+                        break;
+                    }
+                }
+            }
+            int level = (int)((seed + (unsigned)g + (unsigned)ply) % 3u) + 1;
+            char mv[8];
+            if (!ai_think(AI_START_FEN, moves, level, seed * 31u + (unsigned)ply, 60, mv, NULL))
+                break;
+            if (!game_apply_uci_move(mv)) break;
+            anim_run_out();
+            size_t len = strlen(moves);
+            snprintf(moves + len, sizeof moves - len, "%s%s", len ? " " : "", mv);
+        }
+        game_shutdown();
+    }
+    fprintf(stderr, "puzzle-gen: %d candidates\n", found);
+    return 0;
+}
+
 /* Checked before the terminal is taken over: with an asset missing the game
  * would otherwise start and draw a board with no pieces on it. */
 static bool assets_ready(void)
@@ -1063,6 +1270,25 @@ int main(int argc, char **argv)
             return 2;
         }
         return ai_test(ticks, difficulty);
+    }
+    if (argc == 2 && !strcmp(argv[1], "--ai-suite")) {
+        return ai_suite();
+    }
+    if (argc == 2 && !strcmp(argv[1], "--ai-bench")) {
+        return ai_bench();
+    }
+    if (argc == 2 && !strcmp(argv[1], "--puzzle-test")) {
+        return puzzle_test();
+    }
+    if (argc == 4 && !strcmp(argv[1], "--puzzle-gen")) {
+        unsigned seed = 0;
+        int games = 0;
+        if (!parse_uint_arg(argv[2], UINT_MAX, &seed) ||
+            !parse_int_arg(argv[3], 1, 10000, &games)) {
+            fprintf(stderr, "chess-bash: invalid --puzzle-gen arguments\n");
+            return 2;
+        }
+        return puzzle_gen(seed, games);
     }
     if (argc == 2 && !strcmp(argv[1], "--fallback-test")) {
         return fallback_test();

@@ -18,7 +18,8 @@ CHESS_LIBS = $(KILIX_GAME_KIT_LDLIBS)
 PREFIX  ?= /usr/local
 DESTDIR ?=
 
-SRC = src/main.c src/game.c src/engine.c src/render.c src/term.c src/sound.c
+SRC = src/main.c src/game.c src/engine.c src/ai.c src/profile.c src/content.c \
+	src/render.c src/term.c src/sound.c
 OBJ = $(SRC:.c=.o)
 BIN = chess-bash
 ENGINE_LIFECYCLE_TEST = tests/engine-lifecycle
@@ -55,6 +56,8 @@ $(BIN): $(OBJ) $(KILIX_GAME_KIT_LIB)
 src/%.o: src/%.c src/chess_bash.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(THREAD_FLAGS) -c -o $@ $<
 
+src/content.o: src/puzzles.inc
+
 src/render.o: $(SOFT_RASTER_DIR)/include/soft_raster.h
 src/sound.o: $(PCM_MIXER_DIR)/include/pcmmix_bank.h
 src/term.o: $(KITTY_KEYBOARD_DIR)/include/kitty_keyboard.h \
@@ -70,6 +73,8 @@ test: $(BIN) $(ENGINE_LIFECYCLE_TEST) validate-assets test-cli
 	./$(BIN) --rules-test
 	./$(BIN) --perft-test
 	./$(BIN) --fallback-test
+	./$(BIN) --ai-suite
+	./$(BIN) --puzzle-test
 	./$(BIN) --frame-test
 	./$(BIN) --selftest 1337 160
 	./$(BIN) --selftest 42 300
@@ -141,10 +146,16 @@ test-cli: $(BIN)
 	check --ai-test 20000x 1; \
 	check --ai-test 10000001 1; \
 	check --ai-test 20000 -1; \
-	check --ai-test 20000 3; \
+	check --ai-test 20000 6; \
 	check --ai-test 20000 ''; \
 	accept --ai-test 10000000 2; \
 	accept --ai-test 20000 0; \
+	accept --ai-test 1 5; \
+	check --ai-suite extra; \
+	check --puzzle-test extra; \
+	check --puzzle-gen; \
+	check --puzzle-gen 1; \
+	check --puzzle-gen 1 0; \
 	check --ai-test 20000 1 extra; \
 	set +e; out=$$(CHESS_BASH_ASSETS="$$TMPDIR/no-assets" timeout 10 ./$(BIN) 2>&1 </dev/null); rc=$$?; set -e; \
 	case "$$rc:$$out" in \
