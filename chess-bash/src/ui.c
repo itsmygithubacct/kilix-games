@@ -1183,8 +1183,12 @@ void ui_draw_hud(void)
     if (G.kind == KIND_DEMO) {
         help = "Demonstration - press any key or click to return";
     } else if (G.state == GS_GAMEOVER) {
+        bool next = (G.kind == KIND_CAMPAIGN && G.winner_side == game_human_side() &&
+                     G.campaign_stage + 1 < CAMPAIGN_STAGES) ||
+                    (G.kind == KIND_PUZZLE && G.puzzle_index + 1 < puzzle_count());
         help = G.over_hidden ? "V show result   ENTER menu   R again   Q quit"
-                             : "ENTER menu   R again   V view board   U undo   Q quit";
+             : next ? "C next   ENTER menu   R again   V view board   Q quit"
+                    : "ENTER menu   R again   V view board   U undo   Q quit";
     } else if (G.anim.active) {
         help = W >= 900 ? "S / ENTER / click   skip battle      F fast battles      P pause"
                         : "S/ENTER skip  F fast  P pause";
@@ -1193,6 +1197,9 @@ void ui_draw_hud(void)
                         : "ARROWS  ENTER move  ESC cancel";
     } else if (G.state == GS_PLAYING && !game_is_human_turn()) {
         help = "Computer thinking   P pause   U undo   M music";
+    } else if (G.kind == KIND_PUZZLE) {
+        help = W >= 900 ? "ARROWS move   ENTER select   H hint   ESC pause   F1 help   click or drag"
+                        : "ARROWS  ENTER  H hint  ESC pause";
     } else {
         help = W >= 900 ? "ARROWS move   ENTER select   H hint   U undo   ESC pause   F1 help"
                         : "ARROWS  ENTER  H hint  ESC pause";

@@ -827,10 +827,11 @@ static void compute_capture_anim(void)
     float ny = len > 0.001f ? dy / len : 0.0f;
     /* a screen-vertical duel would stack both sprites on one column; give
      * the attacker a sideways stance so the exchange stays readable */
-    if (fabsf(nx) < 0.30f) {
-        float bias = sq_file(G.anim.victim_sq) < 4 ? 0.55f : -0.55f;
+    bool vertical = fabsf(nx) < 0.30f;
+    if (vertical) {
+        float bias = sq_file(G.anim.victim_sq) < 4 ? 0.72f : -0.72f;
         nx = bias;
-        ny = ny >= 0 ? 0.84f : -0.84f;
+        ny = ny >= 0 ? 0.69f : -0.69f;
     }
     int dir = nx >= 0 ? 1 : -1;
     uint32_t side_col = piece_color(G.anim.attacker) == SIDE_WHITE ? 0xff6b4a : 0x38d9ff;
@@ -844,8 +845,11 @@ static void compute_capture_anim(void)
     float claim = ease_smooth(clampf((t - 0.78f) / 0.20f, 0, 1));
     float fade = t > 0.86f ? 1.0f - clampf((t - 0.86f) / 0.12f, 0, 1) : 1.0f;
 
-    float contact_x = vx - nx * tile_w * 0.60f;
-    float contact_y = vy - ny * tile_h * 0.46f;
+    /* in a vertical duel the defender steps out to meet the attacker, so
+     * the two stand side by side instead of one hiding the other */
+    float step = vertical ? approach * tile_w * 0.24f : 0.0f;
+    float contact_x = vx - nx * tile_w * (vertical ? 0.70f : 0.60f);
+    float contact_y = vy - ny * tile_h * (vertical ? 0.30f : 0.46f);
     float ax = sx + (contact_x - sx) * approach;
     float ay = sy + (contact_y - sy) * approach;
     ax -= nx * tile_w * 0.10f * windup;    /* rear back */
@@ -862,7 +866,8 @@ static void compute_capture_anim(void)
 
     float victim_shake = windup * sinf(G.frame_count * 1.1f) * tile_w * 0.02f
                        + impact * sinf(G.frame_count * 1.7f) * tile_w * 0.04f;
-    float victim_x = vx + nx * tile_w * (0.13f * impact + 0.46f * fall) + victim_shake;
+    float victim_x = vx + (nx >= 0 ? step : -step)
+                   + nx * tile_w * (0.13f * impact + 0.46f * fall) + victim_shake;
     float victim_y = vy + ny * tile_h * (0.18f * impact + 0.22f * fall)
                      + tile_h * 0.34f * fall;
     float victim_angle = dir * fall * 1.42f;

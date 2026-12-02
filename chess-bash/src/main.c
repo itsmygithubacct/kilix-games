@@ -776,7 +776,7 @@ static int render_test(unsigned seed)
     game_start(MODE_HUMAN_HUMAN);
     {
         const char *line[] = { "e2e4", "d7d5", "e4d5", "d8d5", "b1c3", "d5a5", "d2d4",
-                               "c7c6", "g1f3", "c8g4", "f1e2", "e7e6" };
+                               "c7c6", "g1f3", "c8g4", "f1e2", "e7e6", "e1g1" };
         for (size_t i = 0; i < sizeof line / sizeof line[0]; i++) {
             APPLY_RENDER_MOVE(line[i]);
             anim_run_out();
@@ -784,11 +784,10 @@ static int render_test(unsigned seed)
     }
     G.clock[0] = 97.0f;
     G.clock[1] = 8.4f;
-    G.side = SIDE_BLACK;
+    G.clock_running = true;
     G.fade_t = 0;
     G.toast_t = 0;
     render_frame();
-    G.side = SIDE_WHITE;
     DUMP_RENDER("render_blitz_wide.ppm");
     G.clock_kind = 0;
     G.W = 1000;
@@ -1323,6 +1322,39 @@ static int ui_test(void)
                   "the key move solves the puzzle and records it");
     }
 
+    /* every puzzle hands the player the side to move, Blue ones turned round */
+    {
+        int bad = 0;
+        for (int i = 0; i < puzzle_count(); i++) {
+            game_start_puzzle(i);
+            bool blue = strstr(puzzle_get(i)->fen, " b ") != NULL;
+            if (G.side != game_human_side() || !game_is_human_turn() ||
+                game_view_flipped() != blue)
+                bad++;
+        }
+        UI_EXPECT(bad == 0, "%d puzzles start with the wrong side or view", bad);
+    }
+
+    /* the attract mode plays itself; a key brings the title back */
+    {
+        game_reset_to_title();
+        G.headless = false;
+        G.idle_t = 39.9f;
+        for (int i = 0; i < 10 && G.kind != KIND_DEMO; i++) game_tick();
+        UI_EXPECT(G.kind == KIND_DEMO && G.mode == MODE_AI_AI,
+                  "an idle title screen starts the demonstration");
+        G.fast_anim = true;
+        double t0 = now_ms();
+        while (G.ply_count < 4 && now_ms() - t0 < 8000) {
+            game_tick();
+            sleep_ms(2);
+        }
+        UI_EXPECT(G.ply_count >= 4, "the demonstration plays moves (%d)", G.ply_count);
+        game_handle_key('x');
+        UI_EXPECT(G.state == GS_TITLE && G.kind != KIND_DEMO, "any key leaves the demonstration");
+        G.headless = true;
+    }
+
     /* campaign: beating a general unlocks the next */
     game_start_campaign(0);
     UI_EXPECT(G.kind == KIND_CAMPAIGN && G.mode == MODE_HUMAN_AI && G.campaign_stage == 0 &&
@@ -1357,6 +1389,18 @@ static int puzzle_test(void)
         char sol[8][8];
         int found = ai_mating_moves(p->fen, p->mate_in, sol, 8);
         int shorter = p->mate_in > 1 ? ai_mating_moves(p->fen, p->mate_in - 1, NULL, 0) : 0;
+        if (getenv("CHESS_BASH_PUZZLE_VERBOSE") && found >= 1) {
+            /* the piece letter on the key move's square */
+            int file = sol[0][0] - 'a', rank = sol[0][1] - '1', f = 0, r = 7;
+            char piece = '?';
+            for (const char *c = p->fen; *c && *c != ' '; c++) {
+                if (*c == '/') { r--; f = 0; continue; }
+                if (*c >= '1' && *c <= '8') { f += *c - '0'; continue; }
+                if (f == file && r == rank) piece = *c;
+                f++;
+            }
+            printf("%2d M%d %c %s %s\n", i + 1, p->mate_in, piece, sol[0], p->fen);
+        }
         if (found != 1 || shorter != 0) {
             printf("FAIL: puzzle %d \"%s\" has %d key moves for mate in %d (%d shorter)\n",
                    i + 1, p->name, found, p->mate_in, shorter);
@@ -1398,7 +1442,7 @@ static int puzzle_gen(unsigned seed, int games)
             }
             int level = (int)((seed + (unsigned)g + (unsigned)ply) % 3u) + 1;
             char mv[8];
-            if (!ai_think(AI_START_FEN, moves, level, seed * 31u + (unsigned)ply, 60, mv, NULL))
+            if (!ai_think(AI_START_FEN, moves, level, (seed + (unsigned)g) * 2654435761u + (unsigned)ply, 60, mv, NULL))
                 break;
             if (!game_apply_uci_move(mv)) break;
             anim_run_out();
@@ -1504,7 +1548,7 @@ static int run_interactive(void)
 
 static void print_usage(void)
 {
-    printf("chess-bash - animated Battle-Chess-style chess for kitty terminals\n\n"
+    printf("chess-bash - animated battle chess for kitty terminals\n\n"
            "usage: chess-bash [option]\n"
            "  (no option)          play (needs a kitty-graphics terminal)\n"
            "  --selftest [seed] [plies]   headless rules exercise\n"
@@ -1512,19 +1556,31 @@ static void print_usage(void)
            "  --perft-test                run standard move-generator perft cases\n"
            "  --perft depth [fen]         count legal move-tree nodes (quote FEN)\n"
            "  --fallback-test             smoke-test the built-in AI without an engine\n"
-           "  --render-test [seed]        dump screenshots of every game state\n"
+           "  --ai-suite                  test the built-in engine and its levels\n"
+           "  --ai-bench                  print each level's depth and speed\n"
+           "  --ai-test ms difficulty     ask the configured engine for one move\n"
+           "  --puzzle-test               prove every bundled puzzle\n"
+           "  --puzzle-gen seed games     print puzzle candidates from self-play\n"
+           "  --ui-test                   test menus, input, clocks and the profile\n"
+           "  --render-test [seed]        dump screenshots of every screen\n"
            "  --frame-test                check a board frame fits the frame budget\n"
            "  --sound-test                play every sound cue and exit\n"
            "  --version                   print version\n"
            "  --help                      this text\n\n"
            "environment:\n"
-           "  STOCKFISH=/path/to/engine   UCI engine for the AI modes\n"
+           "  STOCKFISH=/path/to/engine   UCI engine for Quick Battles\n"
+           "  CHESS_BASH_NO_STOCKFISH=1   always use the built-in engine\n"
+           "  CHESS_BASH_DATA_HOME=/dir   where settings and records are kept\n"
+           "  CHESS_BASH_NO_PROFILE=1     do not load or save settings and records\n"
+           "  CHESS_BASH_NO_MOUSE=1       do not enable mouse reporting\n"
+           "  CHESS_BASH_NO_GAMEPAD=1     do not look for joysticks\n"
            "  CHESS_BASH_ASSETS=/dir      override the asset directory\n"
            "  CHESS_BASH_RENDER_DIR=/dir  render/battle-test output directory\n"
            "  CHESS_BASH_SKIP_PROBE=1     skip the kitty-graphics probe\n\n"
-           "keys: arrows/WASD move - ENTER select - U take back - R resign -\n"
-           "      M music - F fast battles - S skip battle - N twice to menu -\n"
-           "      V view the board after the game - Q quit\n");
+           "keys: arrows/WASD move - ENTER select - ESC/P pause - H hint -\n"
+           "      U take back - R resign - F1 help - M music - F fast battles -\n"
+           "      S skip battle - N twice to menu - V view the board - Q quit\n"
+           "mouse: click or drag pieces; gamepad: D-pad, A, B, X undo, Y hint\n");
 }
 
 static bool parse_uint_arg(const char *text, unsigned max, unsigned *value)
@@ -1782,7 +1838,7 @@ int main(int argc, char **argv)
         return sound_test();
     }
     if (argc == 2 && !strcmp(argv[1], "--version")) {
-        printf("chess-bash 0.2.0\n");
+        printf("chess-bash 0.3.0\n");
         return 0;
     }
     if (argc > 1) {
