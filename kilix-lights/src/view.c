@@ -522,9 +522,9 @@ static void draw_levels(const App *app, Canvas *c)
         }
     }
     ui_panel(c, R(22, 44, 596, 54), 200u, info->accent);
-    font_draw_scaled(c, 37, 51, info->name, 0x060c0e, 2);
-    font_draw_scaled(c, 36, 50, info->name, info->accent, 2);
-    ui_text(c, 36, 80, info->twist, UI_MUTED);
+    font_draw_scaled(c, 37, 48, info->name, 0x060c0e, 2);
+    font_draw_scaled(c, 36, 47, info->name, info->accent, 2);
+    ui_text(c, 36, 79, info->twist, UI_MUTED);
     ui_star(c, 542, 64, 9, true, 0xffd35a);
     snprintf(line, sizeof line, "%d/%d",
              progress_chapter_stars(&app->progress, app->chapter),
@@ -888,7 +888,7 @@ static void draw_help(const App *app, Canvas *c)
                            k == 0 ? "WORKSHOP" : k == 1 || k == 2 ? "OBSERVATORY" :
                            k == 3 ? "POWERHOUSE" : "THEATRE", UI_MUTED);
             if (k == 0)
-                ui_text_center(c, x + 50, 282, "+ GREENHOUSE", UI_MUTED);
+                ui_text_center(c, x + 50, 282, "GREENHOUSE", UI_MUTED);
         }
     } else if (app->help_page == 2) {
         static const struct { const char *key; const char *what; } keys[] = {
