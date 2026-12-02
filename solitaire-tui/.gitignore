@@ -1,0 +1,4 @@
+# graphical edition build products
+/build/
+/kilix-solitaire
+*.ppm
