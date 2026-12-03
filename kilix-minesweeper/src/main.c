@@ -133,7 +133,12 @@ static int run(uint32_t entropy) {
     signal(SIGINT, stop);
     signal(SIGTERM, stop);
     signal(SIGHUP, stop);
-    if (kittyts_start(&term, 0, 1, &options) != 0) {
+    /* A terminal that is still opening its tab can answer the graphics
+     * probe late: wait longer, then probe once more, so a late reply
+     * still counts instead of ending the game before it starts. */
+    options.framebuffer.probe_timeout_ms = 3000;
+    if (kittyts_start(&term, 0, 1, &options) != 0 &&
+        (errno != ENOTSUP || kittyts_start(&term, 0, 1, &options) != 0)) {
         perror("Kilix Minesweeper needs a Kitty graphics terminal");
         kilixstate_store_close(&store);
         return 1;
@@ -199,6 +204,9 @@ static int run(uint32_t entropy) {
     if (storing)
         save_error = kilixstate_save(&store, &a.j, sizeof a.j) != KILIXSTATE_OK;
     kilixstate_store_close(&store);
+    if (!ok)
+        fprintf(stderr, "Kilix Minesweeper: the terminal stopped accepting "
+                        "frames or input, so the game closed.\n");
     if (save_error)
         fprintf(stderr, "Could not save survey journal.\n");
     return ok && !save_error ? 0 : 1;

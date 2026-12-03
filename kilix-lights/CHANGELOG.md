@@ -2,6 +2,14 @@
 
 All notable changes to Kilix Lights. Versions follow semantic versioning.
 
+## Unreleased
+
+### Fixed
+
+- Starting in a terminal that is still opening its tab no longer fails:
+  the graphics probe waits three seconds and runs once more when the
+  reply comes late, so `kilix games play` reaches the title screen.
+
 ## 2.0.0 - 2026-12-01
 
 A full overhaul: Kilix Lights grows from a single board into a complete puzzle game.

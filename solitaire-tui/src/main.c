@@ -1141,7 +1141,10 @@ int main(int argc, char **argv)
     o.terminal.framebuffer.min_height = 300;
     o.terminal.framebuffer.max_width = 1920;
     o.terminal.framebuffer.max_height = 1200;
-    o.terminal.framebuffer.probe_timeout_ms = 2000;
+    /* A terminal that is still opening its tab can answer the graphics
+     * probe late: wait longer, then start once more, so a late reply
+     * still counts instead of ending the game before it starts. */
+    o.terminal.framebuffer.probe_timeout_ms = 3000;
     o.terminal.mouse_tracking = KITTYIN_MOUSE_TRACKING_MOTION;
     o.terminal.pixel_mouse = true;
     o.terminal.focus_events = true;
@@ -1152,6 +1155,9 @@ int main(int argc, char **argv)
         host_state.start_seed = have_seed ? (uint32_t)seed : app_random_seed(&app);
     }
     int rc = kilix_game_host_run(&host, &o, &cb, &host_state);
+    if (rc != EXIT_SUCCESS && host.terminal_errno == ENOTSUP &&
+        host.suspension_count == 0)
+        rc = kilix_game_host_run(&host, &o, &cb, &host_state);
     app_shutdown(&app);
     font_shutdown();
     cards_free_art();

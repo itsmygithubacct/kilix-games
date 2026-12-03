@@ -24,7 +24,13 @@ bool term_init(int *out_width, int *out_height)
     options.max_width = 1440;
     options.max_height = 900;
     if (getenv("KILIX_PONG_SKIP_PROBE")) options.probe_graphics = false;
-    if (kittyfb_start(&framebuffer, STDIN_FILENO, STDOUT_FILENO, &options) != 0)
+    /* A terminal that is still opening its tab can answer the graphics
+     * probe late: wait longer, then probe once more, so a late reply
+     * still counts instead of ending the game before it starts. */
+    options.probe_timeout_ms = 3000;
+    if (kittyfb_start(&framebuffer, STDIN_FILENO, STDOUT_FILENO, &options) != 0 &&
+        (errno != ENOTSUP ||
+         kittyfb_start(&framebuffer, STDIN_FILENO, STDOUT_FILENO, &options) != 0))
         return false;
     framebuffer_active = true;
     shutdown_claimed = 0;

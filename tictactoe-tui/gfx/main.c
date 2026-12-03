@@ -541,12 +541,19 @@ int main(int argc, char **argv)
     o.terminal.framebuffer.max_height = 1000;
     o.terminal.mouse_tracking = KITTYIN_MOUSE_TRACKING_MOTION;
     o.terminal.pixel_mouse = true;
+    /* A terminal that is still opening its tab can answer the graphics
+     * probe late: wait longer, then start once more, so a late reply
+     * still counts instead of ending the game before it starts. */
+    o.terminal.framebuffer.probe_timeout_ms = 3000;
     o.install_signals = true;
     o.clock.step_ns = KILIX_GAME_NANOSECONDS_PER_SECOND / 60;
     o.idle_sleep_ns = 4000000;
     kilix_game_host_callbacks cb = { cb_start, cb_event, cb_step, cb_render, cb_stop };
     kilix_game_host host;
     int rc = kilix_game_host_run(&host, &o, &cb, &H);
+    if (rc != EXIT_SUCCESS && host.terminal_errno == ENOTSUP &&
+        host.suspension_count == 0)
+        rc = kilix_game_host_run(&host, &o, &cb, &H);
     audio_stop();
     if (host.terminal_errno) {
         fprintf(stderr, "tictactoe-gfx: cannot start the terminal: %s\n"

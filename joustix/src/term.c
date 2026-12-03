@@ -2,6 +2,7 @@
 #include "joustix.h"
 #include "kitty_terminal_session.h"
 
+#include <errno.h>
 #include <math.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -27,7 +28,13 @@ bool term_init(int *out_w, int *out_h)
     options.framebuffer.max_height = 900;
     if (getenv("JOUSTIX_SKIP_PROBE"))
         options.framebuffer.probe_graphics = false;
-    if (kittyts_start(&terminal, STDIN_FILENO, STDOUT_FILENO, &options) != 0)
+    /* A terminal that is still opening its tab can answer the graphics
+     * probe late: wait longer, then probe once more, so a late reply
+     * still counts instead of ending the game before it starts. */
+    options.framebuffer.probe_timeout_ms = 3000;
+    if (kittyts_start(&terminal, STDIN_FILENO, STDOUT_FILENO, &options) != 0 &&
+        (errno != ENOTSUP ||
+         kittyts_start(&terminal, STDIN_FILENO, STDOUT_FILENO, &options) != 0))
         return false;
     *out_w = kittyts_width(&terminal);
     *out_h = kittyts_height(&terminal);

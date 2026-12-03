@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Starting in a terminal that is still opening its tab no longer fails:
+  the graphics probe waits three seconds and runs once more when the
+  reply comes late, so `kilix games play` reaches the title screen.
+- A terminal that stops taking frames or input now gets a message
+  instead of a silent exit.
+
 ## 1.0
 
 - Introduced Tideglass Station, an illustrated graphical Minesweeper for Kitty terminals.

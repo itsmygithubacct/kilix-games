@@ -755,13 +755,19 @@ int main(int argc, char **argv)
     options.terminal.framebuffer.min_height = 360;
     options.terminal.framebuffer.max_width = 1440;
     options.terminal.framebuffer.max_height = 900;
-    options.terminal.framebuffer.probe_timeout_ms = 2000;
+    /* A terminal that is still opening its tab can answer the graphics
+     * probe late: wait longer, then start once more, so a late reply
+     * still counts instead of ending the game before it starts. */
+    options.terminal.framebuffer.probe_timeout_ms = 3000;
     options.terminal.mouse_tracking = KITTYIN_MOUSE_TRACKING_MOTION;
     options.terminal.pixel_mouse = true;
     if (getenv("KILIX_RANCHER_SKIP_PROBE"))
         options.terminal.framebuffer.probe_graphics = false;
 
     int result = kilix_game_host_run(&host, &options, &callbacks, &app);
+    if (result != EXIT_SUCCESS && host.terminal_errno == ENOTSUP &&
+        host.suspension_count == 0)
+        result = kilix_game_host_run(&host, &options, &callbacks, &app);
     if (result != EXIT_SUCCESS) {
         if (app.error[0])
             fprintf(stderr, "kilix-rancher: %s\n", app.error);

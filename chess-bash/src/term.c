@@ -47,7 +47,13 @@ bool term_init(int *outW, int *outH)
         options.mouse_tracking = KITTYIN_MOUSE_TRACKING_MOTION;
         options.pixel_mouse = true;
     }
-    if (kittyts_start(&terminal, STDIN_FILENO, STDOUT_FILENO, &options) != 0)
+    /* A terminal that is still opening its tab can answer the graphics
+     * probe late: wait longer, then probe once more, so a late reply
+     * still counts instead of ending the game before it starts. */
+    options.framebuffer.probe_timeout_ms = 3000;
+    if (kittyts_start(&terminal, STDIN_FILENO, STDOUT_FILENO, &options) != 0 &&
+        (errno != ENOTSUP ||
+         kittyts_start(&terminal, STDIN_FILENO, STDOUT_FILENO, &options) != 0))
         return false;
     terminal_active = true;
     shutdown_claimed = 0;

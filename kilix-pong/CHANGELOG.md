@@ -4,6 +4,12 @@ All notable user-facing changes are recorded here.
 
 ## Unreleased
 
+### Fixed
+
+- Starting in a terminal that is still opening its tab no longer fails:
+  the graphics probe waits three seconds and runs once more when the
+  reply comes late, so `kilix games play` reaches the title screen.
+
 ### Added
 
 - QWEN plays Qwen 3.5 0.8B through llama.cpp's llama-server (CPU), with the

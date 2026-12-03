@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Starting in a terminal that is still opening its tab no longer fails:
+  the graphics probe waits three seconds and runs once more when the
+  reply comes late, so `kilix games play` reaches the title screen.
+
 ## 0.2.0 (tictactoe-tui) / 1.0.0 (tictactoe-gfx)
 
 ### Added: tictactoe-gfx, the graphical edition

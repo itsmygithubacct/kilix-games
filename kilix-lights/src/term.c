@@ -105,7 +105,13 @@ int term_init(void)
     options.bracketed_paste = false;
     if (getenv("KILIX_LIGHTS_SKIP_PROBE"))
         options.framebuffer.probe_graphics = false;
-    if (kittyts_start(&session, STDIN_FILENO, STDOUT_FILENO, &options) != 0)
+    /* A terminal that is still opening its tab can answer the graphics
+     * probe late: wait longer, then probe once more, so a late reply
+     * still counts instead of ending the game before it starts. */
+    options.framebuffer.probe_timeout_ms = 3000;
+    if (kittyts_start(&session, STDIN_FILENO, STDOUT_FILENO, &options) != 0 &&
+        (errno != ENOTSUP ||
+         kittyts_start(&session, STDIN_FILENO, STDOUT_FILENO, &options) != 0))
         return -1;
     if (!alloc_present_buffer(kittyts_width(&session),
                               kittyts_height(&session))) {

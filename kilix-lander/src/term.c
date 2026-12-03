@@ -1,6 +1,7 @@
 /* Keep simulation coordinates stable when the terminal changes shape. */
 #include "terminal_lander.h"
 #include "kitty_terminal_session.h"
+#include <errno.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,7 +35,14 @@ bool term_init(int *outW, int *outH)
     opts.mouse_tracking = KITTYIN_MOUSE_TRACKING_DRAG;
     opts.focus_events = true;
     kittyts_session_init(&session);
-    if (kittyts_start(&session,0,1,&opts)) return false;
+    /* A terminal that is still opening its tab can answer the graphics
+     * probe late: wait longer, then probe once more, so a late reply
+     * still counts instead of ending the game before it starts. */
+    opts.framebuffer.probe_timeout_ms = 3000;
+    if (kittyts_start(&session,0,1,&opts) != 0 &&
+        (errno != ENOTSUP ||
+         kittyts_start(&session,0,1,&opts) != 0))
+        return false;
     kittyin_gamepads_init(&pads);
     width = kittyts_width(&session);
     height = kittyts_height(&session);
