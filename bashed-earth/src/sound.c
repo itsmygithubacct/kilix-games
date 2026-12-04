@@ -683,6 +683,8 @@ void sound_music(int track)
         pcmmix_music_stop(&mixer, 0.8f);
         return;
     }
+    /* pcmmix_music_play crossfades (0.5 s) from whatever loop is playing,
+     * so the menu to battle switch needs no fade of its own */
     pcmmix_sample sample = { music_pcm[track], music_frames[track] };
     pcmmix_music_play(&mixer, &sample, masterGain * musicGain * 0.7f, true);
 }
