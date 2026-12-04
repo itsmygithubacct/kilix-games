@@ -1457,10 +1457,26 @@ static void draw_banner(void)
     float w = (float)text_width(G.banner, s) + 40;
     float slide = t > 1100 ? (t - 1100) / 200.0f * 60 : 0;
     float y = (float)H * 0.2f - slide;
-    float chipRight = 8 + (ui_layout_scale() == 2 ? 300 : 236) + 8;
-    if (((float)W - w) / 2 < chipRight && y < 90) y = 90 - slide;     /* clear of the turn chip */
-    round_rect(((float)W - w) / 2, y - 8, w, (float)(SR_FONT_H * s) + 16, 10, 0x000000, 0.5f * a);
-    draw_text_center_shadow((float)W / 2, y, G.banner, G.bannerColor, a, s);
+    float cx = (float)W / 2;
+    /* a narrow frame puts the centred banner over the turn chip and its
+     * standings dots. Fit it in the gap between the chip and the wind panel
+     * when it is short enough (sliding down from above the frame), else hold
+     * it below the dots and slide it up from below, so no frame of the
+     * slide-in covers the chip */
+    int big = ui_layout_scale() == 2;
+    float chipRight = 8 + (big ? 300 : 236) + 8;
+    float windLeft = (float)W - (big ? 210 : 170) - 8 - 8;
+    float chipBottom = big ? 88 : 76;   /* below the standings dots */
+    if (((float)W - w) / 2 < chipRight && (float)H * 0.2f - 8 < chipBottom) {
+        if (w <= windLeft - chipRight) {
+            cx = (chipRight + windLeft) / 2;
+            y = 16 - slide;
+        } else {
+            y = chipBottom + 8 + slide;
+        }
+    }
+    round_rect(cx - w / 2, y - 8, w, (float)(SR_FONT_H * s) + 16, 10, 0x000000, 0.5f * a);
+    draw_text_center_shadow(cx, y, G.banner, G.bannerColor, a, s);
 }
 
 static void draw_turn_chip(void)
@@ -1496,8 +1512,17 @@ static void draw_turn_chip(void)
 static void gauge(float x, float y, float w, float h, float frac, uint32_t col, const char *label, const char *val)
 {
     /* narrow frames: the label shrinks to three letters (ANG, POW, ARM)
-     * rather than running into the value */
-    char shortLabel[4];
+     * rather than running into the value, and is never dropped while a
+     * three-letter label fits */
+    char shortLabel[4], shortVal[24];
+    /* first a "62/100" value drops its "/100" (the bar shows the scale),
+     * so a narrow frame still reads POWER 62 rather than an unlabelled
+     * gauge */
+    const char *slash = strchr(val, '/');
+    if (text_width(label, 1) + text_width(val, 1) + 6 > (int)w && slash) {
+        snprintf(shortVal, sizeof shortVal, "%.*s", (int)(slash - val), val);
+        val = shortVal;
+    }
     if (text_width(label, 1) + text_width(val, 1) + 6 > (int)w) {
         snprintf(shortLabel, sizeof shortLabel, "%s", label);
         label = shortLabel;

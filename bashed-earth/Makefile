@@ -61,7 +61,7 @@ check-policy:
 # to the ones they are given (the saved profile lives in XDG_DATA_HOME). The
 # render test draws every screen at the smallest frame and must write all
 # RENDER_FIXTURES of them.
-RENDER_FIXTURES = 27
+RENDER_FIXTURES = 29
 test: $(BIN) $(LAB) check-policy test-cli
 	@sentinel=$$(mktemp -d); trap 'rm -rf "$$sentinel"' EXIT HUP INT TERM; \
 	mkdir "$$sentinel/home" "$$sentinel/config" "$$sentinel/data" "$$sentinel/render"; \

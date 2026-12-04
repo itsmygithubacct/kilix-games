@@ -12,6 +12,10 @@
 
 ### Fixed
 
+- At 640x400 the YOUR TURN banner no longer covers the turn chip: it sits
+  between the chip and the wind panel, or below the standings when the
+  name is too long for that gap. The power gauge keeps its POWER label
+  (the value drops its "/100" instead).
 - The screen no longer flashes dark between turns. Firing, the shot
   landing and the next tank taking over each started the half-strength
   screen-change fade to black; they are now one screen, and only real

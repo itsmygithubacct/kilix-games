@@ -744,6 +744,12 @@ static int render_test(unsigned seed)
     G.tanks[0].angle = 60;
     G.tanks[0].power = 62;
     shot("hud");
+    /* the YOUR TURN banner, settled: clear of the turn chip */
+    game_set_banner("YOUR TURN", G.tanks[0].color, 1000);
+    shot("hud_banner");
+    game_set_banner("Player 2, YOUR TURN", G.tanks[0].color, 1150);   /* too long for the gap */
+    shot("hud_banner_long");
+    G.bannerTime = 0;
     G.showWeaponPicker = true;
     G.pickerCursor = 13;
     shot("picker");
