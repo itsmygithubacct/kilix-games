@@ -68,16 +68,19 @@ and in other kitty-protocol terminals: kitty, ghostty, WezTerm.
 
 ## Build and play
 
+The game lives in the kilix-games repository and builds against its shared
+SDK, which is a Git submodule:
+
 ```sh
-git clone --recursive https://github.com/itsmygithubacct/bashed-earth.git
-cd bashed-earth
+git clone --recursive https://github.com/itsmygithubacct/kilix-games.git
+cd kilix-games/bashed-earth
 make
 ./bashed-earth
 ```
 
-`make` builds the game and the shared SDK libraries pinned under
-`third_party/`. In the kilix-games collection, `kilix games play bashed-earth`
-runs it too.
+In an existing checkout, run `git submodule update --init --recursive`
+first. `make` builds the game and the SDK libraries it links. From the Kilix
+launcher, `kilix games play bashed-earth` runs the same binary.
 
 The art is loaded from `assets/` next to the binary. Set
 `BASHED_EARTH_ASSETS` to use another folder. Every image is optional: if one

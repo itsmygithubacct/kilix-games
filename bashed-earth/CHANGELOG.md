@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Changed
+
+- The README builds from the kilix-games repository (`cd
+  kilix-games/bashed-earth`) instead of the retired standalone repository.
+- The game's own `.github/workflows/ci.yml` is gone: GitHub never runs a
+  workflow from a subdirectory, and the collection's root workflow already
+  runs `make -C bashed-earth test`.
+
 ### Fixed
 
 - The screen no longer flashes dark between turns. Firing, the shot
