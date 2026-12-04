@@ -45,7 +45,8 @@ providers, not authors, sponsors, or endorsers of Chess Bash.
 
 ## Audio assets
 
-The 25 WAV files under `assets/sfx/` form seven cue-specific variation banks:
+The 25 WAV files under `assets/sfx/` form seven cue-specific variation banks
+(four more cues are synthesized at start-up; see below):
 selection taps, footsteps, sword contacts, body falls, start and win trumpets,
 and a check-warning alert. As of 2026-07-16 every one is **generated locally**
 by the `python_sound_assets` generators and is **CC0-derived**; the ElevenLabs
@@ -83,6 +84,59 @@ The WAV files under `assets/music/` remain original deterministic local DSP
 compositions made from oscillators, filtered noise, envelopes, resonators, and
 simple sequencing. The game also contains a C-based procedural fallback for
 sound effects when runtime assets cannot be loaded.
+
+### Cues synthesized at start-up (added 2026-12-03)
+
+Four cues have no WAV file: `src/sound.c` synthesizes them when the game
+starts, from sine partials, filtered-noise clicks and the same brass voice as
+the fallback trumpets. They are original to Chess Bash, use no recordings or
+sample banks, and are covered by the MIT License like the code:
+
+| Cue | Sound | When |
+|---|---|---|
+| `SND_PUZZLE_SOLVED` | a rising run of small bells (G5, B5, D6, then G6 over a fifth) | a puzzle is solved, in place of the battle fanfare |
+| `SND_UNLOCK` | a latch click, then a low brass call rising D4, G4, A4 with D5 | a campaign win unlocks the next general (1.1 s after the fanfare) |
+| `SND_CLOCK_WARN` | two quick high bell strikes | a player's clock falls to 20 seconds (once per side per game) |
+| `SND_CLOCK_TICK` | a dry wood-block tick | each second under 10 seconds on a player's clock, sharper under 5 |
+
+`./chess-bash --sound-test` plays them after the WAV banks;
+`./chess-bash --sound-export DIR` writes every cue the game would play (WAV
+banks and synthesized cues) as WAV files for inspection.
+
+### Loudness
+
+On 2026-12-03 every WAV bank was loudness-normalised so cues sit at one level
+and Chess Bash matches the other kilix-games titles. Method
+(`tools/audio_loudness.py`):
+
+- Loudness is ITU-R BS.1770 K-weighted. A cue is measured by its maximum
+  momentary loudness (400 ms window, zero padded); a music track by its gated
+  integrated loudness.
+- Reference: the WAV banks of the other kilix-games titles (kilix-lights,
+  kilix-brokeout, kilix-pong, kilix-rancher, bashed-earth, joustix,
+  kilix-lander, kilix-fishtank, solitaire-tui) have a median cue level of
+  about -21.7 LUFS; the one other music bank (kilix-lights) is -19.6 LUFS.
+  Before this pass Chess Bash's banks spanned -30 LUFS (footsteps) to -11 LUFS
+  (trumpets), a 19 dB spread, with music at -16.5 and -12 LUFS.
+- Targets: every cue bank -20 LUFS, every music track -18 LUFS, peaks at or
+  below -1 dBFS. One gain per bank keeps the variants' small differences.
+  Gains applied: select +2.4 dB, move_step +10.1, capture_clank +1.0,
+  fall_thud +2.6, check -3.3, start_trumpet -7.7, win_trumpet -9.0,
+  thinking_loop -1.5, battle_loop -1.5, victory_fanfare -6.0. Only sample
+  values were rescaled (the files lost an encoder-name LIST chunk on rewrite).
+- The synthesized cues are baked to the same -20 LUFS in `src/sound.c`
+  (the clock tick is held about 4 dB lower by the peak ceiling; it is a short
+  click).
+- The mix between cues is then set by each call's volume in `src/game.c`
+  (footsteps and menu taps softer than strikes, falls and fanfares), and music
+  plays about 6 dB under the effects at default settings.
+
+`./chess-bash --sound-check` (part of `make test`) measures every bank and
+track the game loads and fails if one is more than 1 LU off its target;
+`python3 tools/audio_loudness.py normalise --check` does the same for the WAV
+files (needs numpy). `docs/audio-provenance.json` keeps each generator's
+original hash as `generated_sha256` and the normalised file's as
+`final_sha256`, with the gain in `loudness_gain_db`.
 
 ## Embedded font
 

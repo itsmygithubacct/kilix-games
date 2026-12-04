@@ -78,6 +78,7 @@ test: $(BIN) $(ENGINE_LIFECYCLE_TEST) validate-assets test-cli
 	./$(BIN) --puzzle-test
 	CHESS_BASH_NO_STOCKFISH=1 ./$(BIN) --ui-test
 	./$(BIN) --frame-test
+	./$(BIN) --sound-check
 	./$(BIN) --selftest 1337 160
 	./$(BIN) --selftest 42 300
 	./$(BIN) --selftest 7 500
@@ -130,6 +131,9 @@ test-cli: $(BIN)
 	check --rules-test extra; \
 	check --perft-test extra; \
 	check --sound-test extra; \
+	check --sound-check extra; \
+	check --sound-export; \
+	check --sound-export a b; \
 	check --frame-test extra; \
 	check --version extra; \
 	check --help extra; \
