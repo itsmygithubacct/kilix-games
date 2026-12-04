@@ -88,7 +88,7 @@ menu.
 |---|---|
 | arrows, WASD | move the cursor or the menu selection |
 | Enter, Space | place a mark; choose |
-| 1-9 | place by number (numpad layout); in gravity, the column; in ultimate, the cell of the board you must play, and when you may play anywhere the first digit picks the board (Esc undoes the pick) |
+| 1-9 | place by number (numpad layout); in gravity, the column; in ultimate, the cell of the board you must play, and when you may play anywhere the first digit picks the board (Esc undoes the pick); in squares and five, two digits: the column, then the row counted from the top, as numbered on the board's edges (Esc undoes the column) |
 | mouse | hover to aim, click to place or choose; right-click goes back; wheel changes a setting |
 | U, Backspace | take back your last move (and the computer's reply) |
 | H, ? | ask VESPER for a hint |
@@ -135,10 +135,11 @@ shown above the board.
 | 1-9 | place on that square, numpad layout (7 8 9 is the top row) |
 | ? | ask the network for its move (shown in green) |
 | Esc / P | pause menu: RESUME, RESTART GAME, MAIN MENU, QUIT |
+| Q | quit, from the main menu, the pause menu or the game-over menu (ignored during play) |
 | mouse | click a square, a setting or a menu item |
 
-When a game ends, a menu offers PLAY AGAIN, MAIN MENU and QUIT. There is no
-quit key: the menus are the way out (Ctrl+C also exits cleanly). The last
+When a game ends, a menu offers PLAY AGAIN, MAIN MENU and QUIT. Q leaves from
+any of the menus, and Ctrl+C exits cleanly from anywhere. The last
 setup is remembered in `$XDG_DATA_HOME/tictactoe-tui/settings.state`.
 
 The terminal needs to be at least 44x24.
@@ -185,7 +186,7 @@ terminal is restored on every way out; and for the graphical edition:
 
 - `--rules-test`: the rules of all five games, take-back round trips, saving
   and loading, and the menus and match flow driven through the input layer
-  (682 checks);
+  (693 checks);
 - `--ai-test`: VESPER never loses classic from either side, every opponent
   takes wins and blocks threats, the ladder is ordered, search is
   deterministic and can be cancelled;
@@ -199,6 +200,12 @@ terminal is restored on every way out; and for the graphical edition:
   SIGINT/SIGQUIT/SIGTERM/SIGHUP, and saves its settings;
 - `make check-sfx`: the committed sound bank matches a fresh render of
   `tools/gen_sfx.py`.
+
+Not part of `make test`: `make capture-frames` (`tests/capture_frames.py`)
+runs the graphical edition on a pseudo-terminal, presses keys from a short
+script (title, new game, a squares match entered by digits, the pause menu)
+and saves the frames the running game sends as PNGs; `--script` takes your
+own steps. It needs `/dev/shm` and Pillow and skips without them.
 
 ## Files
 

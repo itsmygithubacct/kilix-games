@@ -114,6 +114,13 @@ static bool confirm(int key)
     return key == KEY_ENTER || key == ' ';
 }
 
+/* Q leaves from any menu (main, pause, game over); during play it does
+   nothing, so a stray key never ends a game. */
+static bool quit_key(int key)
+{
+    return key == 'q' || key == 'Q';
+}
+
 static void change_menu_row(Game *g, int step)
 {
     switch (g->menu_row) {
@@ -157,6 +164,10 @@ static void menu_input(Game *g, const Input *in)
         return;
     }
     if (menu_nav(in, &g->menu_row, MENU_ROWS)) return;
+    if (quit_key(in->key)) {
+        g->quit = true;
+        return;
+    }
     switch (in->key) {
     case KEY_LEFT: case 'a': case 'A': case 'h': change_menu_row(g, -1); break;
     case KEY_RIGHT: case 'd': case 'D': case 'l': change_menu_row(g, 1); break;
@@ -195,7 +206,8 @@ static void pause_input(Game *g, const Input *in)
         return;
     }
     if (menu_nav(in, &g->pause_row, PAUSE_ROWS)) return;
-    if (in->key == KEY_ESC || in->key == 'p' || in->key == 'P') {
+    if (quit_key(in->key)) g->quit = true;
+    else if (in->key == KEY_ESC || in->key == 'p' || in->key == 'P') {
         g->pause_row = PAUSE_RESUME;
         pause_choose(g);
     } else if (confirm(in->key)) {
@@ -221,7 +233,8 @@ static void over_input(Game *g, const Input *in)
         return;
     }
     if (menu_nav(in, &g->over_row, OVER_ROWS)) return;
-    if (in->key == KEY_ESC) to_menu(g);
+    if (quit_key(in->key)) g->quit = true;
+    else if (in->key == KEY_ESC) to_menu(g);
     else if (confirm(in->key)) over_choose(g);
 }
 
