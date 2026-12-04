@@ -66,20 +66,54 @@ A 38-32-32-9 network (2,601 parameters). It was trained from scratch for 50
 generations (60 s episodes, lost-ball penalty 1.5), then continued for 200
 generations with 120 s episodes and the penalty doubled to 3.0, after a
 diagnosis showed its lost balls came almost all from extreme strike points on
-fast balls. Selection (generation 200): clean clears 16.7%, ball lost 6.35%.
-The one held-out run, 4000 levels:
+fast balls. That was the 1.0.0 player (selection: clean clears 16.7%, ball
+lost 6.35%).
 
-| | Neural | Autopilot |
-|---|---|---|
-| clean clears | 596 (14.9%) [13.8, 16.0] | 17 (0.4%) [0.3, 0.7] |
-| ball lost | 282 (7.05%) [6.3, 7.9] | 278 (6.95%) [6.2, 7.8] |
-| mean share of brick hit points removed | 84.6% | 24.8% |
+For 0.2.4 it was fine-tuned for the campaign: 30 more generations from the
+1.0.0 weights with half the training episodes on the 24 designed campaign
+levels (`--campaign-mix 0.5`, 120 s episodes, penalty 3.0, sigma 0.02, lr
+0.01, population 32, 32 levels a generation). Selection, endless plus
+campaign clean clears, picked generation 20: endless 22.7% (1.0.0: 16.7%),
+ball lost 5.65% (6.35%), campaign 42.1% (37.5%). The held-out run, 4000
+endless levels:
 
-By level band, the neural player clears 20.4 / 11.4 / 14.3 / 13.5% of levels
-1-5 / 6-10 / 11-15 / 16-20; the autopilot 0.9 / 0.3 / 0.3 / 0.2%. The shipped
-blob reproduces the run exactly:
+| | Neural (0.2.4) | Neural (1.0.0) | Autopilot |
+|---|---|---|---|
+| clean clears | 914 (22.9%) [21.6, 24.2] | 596 (14.9%) [13.8, 16.0] | 17 (0.4%) [0.3, 0.7] |
+| ball lost | 210 (5.25%) [4.6, 6.0] | 282 (7.05%) [6.3, 7.9] | 278 (6.95%) [6.2, 7.8] |
+| mean share of brick hit points removed | 85.6% | 84.6% | 24.8% |
+
+By level band the 0.2.4 player clears 24.3 / 19.2 / 23.4 / 24.5% of levels
+1-5 / 6-10 / 11-15 / 16-20 (1.0.0: 20.4 / 11.4 / 14.3 / 13.5%). On 240
+campaign episodes (seeds 7000000+, ten sizes) it clears 142 with 99 lives in
+240 s (1.0.0: 122) and 89 cleanly in 180 s (1.0.0: 80). `--player-test`:
+101 of 400 endless levels (1.0.0: 100; balls lost 29, 1.0.0: 19, on that
+small fixed sample) and 19 of 24 campaign levels (1.0.0: 16). The shipped
+blob reproduces the held-out run exactly:
 
 ```sh
 tools/neural/brokeout-lab --pilot neural --blob assets/policy/brokeout-neural.kxpol \
-    --seed 9000000 --episodes 4000        # 596 cleared, 282 balls lost
+    --seed 9000000 --episodes 4000        # 914 cleared, 210 balls lost
 ```
+
+## Campaign levels
+
+The lab can also play the 24 designed campaign levels (Normal difficulty,
+reached the way `--player-test` reaches them):
+
+```sh
+# evaluate: episode k plays campaign level 1 + k % 24 at size (k / 24) % 10
+tools/neural/brokeout-lab --pilot neural --blob assets/policy/brokeout-neural.kxpol \
+    --campaign 1 --seed 6000000 --episodes 240 --seconds 180
+# the same with 99 lives (a lost ball does not end the episode), as the test
+tools/neural/brokeout-lab --pilot neural --blob assets/policy/brokeout-neural.kxpol \
+    --campaign 1 --keep-balls 1 --seed 7000000 --episodes 240 --seconds 240
+# fine-tune the shipped player with half its training episodes on campaign levels
+tools/neural/brokeout-lab --train OUT --init-blob assets/policy/brokeout-neural.kxpol \
+    --campaign-mix 0.5 --train-seconds 120 --loss-penalty 3.0 --sigma 0.02 --lr 0.01
+```
+
+With `--campaign-mix`, selection adds the clean campaign clear rate on seeds
+6000000-6000239 to the endless one. Campaign seeds 6000000+ (selection) and
+7000000+ (the 99-life check) are separate from `--player-test`'s campaign
+check (seeds 4001-4024 at 1280x720).

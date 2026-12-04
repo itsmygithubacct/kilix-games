@@ -112,6 +112,10 @@ enum {
     SND_START_TRUMPET,
     SND_WIN_TRUMPET,
     SND_CHECK,
+    SND_PUZZLE_SOLVED,
+    SND_UNLOCK,
+    SND_CLOCK_TICK,
+    SND_CLOCK_WARN,
     SOUND_COUNT
 };
 
@@ -281,6 +285,7 @@ typedef struct {
     float clock[2];         /* seconds left per side; < 0 means untimed */
     float clock_inc;
     bool clock_running;
+    bool clock_warned[2];   /* the low-time warning has sounded for a side */
 
     /* campaign / puzzle */
     int campaign_stage;
@@ -309,6 +314,9 @@ typedef struct {
     char toast[96];
     int human_moves;        /* moves the human played this game */
     bool stats_recorded;
+    int over_cue;           /* cue that follows the result fanfare, or -1 */
+    float over_cue_t;       /* over_t at which it sounds */
+    bool puzzle_solved_now; /* this game ended by solving its puzzle */
 
     bool castle_wk, castle_wq, castle_bk, castle_bq;
     int ep_square;
@@ -498,6 +506,10 @@ bool sound_init(void);
 void sound_shutdown(void);
 void sound_play(int id, float vol, float pitch);
 unsigned sound_request_count(void);
+unsigned sound_cue_count(int id);
+int sound_export(const char *dir);
+int sound_check(void);
+float sound_momentary_lufs(const int16_t *pcm, const float *src, int n);
 void sound_music_play(int id, float vol, bool loop);
 void sound_music_stop(float fade_seconds);
 int sound_music_current(void);

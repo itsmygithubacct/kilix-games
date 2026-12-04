@@ -355,6 +355,9 @@ void progress_record_daily(Progress *p, uint32_t day, int moves)
     int32_t last = levels_day_number(p->daily_last);
     moves = iclampi(moves, 1, 65535);
     if (today < 0) return;
+    /* A solve dated before the last recorded one (the clock moved back, or
+     * the move from local to UTC dates) must not reset the streak. */
+    if (last >= 0 && today < last) return;
     if (p->daily_last == day) {
         if (p->daily_best_moves == 0u || moves < p->daily_best_moves)
             p->daily_best_moves = (uint16_t)moves;
@@ -453,6 +456,16 @@ bool save_selftest(void)
     if (p.daily_streak != 2 || p.daily_best_moves != 6) return false;
     progress_record_daily(&p, 20261205u, 7);
     if (p.daily_streak != 1 || p.daily_best_streak != 2) return false;
+    /* An older day never rewinds the record or resets the streak. */
+    progress_record_daily(&p, 20261206u, 5);
+    progress_record_daily(&p, 20261205u, 3);
+    if (p.daily_streak != 2 || p.daily_last != 20261206u ||
+        p.daily_best_moves != 5)
+        return false;
+    /* Month and year boundaries count as consecutive days. */
+    progress_record_daily(&p, 20261231u, 4);
+    progress_record_daily(&p, 20270101u, 4);
+    if (p.daily_streak != 2 || p.daily_best_streak != 2) return false;
     if (progress_record_rush(&p, 100u, 3, 20261201u) != 0 ||
         progress_record_rush(&p, 300u, 5, 20261201u) != 0 ||
         progress_record_rush(&p, 200u, 4, 20261201u) != 1 ||

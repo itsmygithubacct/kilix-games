@@ -20,6 +20,7 @@ too, with its full prompts and references in [assets/PROVENANCE.md](../assets/PR
 | `assets/sfx/light-switch.wav` | `tools/generate_lightswitch.py` | synthesis (1.0) |
 | `assets/sfx/*.wav` (nine cues) | `tools/generate_audio.py` | synthesis (2.0) |
 | `assets/music/workshop-loop.wav` | `tools/generate_audio.py` | synthesis (2.0) |
+| `assets/music/{greenhouse,observatory,theatre,power-station}-loop.wav` | `tools/generate_audio.py` | synthesis (unreleased, after 2.0.0) |
 
 All 640×400 backdrops are cropped and resized from their sources by `tools/prepare_assets.py`
 (`make prepare-assets`). The image generator was told to leave out text, logos, people and existing
@@ -81,6 +82,15 @@ the generator again reproduces the same bytes.
 | `sfx/spark.wav` | a light goes out | `2374eb134ca7956b062a4e971897dad569f4aef8ad8961137a57de1f349d18dd` |
 | `sfx/unlock.wav` | a room opens | `6c7032b4fc7d77b010c8b54b2e7b3e9983dcbe540803bd079925e12c0400c322` |
 | `sfx/solve.wav` | puzzle solved | `d2d3d94a123d91d4540d3fa3659d6351184be154248066eced326830117ade1a` |
-| `music/workshop-loop.wav` | 21.3 s seamless 90 BPM loop: electric-piano chords, a bass line, a music-box melody and brushed rhythm | `e08960c39f60a520489b457c9e63f2ca32808edb6e8ee817d678176a9759c907` |
+| `music/workshop-loop.wav` | Workshop, title and menus: 21.3 s seamless 90 BPM loop: electric-piano chords, a bass line, a music-box melody and brushed rhythm | `e08960c39f60a520489b457c9e63f2ca32808edb6e8ee817d678176a9759c907` |
+| `music/greenhouse-loop.wav` | Greenhouse: 18.5 s, 104 BPM in D major; kalimba arpeggios, soft pads, a breathy flute tune, a shaker and two faint bird calls | `95890fda67283e7dbf8827247cb49f49f263a77844ff34259e646dde481f8a81` |
+| `music/observatory-loop.wav` | Observatory: 20.6 s, 70 BPM; long pads, glassy bell arpeggios and a sparse tune under a wide echo | `3badee09690a95cb1a72b62c11669c1d316a4312f595ef8ee62e6a2a6300d83d` |
+| `music/theatre-loop.wav` | Theatre: 20.9 s, a 16-bar waltz at 138 BPM in A minor; pizzicato oom-pah-pah, a celesta tune and a reed counter-line | `8e76655a35f9c041f8d01d53c3d68998c5d64f716875dda11ef5bf0dbf3b0ac3` |
+| `music/power-station-loop.wav` | Power Station: 17.1 s, 112 BPM in C minor; plucked bass ostinato, muted sixteenth arpeggio, soft kick and hats, a low mains hum and a reedy lead | `5fd493664eb4dc67f6b3630ee44b6c8bc9fcc75bc003984c32291fa627a38e76` |
+
+The four room loops were composed for this game note by note in `tools/generate_audio.py` (no
+samples, no existing melodies). They are levelled to the workshop loop's loudness (RMS 0.118 of full
+scale, soft-limited to a 0.62 peak) so crossfading between rooms never jumps in volume;
+`tools/validate_assets.py` fails if any loop drifts more than 1.5 dB below the loudest.
 
 Run `python3 tools/validate_assets.py` to verify dimensions, mask semantics, waveform format, non-silence, and current hashes.

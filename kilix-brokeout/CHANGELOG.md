@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### Changed
+
+- The neural player is fine-tuned for the campaign (30 generations from the
+  1.0.0 weights, half the training levels from the campaign). It clears 19
+  of the 24 campaign levels in `--player-test` (was 16), and on the 4,000
+  held-out Endless levels 22.9% cleanly (was 14.9%) with 5.3% balls lost
+  (was 7.1%). `--player-test` now requires 16 campaign clears (was 12).
+- The neural lab (`tools/neural/brokeout-lab`) plays campaign levels:
+  `--campaign`, `--keep-balls`, `--campaign-mix` and `--init-blob`.
+- `docs/sdk-suggestions.md` records the four SDK suggestions and their local
+  workarounds.
+
+### Tests
+
+- `--input-test` drives the gamepad mapping with a synthetic Linux joystick
+  (js_event records on a pipe, attached through kitty-input): A/B/X/Start
+  buttons, stick and d-pad edges, the dead zone, a disconnect, and the
+  presses reaching menus, launch and pause. The mapping now lives in
+  `pad_map_event`/`pad_map_poll` (term.c) and `game_handle_pad` (ui.c).
+- `--render-test` writes 23 fixtures (was 21): `render_fade.ppm` mid-way
+  through the fade into a level, and `render_pause_ease.ppm` with the pause
+  panel easing in. The test fails if the fade frame is not darker.
+- `tests/pty_smoke.py` checks that quitting under inline frames restores the
+  terminal: no escape inside an open graphics command, keyboard flags popped,
+  mouse, focus and paste reporting off.
+
 ### Fixed
 
 - Starting in a terminal that is still opening its tab no longer fails:

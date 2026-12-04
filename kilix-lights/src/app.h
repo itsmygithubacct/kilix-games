@@ -14,6 +14,8 @@
 #include "input.h"
 #include "save.h"
 
+#include <time.h>
+
 /* Fixed canvas layout (640x400 logical pixels). */
 enum {
     BOARD_PANEL_X = 14, BOARD_PANEL_Y = 30, BOARD_PANEL_W = 424,
@@ -123,7 +125,7 @@ typedef struct App {
     double save_retry;            /* seconds before retrying a failed save */
     double date_check;            /* seconds before re-reading the date */
     bool progress_dirty;
-    uint32_t today;               /* YYYYMMDD */
+    uint32_t today;               /* YYYYMMDD, UTC calendar */
     uint32_t daily_day;           /* the day the open daily belongs to */
     uint32_t seed;
 
@@ -181,6 +183,8 @@ int app_buttons_layer(const App *app, int layer, Button *out, int capacity);
 int app_target_at(const App *app, int x, int y);
 GameRect app_board_area(void);
 Backdrop app_backdrop(const App *app);
+/* YYYYMMDD of the UTC calendar day containing `when` (the Daily's day). */
+uint32_t app_utc_date(time_t when);
 
 /* Direct entry points (also used by the headless frame tests). */
 void app_open(App *app, Screen screen);

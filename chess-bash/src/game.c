@@ -704,11 +704,18 @@ static void game_over(int kind, int winner)
     }
     if (winner >= 0 && (G.mode == MODE_HUMAN_HUMAN || winner == game_human_side()))
         fx_confetti(G.kind == KIND_DEMO ? 60 : 160);
+    G.over_cue = -1;
+    G.puzzle_solved_now = false;
     record_result();
-    if (winner >= 0) {
-        sound_play(SND_WIN_TRUMPET, 0.95f, 1.0f);
+    if (G.puzzle_solved_now) {
+        /* a solved puzzle rings its own bells instead of the battle fanfare */
+        sound_play(SND_PUZZLE_SOLVED, 0.80f, 1.0f);
         if (G.music_on)
-            sound_music_play(MUS_VICTORY, 0.8f, false);
+            sound_music_play(MUS_VICTORY, 0.6f, false);
+    } else if (winner >= 0) {
+        sound_play(SND_WIN_TRUMPET, 0.85f, 1.0f);
+        if (G.music_on)
+            sound_music_play(MUS_VICTORY, 0.6f, false);
     } else {
         sound_play(SND_WIN_TRUMPET, 0.55f, 0.82f);
         if (G.music_on)
@@ -839,6 +846,7 @@ bool game_load_fen(const char *fen)
     G.winner_side = -1;
     G.loser_king_sq = -1;
     G.over_t = 0;
+    G.over_cue = -1;
     G.over_hidden = false;
     G.check_flash = 0;
     G.check_sq = -1;
@@ -847,6 +855,7 @@ bool game_load_fen(const char *fen)
     G.captured_count[0] = G.captured_count[1] = 0;
     G.san_count = 0;
     G.clock[0] = G.clock[1] = -1;
+    G.clock_warned[0] = G.clock_warned[1] = false;
     G.clock_running = false;
     G.hint_from = G.hint_to = -1;
     snprintf(G.start_fen, sizeof G.start_fen, "%s", fen);
@@ -1202,6 +1211,7 @@ static void resume_play(void)
     G.winner_side = -1;
     G.loser_king_sq = -1;
     G.over_t = 0;
+    G.over_cue = -1;
     G.over_hidden = false;
     G.check_flash = 0;
     G.check_sq = -1;
@@ -1255,6 +1265,7 @@ static void start_game(int mode, int kind, const char *fen)
     G.kind = kind;
     snprintf(G.start_fen, sizeof G.start_fen, "%s", fen && *fen ? fen : AI_START_FEN);
     G.clock[0] = G.clock[1] = -1;
+    G.clock_warned[0] = G.clock_warned[1] = false;
     G.clock_running = false;
     G.clock_inc = 0;
     position_reset();
@@ -1470,6 +1481,7 @@ static void profile_capture(void)
 void game_init(int w, int h, uint32_t seed)
 {
     memset(&G, 0, sizeof G);
+    G.over_cue = -1;
     for (int i = 0; i < 2; i++) {
         G.engines[i].in_fd = -1;
         G.engines[i].out_fd = -1;
@@ -1492,6 +1504,7 @@ void game_init(int w, int h, uint32_t seed)
     G.check_sq = -1;
     G.hint_from = G.hint_to = -1;
     G.clock[0] = G.clock[1] = -1;
+    G.clock_warned[0] = G.clock_warned[1] = false;
     snprintf(G.start_fen, sizeof G.start_fen, "%s", AI_START_FEN);
     profile_defaults(&G.profile);
     G.profile.fast_anim = false;
@@ -1524,6 +1537,7 @@ static void record_result(void)
             bool first = !(p->puzzles_solved & (1ull << G.puzzle_index));
             p->puzzles_solved |= 1ull << G.puzzle_index;
             game_toast(first ? "Puzzle solved - well struck!" : "Solved again!");
+            G.puzzle_solved_now = true;
             G.profile_dirty = true;
         }
         return;
@@ -1546,6 +1560,8 @@ static void record_result(void)
             char line[96];
             snprintf(line, sizeof line, "New challenger: %s", next ? next->name : "?");
             game_toast(line);
+            G.over_cue = SND_UNLOCK;
+            G.over_cue_t = 1.1f;
         } else if (stage + 1 == CAMPAIGN_STAGES) {
             game_toast("The realm is yours - campaign complete!");
         }
@@ -1894,6 +1910,10 @@ void game_tick(void)
     }
     if (G.state == GS_GAMEOVER) {
         G.over_t += TICK_DT;
+        if (G.over_cue >= 0 && G.over_t >= G.over_cue_t) {
+            sound_play(G.over_cue, 0.80f, 1.0f);
+            G.over_cue = -1;
+        }
         if (G.kind == KIND_DEMO && G.over_t > 7.0f) game_reset_to_title();
         return;
     }
@@ -1919,9 +1939,19 @@ void game_tick(void)
     if (G.clock_running && G.clock[0] >= 0) {
         float before = G.clock[G.side];
         G.clock[G.side] -= TICK_DT;
-        if (G.clock[G.side] < 10.0f && (int)before != (int)G.clock[G.side] &&
-            G.clock[G.side] > 0)
-            sound_play(SND_SELECT, 0.30f, 1.6f);
+        /* low time, for the side whose clock runs: one warning at 20 s,
+         * then a tick each second under 10 s, sharper in the last five */
+        if (G.clock[G.side] > 0 && game_is_human_turn()) {
+            if (!G.clock_warned[G.side] && before > 20.0f &&
+                G.clock[G.side] <= 20.0f) {
+                G.clock_warned[G.side] = true;
+                sound_play(SND_CLOCK_WARN, 0.70f, 1.0f);
+            } else if (G.clock[G.side] < 10.0f &&
+                       (int)before != (int)G.clock[G.side]) {
+                sound_play(SND_CLOCK_TICK, G.clock[G.side] < 5.0f ? 0.70f : 0.55f,
+                           G.clock[G.side] < 5.0f ? 1.12f : 1.0f);
+            }
+        }
         if (G.clock[G.side] <= 0) {
             G.clock[G.side] = 0;
             flag_fall(G.side);

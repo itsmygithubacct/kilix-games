@@ -972,20 +972,28 @@ void ui_draw_overlay(void)
 
 /* ---------- HUD ---------- */
 
+/* Captured pieces stand larger where the window has room (1000x640 and up). */
+static float tray_piece_size(void)
+{
+    return G.W >= 900 && G.H >= 600 ? 74.0f : 52.0f;
+}
+
 static void draw_captured_tray(int side, float x, float y, bool align_right, float max_span)
 {
     int n = G.captured_count[side];
     if (n <= 0) return;
-    float cell = 26.0f;
+    float size = tray_piece_size();
+    float cell = size * 0.5f;
     if (cell * n > max_span) cell = max_span / n;
-    float span = cell * (n - 1) + 34;
-    round_rect(align_right ? x - span + 10 : x - 24, y - 46, span + 16, 52, 8, 0x05070d, 0.55f);
+    float span = cell * (n - 1) + size * 0.65f;
+    round_rect(align_right ? x - span + size * 0.19f : x - size * 0.46f, y - size + 6,
+               span + 16, size, 8, 0x05070d, 0.55f);
     for (int i = 0; i < n; i++) {
         char p = G.captured[side][i];
         int type = piece_type(p), col = piece_color(p);
         if (type < 0 || col < 0) continue;
         float cx = align_right ? x - i * cell : x + i * cell;
-        draw_sprite_cell_pose(&piece_atlas, 6, 2, type, col, cx, y + 2, 52.0f, 0.95f, false, 0);
+        draw_sprite_cell_pose(&piece_atlas, 6, 2, type, col, cx, y + 2, size, 0.95f, false, 0);
     }
 }
 
@@ -1169,12 +1177,13 @@ void ui_draw_hud(void)
     }
 
     /* captured trays float in the empty corners under the top bar */
-    draw_captured_tray(SIDE_WHITE, 34.0f, top_h + 52.0f, false, W * 0.28f);
-    draw_captured_tray(SIDE_BLACK, W - 34.0f, top_h + 52.0f, true, W * 0.28f);
+    float tray = tray_piece_size();
+    draw_captured_tray(SIDE_WHITE, tray * 0.65f, top_h + tray, false, W * 0.28f);
+    draw_captured_tray(SIDE_BLACK, W - tray * 0.65f, top_h + tray, true, W * 0.28f);
 
     if (W >= 1120) {
         int mw = 170;
-        int my = top_h + 76;
+        int my = top_h + (int)tray + 24;
         draw_move_list(W - mw - 12, my, mw, H - 48 - my - 12);
     }
 

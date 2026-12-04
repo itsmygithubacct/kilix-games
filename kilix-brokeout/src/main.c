@@ -95,6 +95,17 @@ static void dump_ppm(const char *name)
     printf("wrote %s\n", path);
 }
 
+/* mean RGB of the bottom quarter of the frame (paddle, hints; no bricks
+   drop in there), for checks that a transition really darkens it */
+static double frame_mean(void)
+{
+    const uint8_t *p = render_fb();
+    double sum = 0.0;
+    int y0 = G.H * 3 / 4;
+    for (int i = y0 * G.W; i < G.W * G.H; i++) sum += p[i * 4] + p[i * 4 + 1] + p[i * 4 + 2];
+    return sum / (3.0 * G.W * (G.H - y0));
+}
+
 static void play_ticks(int n)
 {
     for (int i = 0; i < n; i++) {
@@ -262,6 +273,39 @@ static int render_test(unsigned seed)
     dump_ppm("render_plain.ppm");
     render_shutdown();
     game_shutdown();
+
+    /* transitions, caught mid-way: the fade through black into a level and
+       the pause panel easing up into place */
+    render_setup(1000, 640, seed);
+    render_show_transitions(true);
+    render_frame();                                   /* the title, settled */
+    G.settings.mode = MODE_CAMPAIGN;
+    game_start_run();
+    render_frame();                                   /* the fade starts */
+    for (int i = 0; i < 9; i++) game_tick();          /* 0.15 s of 0.45 s */
+    render_frame();
+    dump_ppm("render_fade.ppm");
+    double faded = frame_mean();
+    for (int i = 0; i < 60; i++) game_tick();         /* fade over, bricks in */
+    render_frame();
+    if (!(faded < frame_mean() * 0.8)) {
+        fprintf(stderr, "render-test: the fade frame is not darker (%.1f vs %.1f)\n",
+                faded, frame_mean());
+        render_show_transitions(false);
+        render_shutdown();
+        game_shutdown();
+        return 1;
+    }
+    G.pausedFrom = G.state;
+    G.state = GS_PAUSED;
+    G.pauseRow = PAUSE_RESUME;
+    render_frame();                                   /* the panel starts */
+    for (int i = 0; i < 4; i++) game_tick();          /* 0.07 s of 0.22 s */
+    render_frame();
+    dump_ppm("render_pause_ease.ppm");
+    render_show_transitions(false);
+    render_shutdown();
+    game_shutdown();
     return 0;
 }
 
@@ -391,7 +435,7 @@ static int run_interactive(void)
         int padX = 0, padY = 0;
         unsigned padPressed = 0u, padHeld = 0u;
         term_poll_gamepads(&padX, &padY, &padPressed, &padHeld);
-        bool padLeft = padX < -12000, padRight = padX > 12000;
+        bool padLeft = padX < -PAD_MOVE_THRESHOLD, padRight = padX > PAD_MOVE_THRESHOLD;
         bool heldInput = term_has_release_events() || padLeft || padRight;
         bool left = term_key_down('a') || term_key_down(KITTYKB_KEY_LEFT) || padLeft;
         bool right = term_key_down('d') || term_key_down(KITTYKB_KEY_RIGHT) || padRight;
@@ -426,16 +470,7 @@ static int run_interactive(void)
                 continue;
             game_handle_key(key);
         }
-        if (padPressed) {
-            bool inPlay = G.state == GS_PLAYING || G.state == GS_BALL_LOST || G.state == GS_LEVEL_CLEAR;
-            if (padPressed & PAD_UP) game_handle_key(KEY_UP);
-            if (padPressed & PAD_DOWN) game_handle_key(KEY_DOWN);
-            if (padPressed & PAD_LEFT) game_handle_key(KEY_LEFT);
-            if (padPressed & PAD_RIGHT) game_handle_key(KEY_RIGHT);
-            if (padPressed & (PAD_A | PAD_X)) game_handle_key(KEY_ENTER);
-            if ((padPressed & PAD_B) && !inPlay) game_handle_key(KEY_ESC);
-            if (padPressed & PAD_START) game_handle_key(inPlay ? 'p' : KEY_ENTER);
-        }
+        if (padPressed) game_handle_pad(padPressed);
         game_fire_held = term_key_down(' ') || term_key_down(KITTYKB_KEY_UP) ||
                          term_key_down('w') || mouseDown || (padHeld & (PAD_A | PAD_X));
         if (G.quit) break;

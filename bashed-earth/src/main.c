@@ -550,6 +550,16 @@ static int menu_test(void)
     game_handle_key('x');
     EXPECT(G.gameState == GS_START && G.screen == SCR_TITLE && G.mode != MODE_DEMO,
            "any key returns from the demo to the title");
+
+    /* Ctrl+C quits however it arrives; plain c and Ctrl+other keys do not */
+    EXPECT(term_interrupt_check('c', 0, true) && term_interrupt_check('C', 0, true) &&
+           term_interrupt_check(3, 0, false),
+           "Ctrl+C and the raw ETX byte are interrupts");
+    EXPECT(term_interrupt_check(0x0441, 'c', true),
+           "Ctrl+C on a Cyrillic layout (base-layout c) is an interrupt");
+    EXPECT(!term_interrupt_check('c', 0, false) && !term_interrupt_check('x', 0, true) &&
+           !term_interrupt_check(0x0441, 0, true),
+           "a plain c, Ctrl+X and Ctrl+a non-c letter are not");
 #undef EXPECT
     return failures ? 1 : 0;
 }
@@ -621,8 +631,51 @@ static void run_until_action(long limit)
     }
 }
 
+static double frame_luma(void)
+{
+    int w = render_out_width(), h = render_out_height();
+    const uint8_t *fb = render_fb();
+    double sum = 0;
+    for (int i = 0; i < w * h; i++)
+        sum += 0.299 * fb[i * 4] + 0.587 * fb[i * 4 + 1] + 0.114 * fb[i * 4 + 2];
+    return sum / ((double)w * h);
+}
+
+/* Regression: the field once dipped to black when a shot left the barrel,
+ * when it landed and when the next tank took over. Play the human's shot
+ * through to the next turn, drawing every frame as the game does, and
+ * check no screen-change fade starts and no frame goes dark. */
+static bool turn_change_stays_lit(void)
+{
+    for (int i = 0; i < 30; i++) render_frame();   /* past the resume fade */
+    double base = frame_luma();
+    int shooter = G.currentPlayer;
+    G.currentWeapon = W_MISSILE;
+    G.ammo[0][W_MISSILE] = 1;
+    game_handle_key(' ');
+    bool fired = G.gameState == GS_ANIMATING;
+    bool turned = false;
+    float worstFade = 0;
+    double darkest = base;
+    for (int frame = 0; frame < 30 * 60 && !turned; frame++) {
+        game_tick();
+        game_tick();
+        render_frame();
+        worstFade = fmaxf(worstFade, render_fade_level());
+        double luma = frame_luma();
+        if (luma < darkest) darkest = luma;
+        turned = G.gameState == GS_PLAYING && G.currentPlayer != shooter;
+    }
+    bool ok = fired && turned && worstFade < 0.02f && darkest > base * 0.8;
+    printf("%s: a turn change keeps the field lit (fired %d, next turn %d, fade %.2f, "
+           "darkest frame %.0f%% of the aiming frame)\n", ok ? "PASS" : "FAIL", fired, turned,
+           worstFade, base > 0 ? 100.0 * darkest / base : 0.0);
+    return ok;
+}
+
 static int render_test(unsigned seed)
 {
+    int failed = 0;
     setvbuf(stdout, NULL, _IONBF, 0);
     srand(seed);
     frand_seed(seed * 2654435761u + 1);
@@ -701,6 +754,12 @@ static int render_test(unsigned seed)
     G.tanks[0].angle = 60;
     G.tanks[0].power = 62;
     shot("hud");
+    /* the YOUR TURN banner, settled: clear of the turn chip */
+    game_set_banner("YOUR TURN", G.tanks[0].color, 1000);
+    shot("hud_banner");
+    game_set_banner("Player 2, YOUR TURN", G.tanks[0].color, 1150);   /* too long for the gap */
+    shot("hud_banner_long");
+    G.bannerTime = 0;
     G.showWeaponPicker = true;
     G.pickerCursor = 13;
     shot("picker");
@@ -708,6 +767,7 @@ static int render_test(unsigned seed)
     game_handle_key('p');
     shot("paused");
     game_handle_key('p');
+    if (!turn_change_stays_lit()) failed++;
 
     /* every world, mid-battle, with something going off */
     static const int WEAPON_SHOWCASE[BIOME_COUNT] = { W_NAPALM, W_CLUSTER, W_FROST, W_NUKE, W_LANCE, W_SKYSTRIKE };
@@ -757,6 +817,7 @@ static int render_test(unsigned seed)
     render_set_output(render_width(), render_height());
     render_shutdown();
     art_shutdown();
+    if (failed) return 1;
     printf("PASS: %d frames rendered\n", rendered);
     return 0;
 }
@@ -900,6 +961,7 @@ static bool parse_matches_arg(const char *text, int *value)
 }
 
 int unit_test(void);
+int campaign_test(void);
 
 static void usage(void)
 {
@@ -912,7 +974,8 @@ static void usage(void)
            "  --render-test [seed [dir]]  write every screen as render_*.ppm\n"
            "  --menu-test              drive the menus headless\n"
            "  --neural-test            check the neural gunner\n"
-           "  --unit-test              rules, economy, campaign and profile checks\n\n"
+           "  --unit-test              rules, economy, campaign and profile checks\n"
+           "  --campaign-test          play all 12 campaign battles to the end (slow)\n\n"
            "Environment: BASHED_EARTH_ASSETS (asset folder), BASHED_EARTH_SKIP_PROBE,\n"
            "BASHED_EARTH_RENDER_SIZE=WxH (render test), BASHED_EARTH_TRACE=file (a line\n"
            "of state per frame). Progress is kept under\n"
@@ -926,6 +989,7 @@ int main(int argc, char **argv)
     if (argc == 2 && !strcmp(argv[1], "--neural-test")) return neural_test();
     if (argc == 2 && !strcmp(argv[1], "--menu-test")) return menu_test();
     if (argc == 2 && !strcmp(argv[1], "--unit-test")) return unit_test();
+    if (argc == 2 && !strcmp(argv[1], "--campaign-test")) return campaign_test();
     if (argc == 2 && !strcmp(argv[1], "--help")) { usage(); return 0; }
     if (argc > 1 && !strcmp(argv[1], "--selftest")) {
         unsigned seed = 1337;

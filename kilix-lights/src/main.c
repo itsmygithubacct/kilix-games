@@ -291,14 +291,26 @@ static int cmd_sound_test(const char *argv0)
         sound_shutdown();
         return 1;
     }
+    /* Every room's loop starts when its room is chosen. */
+    for (int room = 0; room < SOUND_MUSIC_ROOMS; room++) {
+        SoundCue cue = sound_music_cue_for_room(room);
+        sound_music_room(room);
+        (void)sound_mix_offline(output, sizeof output / sizeof output[0]);
+        if (!sound_music_playing(cue)) {
+            fprintf(stderr, "sound-test: FAIL room %d music\n", room);
+            sound_shutdown();
+            return 1;
+        }
+    }
+    sound_music_room(0);
     if (!nonzero || sound_trace_count() != 1u) {
         fprintf(stderr, "sound-test: FAIL silent output or trigger count\n");
         sound_shutdown();
         return 1;
     }
     sound_shutdown();
-    printf("sound-test: ok (one accepted click, music scene, nonzero "
-           "offline mix)\n");
+    printf("sound-test: ok (one accepted click, %d room music scenes, "
+           "nonzero offline mix)\n", (int)SOUND_MUSIC_ROOMS);
     return 0;
 }
 

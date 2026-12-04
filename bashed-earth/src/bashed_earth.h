@@ -509,6 +509,7 @@ void render_set_output(int w, int h); /* window size; letterboxes the playfield 
 int  render_out_width(void);
 int  render_out_height(void);
 void render_shutdown(void);
+float render_fade_level(void);          /* screen-change fade still showing (tests) */
 /* map a window pixel to playfield pixel (undoing the letterbox) */
 void render_window_to_field(int wx, int wy, int *fx, int *fy);
 
@@ -620,6 +621,8 @@ bool term_inline_frames(void);
 int  term_poll_key(void);             /* -1 if none; else KEY_* or ascii */
 bool term_key_down(int key);          /* held, when the terminal reports releases */
 bool term_has_release_events(void);
+/* Ctrl+C recognition, for the menu test: key, base-layout key, Ctrl held */
+bool term_interrupt_check(uint32_t key, uint32_t baseLayoutKey, bool ctrl);
 void term_poll_gamepads(int *axisX, int *axisY, unsigned *pressed, unsigned *held);
 enum { KEY_UP = 1000, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_ESC, KEY_ENTER,
        KEY_BACKSPACE, KEY_TAB, KEY_BACKTAB, KEY_F1, KEY_PGUP, KEY_PGDN,

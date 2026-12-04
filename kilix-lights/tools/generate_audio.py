@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Synthesize Kilix Lights' interface cues and music loop deterministically.
+"""Synthesize Kilix Lights' interface cues and room music loops deterministically.
 
 Every sound is built here from sine partials, filtered pseudo-random noise and
 simple envelopes; nothing is sampled or recorded. Output is mono PCM16 at
@@ -264,6 +264,294 @@ def music() -> list[int]:
     return [round(max(-0.95, min(0.95, v * 0.6 / top)) * 32767) for v in echo]
 
 
+# ------------------------------------------------------------ room music
+#
+# Each room has its own loop, written for this game in the same way as the
+# workshop tune: every note below is placed by hand and synthesized from sine
+# partials and filtered noise. Notes that ring past the end wrap round to the
+# start so each loop is seamless, and every loop is levelled to the workshop
+# loop's loudness (RMS) so a room change never jumps in volume.
+
+MUSIC_RMS = 0.118
+MUSIC_PEAK = 0.62
+
+
+def add_sweep(buf: list[float], start: float, f0: float, f1: float,
+              length: float, gain: float, attack: float = 0.004,
+              wrap: bool = True) -> None:
+    """A sine whose pitch glides exponentially from f0 to f1."""
+    n = len(buf)
+    first = round(start * RATE)
+    count = round(length * RATE)
+    phase = 0.0
+    for i in range(count):
+        t = i / RATE
+        freq = f0 * (f1 / f0) ** (t / length)
+        phase += TAU * freq / RATE
+        env = min(1.0, t / attack) * (1.0 - t / length) ** 2
+        index = first + i
+        if wrap:
+            index %= n
+        elif index >= n:
+            break
+        buf[index] += gain * env * math.sin(phase)
+
+
+def add_kick(buf: list[float], start: float, gain: float) -> None:
+    add_sweep(buf, start, 110.0, 42.0, 0.28, gain, attack=0.002)
+
+
+def echo(buf: list[float], delay_seconds: float, feedback: float,
+         passes: int) -> list[float]:
+    """Circular feedback echo, so the tail of the loop feeds its start."""
+    delay = round(delay_seconds * RATE)
+    out = buf[:]
+    n = len(out)
+    for _ in range(passes):
+        out = [out[i] + feedback * out[(i - delay) % n] for i in range(n)]
+    return out
+
+
+def level_music(buf: list[float]) -> list[int]:
+    """Scale to the shared music loudness; a soft knee above 0.5 rounds off
+    the few transients (kicks, plucks) that would pass the shared peak."""
+    knee = 0.5
+    room = MUSIC_PEAK - knee
+
+    def soft(v: float) -> float:
+        a = abs(v)
+        if a <= knee:
+            return v
+        return math.copysign(knee + room * math.tanh((a - knee) / room), v)
+
+    out = buf
+    for _ in range(3):
+        rms = math.sqrt(sum(v * v for v in out) / len(out)) or 1.0
+        out = [soft(v * MUSIC_RMS / rms) for v in out]
+    return [round(max(-0.95, min(0.95, v)) * 32767) for v in out]
+
+
+def play_line(buf: list[float], start: float, beat: float, line, gain: float,
+              decay: float, partials, attack: float = 0.004,
+              tail: float = 0.3, tremolo: float = 0.0) -> None:
+    """Place a list of (midi note or None, beats) one after another."""
+    at = 0.0
+    for note, length in line:
+        if note is not None:
+            add_tone(buf, start + at * beat, midi_hz(note), length * beat + tail,
+                     gain, decay, partials, attack=attack, wrap=True,
+                     tremolo=tremolo)
+        at += length
+
+
+KALIMBA = ((1.0, 1.0), (2.0, 0.08), (5.4, 0.12), (8.9, 0.03))
+FLUTE = ((1.0, 1.0), (2.0, 0.12), (3.0, 0.04))
+PAD = ((1.0, 1.0), (2.0, 0.35), (3.0, 0.12), (4.0, 0.06))
+GLASS = ((1.0, 1.0), (2.76, 0.28), (5.4, 0.09), (8.93, 0.03))
+CELESTA = ((1.0, 1.0), (2.0, 0.4), (4.0, 0.12), (6.0, 0.03))
+PIZZ = ((1.0, 1.0), (2.0, 0.5), (3.0, 0.25), (4.0, 0.12))
+REED = ((1.0, 1.0), (3.0, 0.3), (5.0, 0.16), (7.0, 0.08), (9.0, 0.04))
+PLUCK = ((1.0, 1.0), (2.0, 0.6), (3.0, 0.35), (4.0, 0.2), (5.0, 0.1))
+WARM_BASS = ((1.0, 1.0), (2.0, 0.3), (3.0, 0.08))
+
+
+def music_greenhouse() -> list[int]:
+    """Greenhouse: 8 bars at 104 BPM in D major; kalimba arpeggios over soft
+    pads, a breathy flute tune, a shaker and two faint bird calls."""
+    beat = 60.0 / 104.0
+    bar = 4 * beat
+    buf = buffer(8 * bar)
+    chords = [
+        (38, (62, 66, 69, 73)),   # Dmaj7
+        (35, (62, 66, 69, 71)),   # Bm7
+        (40, (62, 67, 71, 74)),   # Em7
+        (45, (61, 64, 67, 69)),   # A7
+        (42, (62, 66, 69, 73)),   # D/F#
+        (43, (62, 66, 71, 74)),   # Gmaj7
+        (40, (62, 67, 71, 74)),   # Em7
+        (45, (61, 64, 67, 71)),   # A9
+    ]
+    melody = [
+        [(None, 1), (78, 1), (76, .5), (74, .5), (73, 1)],
+        [(71, 1.5), (73, .5), (74, 2)],
+        [(None, .5), (71, .5), (74, .5), (79, .5), (78, 1), (76, 1)],
+        [(76, 2.5), (73, .5), (69, 1)],
+        [(None, 1), (78, .5), (81, .5), (83, 1), (81, .5), (78, .5)],
+        [(79, 1.5), (78, .5), (74, 2)],
+        [(76, 1), (74, .5), (71, .5), (74, 1), (76, 1)],
+        [(73, 3), (None, 1)],
+    ]
+    for b, (root, voicing) in enumerate(chords):
+        t0 = b * bar
+        for note in voicing:
+            add_tone(buf, t0, midi_hz(note - 12), bar + 0.4, 0.035, 0.5, PAD,
+                     attack=0.35, wrap=True)
+        order = (0, 2, 1, 3, 2, 1, 3, 2)
+        for k, idx in enumerate(order):
+            add_tone(buf, t0 + k * beat / 2, midi_hz(voicing[idx] + 12),
+                     0.5, 0.09 if k % 2 == 0 else 0.065, 9.0, KALIMBA,
+                     attack=0.002, wrap=True)
+        for hit, interval, length in ((0.0, 0, 1.5), (1.5, 7, 0.5), (2.0, 12, 1.5)):
+            add_tone(buf, t0 + hit * beat, midi_hz(root + interval),
+                     length * beat, 0.24, 2.6, WARM_BASS, attack=0.012, wrap=True)
+        play_line(buf, t0, beat, melody[b], 0.15, 1.6, FLUTE, attack=0.04,
+                  tail=0.25, tremolo=0.08)
+        for k in range(16):
+            gain = 0.028 if k % 4 == 2 else 0.012
+            add_noise(buf, t0 + k * beat / 4, 0.05, gain, 70.0,
+                      900 + b * 16 + k, 0.95, wrap=True)
+    for start, f0 in ((2.3 * bar, 3_100.0), (5.6 * bar, 3_500.0)):
+        for k in range(3):
+            add_sweep(buf, start + 0.09 * k, f0, f0 * 1.35, 0.06, 0.035)
+    return level_music(echo(buf, beat * 0.75, 0.2, 2))
+
+
+def music_observatory() -> list[int]:
+    """Observatory: 6 slow bars at 70 BPM; long pads, glassy bell arpeggios
+    and a sparse tune under a wide echo, like looking up at a clear sky."""
+    beat = 60.0 / 70.0
+    bar = 4 * beat
+    buf = buffer(6 * bar)
+    chords = [
+        (36, (55, 59, 62, 66)),   # Cmaj7#11 colour (G B D F#) over C
+        (40, (55, 59, 62, 66)),   # Em9 (G B D F#) over E
+        (33, (55, 60, 64, 71)),   # Am9 over A
+        (38, (54, 57, 60, 64)),   # D9 colour
+        (36, (55, 59, 64, 66)),   # Cmaj9#11
+        (35, (54, 57, 63, 66)),   # B7sus colour, back to C
+    ]
+    melody = [
+        [(None, 2), (83, 1), (81, 1)],
+        [(79, 3), (78, 1)],
+        [(76, 2), (None, 1), (74, 1)],
+        [(78, 3), (None, 1)],
+        [(None, 1), (79, 1), (83, 1), (86, 1)],
+        [(85, 2), (81, 2)],
+    ]
+    for b, (root, voicing) in enumerate(chords):
+        t0 = b * bar
+        for note in voicing:
+            add_tone(buf, t0, midi_hz(note), bar + 0.8, 0.045, 0.35, PAD,
+                     attack=0.9, wrap=True, tremolo=0.12)
+        add_tone(buf, t0, midi_hz(root), bar + 0.4, 0.26, 0.6, WARM_BASS,
+                 attack=0.2, wrap=True)
+        arp = (0, 1, 2, 3, 2, 1, 3, 2)
+        for k, idx in enumerate(arp):
+            add_tone(buf, t0 + k * beat / 2, midi_hz(voicing[idx] + 12), 1.1,
+                     0.07 if k % 4 == 0 else 0.05, 4.0, GLASS,
+                     attack=0.003, wrap=True)
+        play_line(buf, t0, beat, melody[b], 0.13, 1.2, GLASS, attack=0.006,
+                  tail=0.8)
+        add_noise(buf, t0, 0.5, 0.012, 3.0, 1_300 + b, 0.98, wrap=True)
+    return level_music(echo(buf, beat * 1.5, 0.32, 3))
+
+
+def music_theatre() -> list[int]:
+    """Theatre: a 16-bar waltz at 138 BPM in A minor; pizzicato oom-pah-pah,
+    a celesta tune and a reed counter-line in the second half."""
+    beat = 60.0 / 138.0
+    bar = 3 * beat
+    buf = buffer(16 * bar)
+    chords = [
+        (45, (60, 64, 69)), (40, (59, 64, 68)), (45, (60, 64, 69)),
+        (45, (61, 64, 67)), (38, (62, 65, 69)), (45, (60, 64, 69)),
+        (47, (59, 63, 66)), (40, (59, 64, 68)), (41, (60, 65, 69)),
+        (36, (60, 64, 67)), (38, (62, 65, 69)), (45, (60, 64, 69)),
+        (38, (62, 65, 69)), (40, (59, 62, 68)), (45, (60, 64, 69)),
+        (40, (59, 62, 68)),
+    ]
+    melody = [
+        [(76, 2), (72, 1)], [(71, 2), (68, 1)], [(69, 1), (72, 1), (76, 1)],
+        [(79, 2), (76, 1)], [(77, 2), (74, 1)], [(72, 1.5), (71, .5), (69, 1)],
+        [(71, 1), (75, 1), (78, 1)], [(76, 3)], [(77, 2), (81, 1)],
+        [(79, 2), (76, 1)], [(77, 1), (76, 1), (74, 1)], [(72, 2), (76, 1)],
+        [(74, 1.5), (72, .5), (71, 1)], [(68, 1), (71, 1), (74, 1)],
+        [(72, 1), (71, 1), (69, 1)], [(68, 2), (71, 1)],
+    ]
+    counter = [
+        [(69, 3)], [(67, 3)], [(65, 3)], [(64, 3)],
+        [(62, 2), (65, 1)], [(64, 2), (62, 1)], [(60, 3)], [(64, 3)],
+    ]
+    for b, (root, voicing) in enumerate(chords):
+        t0 = b * bar
+        add_tone(buf, t0, midi_hz(root), beat * 1.2, 0.3, 5.0, PIZZ,
+                 attack=0.004, wrap=True)
+        for k in (1, 2):
+            for note in voicing:
+                add_tone(buf, t0 + k * beat, midi_hz(note), beat * 0.8, 0.06,
+                         9.0, PIZZ, attack=0.004, wrap=True)
+        play_line(buf, t0, beat, melody[b], 0.16, 3.4, CELESTA, attack=0.003,
+                  tail=0.35)
+        if b >= 8:
+            play_line(buf, t0, beat, counter[b - 8], 0.055, 0.9, REED,
+                      attack=0.05, tail=0.1, tremolo=0.1)
+        add_noise(buf, t0 + beat, 0.04, 0.01, 90.0, 1_500 + b, 0.9, wrap=True)
+    return level_music(echo(buf, beat, 0.18, 2))
+
+
+def music_power() -> list[int]:
+    """Power Station: 8 bars at 112 BPM in C minor; a plucked bass ostinato,
+    a muted sixteenth arpeggio, soft kick and hats, a low mains hum and a
+    reedy lead that answers itself."""
+    beat = 60.0 / 112.0
+    bar = 4 * beat
+    buf = buffer(8 * bar)
+    chords = [
+        (36, (60, 63, 67, 70)),   # Cm7
+        (36, (60, 63, 67, 70)),   # Cm7
+        (32, (60, 63, 67, 68)),   # Abmaj7
+        (34, (62, 65, 67, 70)),   # Bb6
+        (36, (60, 63, 67, 70)),   # Cm7
+        (36, (60, 63, 65, 70)),   # Cm11
+        (41, (60, 63, 65, 68)),   # Fm7
+        (43, (62, 65, 67, 71)),   # G7sus to G7
+    ]
+    ostinato = (0, 0, 12, 0, 7, 0, 10, 12)
+    lead = [
+        [(None, 2), (72, .5), (75, .5), (79, 1)],
+        [(77, 1.5), (75, .5), (74, 1), (72, 1)],
+        [(None, 2), (72, .5), (75, .5), (80, 1)],
+        [(79, 2), (77, 1), (74, 1)],
+        [(None, 2), (79, .5), (82, .5), (84, 1)],
+        [(82, 1.5), (79, .5), (77, 1), (75, 1)],
+        [(77, 1), (75, .5), (72, .5), (75, 1), (77, 1)],
+        [(74, 3), (71, 1)],
+    ]
+    for b, (root, voicing) in enumerate(chords):
+        t0 = b * bar
+        for k, interval in enumerate(ostinato):
+            if interval == 10 and b == 2:
+                interval = 11   # Abmaj7 takes its major seventh
+            add_tone(buf, t0 + k * beat / 2, midi_hz(root + interval),
+                     beat * 0.45, 0.2, 7.0, PLUCK, attack=0.003, wrap=True)
+        for k in range(16):
+            note = voicing[(k * 3) % 4] + 12
+            add_tone(buf, t0 + k * beat / 4, midi_hz(note), beat * 0.22,
+                     0.04 if k % 4 else 0.055, 18.0, REED, attack=0.002,
+                     wrap=True)
+        for note in voicing:
+            add_tone(buf, t0, midi_hz(note - 12), bar + 0.3, 0.025, 0.6, PAD,
+                     attack=0.25, wrap=True)
+        for k in (0, 2):
+            add_kick(buf, t0 + k * beat, 0.32)
+        for k in range(8):
+            add_noise(buf, t0 + k * beat / 2, 0.04,
+                      0.03 if k % 2 else 0.012, 110.0, 1_700 + b * 8 + k,
+                      0.95, wrap=True)
+        add_noise(buf, t0 + beat, 0.16, 0.03, 18.0, 1_800 + b, 0.5, wrap=True)
+        add_noise(buf, t0 + 3 * beat, 0.16, 0.03, 18.0, 1_850 + b, 0.5, wrap=True)
+        play_line(buf, t0, beat, lead[b], 0.11, 2.2, REED, attack=0.02,
+                  tail=0.2, tremolo=0.06)
+    # Mains hum: two partials of low C, steady across the loop (whole cycles).
+    n = len(buf)
+    hum = midi_hz(36)
+    cycles = round(hum * n / RATE)
+    for i in range(n):
+        x = TAU * cycles * i / n
+        buf[i] += 0.02 * math.sin(x) + 0.008 * math.sin(2 * x)
+    return level_music(echo(buf, beat * 0.75, 0.22, 2))
+
+
 CUES = {
     "sfx/ui-move.wav": ui_move,
     "sfx/ui-select.wav": ui_select,
@@ -275,6 +563,10 @@ CUES = {
     "sfx/unlock.wav": unlock,
     "sfx/solve.wav": solve,
     "music/workshop-loop.wav": music,
+    "music/greenhouse-loop.wav": music_greenhouse,
+    "music/observatory-loop.wav": music_observatory,
+    "music/theatre-loop.wav": music_theatre,
+    "music/power-station-loop.wav": music_power,
 }
 
 

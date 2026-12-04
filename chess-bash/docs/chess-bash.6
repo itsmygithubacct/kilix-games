@@ -91,6 +91,18 @@ Measure the CPU cost of drawing a board frame and fail when it exceeds the
 .B \-\-sound-test
 Play every sound cue and exit.
 .TP
+.B \-\-sound-check
+Measure the loudness of every sound cue bank and music track (ITU-R BS.1770)
+and fail when one is more than 1 LU from its target (cues \-20 LUFS, music
+\-18 LUFS).
+.TP
+.BI \-\-sound-export " dir"
+Write every sound cue and music track the game would play as WAV files under
+.IR dir /sfx
+and
+.IR dir /music
+(both must exist).
+.TP
 .B \-\-version
 Print the version.
 .TP

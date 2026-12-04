@@ -1,6 +1,6 @@
 # Chess Bash
 
-[![CI](https://github.com/itsmygithubacct/chess-bash/actions/workflows/ci.yml/badge.svg)](https://github.com/itsmygithubacct/chess-bash/actions/workflows/ci.yml)
+[![CI](https://github.com/itsmygithubacct/kilix-games/actions/workflows/ci.yml/badge.svg)](https://github.com/itsmygithubacct/kilix-games/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Animated isometric chess for Linux terminals that implement the Kitty graphics
@@ -168,6 +168,7 @@ make test
 ./chess-bash --selftest 1337 160
 ./chess-bash --render-test 42
 ./chess-bash --sound-test
+./chess-bash --sound-check
 ```
 
 The test suite covers deterministic rule fixtures, standard perft positions,
@@ -175,7 +176,8 @@ random legal games, engine lifecycle behavior, the built-in engine (perft
 agreement, tactics at each strength, the mate solver, time limits,
 cancellation, and that stronger levels win), every bundled puzzle, the saved
 profile and its corruption handling, mouse picking and play, gamepad mapping,
-notation, clocks, menus, the campaign, required asset loading, 34 rendered
+notation, clocks, menus, the campaign, the new sound cues and the loudness of
+every cue and music track, required asset loading, 35 rendered
 screens including compact layouts, the CPU cost of a frame, and staged
 installation in CI.
 
@@ -185,7 +187,13 @@ self-play; `--puzzle-test` keeps only those the solver proves.
 
 `--render-test` writes visual snapshots beneath `CHESS_BASH_RENDER_DIR` when it
 is set, or to the current directory otherwise. `--sound-test` plays every sound
-bank in sequence, including the check warning.
+bank in sequence, including the check warning and the puzzle, unlock and clock
+cues. `--sound-check` measures every cue bank and music track against the
+loudness targets (BS.1770; cues -20 LUFS, music -18 LUFS) and
+`--sound-export DIR` writes them all as WAV files; `tools/audio_loudness.py`
+normalises the WAV banks. `tools/puzzle_themes.py` (needs python-chess) prints
+each puzzle's main line and the themes it shows, and fails if a puzzle's name
+claims a theme its line does not.
 
 Terminal presentation, input, audio mixing, rasterising and the saved
 profile come from the shared kilix game SDK under `third_party/`. The chess

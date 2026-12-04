@@ -2,8 +2,31 @@
 
 ## Unreleased
 
+### Changed
+
+- The README builds from the kilix-games repository (`cd
+  kilix-games/bashed-earth`) instead of the retired standalone repository.
+- `--unit-test` no longer plays all 12 campaign battles to the end; that
+  sweep is `--campaign-test` (`make test-slow`), so `make test` is quicker.
+  Each battle now reports on its own line.
+- Ctrl+C also quits on non-Latin keyboard layouts (matched through the
+  key's base-layout spelling, as the other kilix-games do).
+  `docs/sdk-proposal-interrupt.md` proposes the check as an SDK helper.
+- The game's own `.github/workflows/ci.yml` is gone: GitHub never runs a
+  workflow from a subdirectory, and the collection's root workflow already
+  runs `make -C bashed-earth test`.
+
 ### Fixed
 
+- At 640x400 the YOUR TURN banner no longer covers the turn chip: it sits
+  between the chip and the wind panel, or below the standings when the
+  name is too long for that gap. The power gauge keeps its POWER label
+  (the value drops its "/100" instead).
+- The screen no longer flashes dark between turns. Firing, the shot
+  landing and the next tank taking over each started the half-strength
+  screen-change fade to black; they are now one screen, and only real
+  screen changes (menus, shop, pause, match over) fade. `--render-test`
+  plays a shot through to the next turn and fails if a frame dips.
 - Starting in a terminal that is still opening its tab no longer fails:
   the graphics probe waits three seconds and runs once more when the
   reply comes late, so `kilix games play` reaches the title screen.

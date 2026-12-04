@@ -15,7 +15,6 @@
 #define PATH_MAX 4096
 #endif
 
-enum { SCENE_MUSIC = 1 };
 
 static const kilix_game_audio_cue_spec cue_specs[] = {
     {CUE_SWITCH, 0u, "sfx/light-switch.wav", 1.0f, 1.0f, true},
@@ -29,10 +28,26 @@ static const kilix_game_audio_cue_spec cue_specs[] = {
     {CUE_UNLOCK, 0u, "sfx/unlock.wav", 1.0f, 1.0f, false},
     {CUE_SOLVE, 0u, "sfx/solve.wav", 1.0f, 1.0f, false},
     {CUE_MUSIC, 0u, "music/workshop-loop.wav", 1.0f, 1.0f, false},
+    {CUE_MUSIC_GREENHOUSE, 0u, "music/greenhouse-loop.wav", 1.0f, 1.0f, false},
+    {CUE_MUSIC_OBSERVATORY, 0u, "music/observatory-loop.wav", 1.0f, 1.0f, false},
+    {CUE_MUSIC_THEATRE, 0u, "music/theatre-loop.wav", 1.0f, 1.0f, false},
+    {CUE_MUSIC_POWER, 0u, "music/power-station-loop.wav", 1.0f, 1.0f, false},
 };
 
-static const kilix_game_music_scene_spec scenes[] = {
-    {SCENE_MUSIC, CUE_MUSIC, 0u, 0.55f, true},
+/* Scene IDs are room + 1 (scene 0 would collide with "none"). The title and
+ * the workshop share one loop, so moving between them never restarts it. */
+static const SoundCue room_cues[SOUND_MUSIC_ROOMS] = {
+    CUE_MUSIC, CUE_MUSIC, CUE_MUSIC_GREENHOUSE, CUE_MUSIC_OBSERVATORY,
+    CUE_MUSIC_THEATRE, CUE_MUSIC_POWER,
+};
+
+static const kilix_game_music_scene_spec scenes[SOUND_MUSIC_ROOMS] = {
+    {1u, CUE_MUSIC, 0u, 0.55f, true},
+    {2u, CUE_MUSIC, 0u, 0.55f, true},
+    {3u, CUE_MUSIC_GREENHOUSE, 0u, 0.55f, true},
+    {4u, CUE_MUSIC_OBSERVATORY, 0u, 0.55f, true},
+    {5u, CUE_MUSIC_THEATRE, 0u, 0.55f, true},
+    {6u, CUE_MUSIC_POWER, 0u, 0.55f, true},
 };
 
 static kilix_game_audio audio;
@@ -41,6 +56,7 @@ static bool logical_enabled = true;
 static bool hard_disabled;
 static bool offline_mode;
 static bool music_wanted;
+static int music_room;
 static float volume_master = 0.8f;
 static float volume_sfx = 0.8f;
 static float volume_music = 0.5f;
@@ -123,7 +139,7 @@ void sound_shutdown(void)
 void sound_play(SoundCue cue, float gain, float pitch, float pan)
 {
     kilix_game_audio_bus bus = KILIX_GAME_AUDIO_BUS_SFX;
-    if ((int)cue < 0 || cue >= CUE_COUNT || cue == CUE_MUSIC) return;
+    if ((int)cue < 0 || cue >= CUE_COUNT || cue >= CUE_MUSIC) return;
     trace[cue]++;
     if (cue == CUE_UI_MOVE || cue == CUE_UI_SELECT || cue == CUE_UI_BACK ||
         cue == CUE_DENY)
@@ -143,11 +159,43 @@ void sound_music(bool playing)
     music_wanted = playing;
     if (!kilix_game_audio_is_ready(&audio)) return;
     if (playing) {
-        if (audio.current_scene != SCENE_MUSIC)
-            (void)kilix_game_audio_set_scene(&audio, SCENE_MUSIC);
+        uint32_t scene = (uint32_t)music_room + 1u;
+        if (audio.current_scene != scene)
+            (void)kilix_game_audio_set_scene(&audio, scene);
     } else {
         kilix_game_audio_stop_music(&audio, 0.8f);
     }
+}
+
+static int clamp_room(int room)
+{
+    return room < 0 || room >= SOUND_MUSIC_ROOMS ? 0 : room;
+}
+
+void sound_music_room(int room)
+{
+    music_room = clamp_room(room);
+    if (music_wanted) sound_music(true);
+}
+
+int sound_music_room_current(void)
+{
+    return music_room;
+}
+
+SoundCue sound_music_cue_for_room(int room)
+{
+    return room_cues[clamp_room(room)];
+}
+
+bool sound_music_playing(SoundCue cue)
+{
+    const pcmmix_sample *sample;
+    if (!kilix_game_audio_is_ready(&audio) || !audio.mixer_started)
+        return false;
+    sample = pcmmix_bank_sample_at(&audio.bank, cue, 0u);
+    return sample != NULL && pcmmix_music_current(&audio.mixer) ==
+                             sample->frames;
 }
 
 void sound_update(double seconds)
