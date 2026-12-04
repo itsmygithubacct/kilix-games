@@ -713,6 +713,7 @@ void render_reset_effects(void);
 bool render_dump_ppm(const char *path);
 bool render_validate_assets(char *error, size_t error_len);
 bool render_output_to_logical(int ox, int oy, int *lx, int *ly);
+void render_logical_to_output(int lx, int ly, int *ox, int *oy);
 int render_hotspot_at(int lx, int ly);
 
 /* Platform layer (main.c). */

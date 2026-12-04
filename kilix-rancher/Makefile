@@ -76,7 +76,7 @@ validate-assets: $(BIN) $(RUNTIME_ASSETS)
 		test "$$(dd if="$$sound" bs=1 skip=8 count=4 2>/dev/null)" = WAVE; \
 	done
 
-test: $(BIN) validate-assets test-cli
+test: $(BIN) validate-assets test-cli test-mouse
 	./$(BIN) --selftest 1337 480
 	./$(BIN) --selftest 42 240
 	@set -eu; \
@@ -86,6 +86,10 @@ test: $(BIN) validate-assets test-cli
 	set -- "$$render_dir"/render_*.ppm; \
 	test "$$#" -eq $(EXPECTED_RENDERS); \
 	for image do test -s "$$image"; done
+
+# Real SGR pixel mouse reports through a pty: hover, click, right-click.
+test-mouse: $(BIN)
+	python3 tests/pty_mouse_check.py
 
 test-cli: $(BIN)
 	@set -eu; \
@@ -160,4 +164,4 @@ clean:
 	rm -f $(OBJ) $(DEP) $(BIN)
 	rm -rf .render-test build
 
-.PHONY: all validate-assets test audio audio-cues install uninstall clean test-cli
+.PHONY: all validate-assets test audio audio-cues install uninstall clean test-cli test-mouse

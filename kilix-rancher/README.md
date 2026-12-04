@@ -129,6 +129,7 @@ Saves from earlier versions are migrated forward, including the old
 | `KILIX_RANCHER_SAVE=/path` | Override only the ranch save file |
 | `KILIX_RANCHER_ASSETS=/path` | Load assets from another directory |
 | `KILIX_RANCHER_SKIP_PROBE=1` | Skip the Kitty graphics probe |
+| `KILIX_RANCHER_TRACE=/path` | Append a line log of screen changes, their pointer hotspots (terminal pixels) and mouse presses (used by the mouse test) |
 
 ## Tests
 
@@ -146,6 +147,9 @@ make test
 - It renders 47 headless snapshots of every screen at three framebuffer
   sizes (`--render-test`).
 - It checks how the command line handles bad arguments.
+- It drives the running game with real mouse reports on a pseudo-terminal
+  (`tests/pty_mouse_check.py`): click a title row and ranch rows, right-click
+  back, quit cleanly.
 
 See [tests/README.md](tests/README.md).
 

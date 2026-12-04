@@ -11,6 +11,9 @@ All notable user-facing changes are recorded here.
   retiree joining the Hall of Embers gets a warm chime. The six new WAVs are
   synthesized from scratch (`tools/generate_cues.py`, `make audio-cues`) and
   mastered to the level of the existing cues.
+- `KILIX_RANCHER_TRACE=/path` logs screens, their pointer hotspots and mouse
+  presses; `make test` now includes a live mouse check that clicks through
+  the title and ranch over a pseudo-terminal (`tests/pty_mouse_check.py`).
 - `--validate-assets` now checks every sound file's format and loads the whole
   sound bank, and the selftest proves each new cue fires (182 checks).
 

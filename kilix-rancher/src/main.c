@@ -537,6 +537,49 @@ static int game_key_from_event(const kittykb_event *event)
     }
 }
 
+/* ---- KILIX_RANCHER_TRACE: a line log for terminal-level tests ------------
+ * Screen changes with the hotspots drawn on them (in terminal pixels, as a
+ * pixel mouse report would carry them) and every mouse press with the
+ * hotspot it hit. tests/pty_mouse_check.py drives the game by these. */
+static FILE *trace_file;
+static int trace_screen = -1;
+static int trace_hot_count = -1;
+
+static const char *const SCREEN_TRACE_NAMES[SCREEN_COUNT] = {
+    "title", "naming", "ranch", "training", "care", "arena", "battle",
+    "event", "journal", "credits", "champion", "drill", "academy", "dojo",
+    "bank", "settings", "help", "hall",
+};
+
+static void trace_open(void)
+{
+    const char *path = getenv("KILIX_RANCHER_TRACE");
+    if (path && *path && (trace_file = fopen(path, "a")) != NULL)
+        setvbuf(trace_file, NULL, _IOLBF, 0);
+}
+
+static void trace_frame(kittyts_session *terminal)
+{
+    if (!trace_file || ((int)G.screen == trace_screen &&
+                        G.hot_count == trace_hot_count))
+        return;
+    trace_screen = (int)G.screen;
+    trace_hot_count = G.hot_count;
+    fprintf(trace_file, "screen %s paused=%d\n",
+            SCREEN_TRACE_NAMES[clampi((int)G.screen, 0, SCREEN_COUNT - 1)],
+            G.paused ? 1 : 0);
+    for (int i = 0; i < G.hot_count; i++) {
+        const Hotspot *h = &G.hot[i];
+        int x0, y0, x1, y1;
+        render_logical_to_output(h->x, h->y, &x0, &y0);
+        render_logical_to_output(h->x + h->w, h->y + h->h, &x1, &y1);
+        fprintf(trace_file, "hot 0x%05x %d %d %d %d\n", (unsigned)h->id,
+                x0 + kittyts_origin_x(terminal), y0 + kittyts_origin_y(terminal),
+                x1 - x0, y1 - y0);
+    }
+    fprintf(trace_file, "end\n");
+}
+
 static bool app_start(kilix_game_host *host, void *user)
 {
     AppState *app = user;
@@ -569,6 +612,10 @@ static void app_mouse(kilix_game_host *host, const kittyin_mouse_event *mouse)
     G.mouse_x = lx;
     G.mouse_y = ly;
     int hot = render_hotspot_at(lx, ly);
+    if (trace_file && mouse->action == KITTYIN_MOUSE_PRESS)
+        fprintf(trace_file, "press button=%d hot=0x%05x screen=%s\n",
+                mouse->button, (unsigned)hot,
+                SCREEN_TRACE_NAMES[clampi((int)G.screen, 0, SCREEN_COUNT - 1)]);
     switch (mouse->action) {
     case KITTYIN_MOUSE_MOVE:
         game_pointer(hot, false);
@@ -671,6 +718,7 @@ static bool app_render(kilix_game_host *host, void *user, double alpha)
     app->next_present_ns = now + KILIX_GAME_NANOSECONDS_PER_SECOND / 30;
     render_frame();
     (void)kittyts_present(terminal, render_fb(), G.W, G.H);
+    trace_frame(terminal);
     return true;
 }
 
@@ -751,6 +799,7 @@ int main(int argc, char **argv)
     };
 
     app.seed = seed;
+    trace_open();
     kilix_game_host_options_init(&options);
     options.terminal.framebuffer.min_width = 640;
     options.terminal.framebuffer.min_height = 360;
@@ -769,6 +818,10 @@ int main(int argc, char **argv)
     if (result != EXIT_SUCCESS && host.terminal_errno == ENOTSUP &&
         host.suspension_count == 0)
         result = kilix_game_host_run(&host, &options, &callbacks, &app);
+    if (trace_file) {
+        fprintf(trace_file, "exit %d\n", result);
+        fclose(trace_file);
+    }
     if (result != EXIT_SUCCESS) {
         if (app.error[0])
             fprintf(stderr, "kilix-rancher: %s\n", app.error);
