@@ -37,7 +37,7 @@ IMAGE_ASSETS = assets/kilix.ppm assets/kilix_atlas.ppm assets/font.ppm \
 	$(wildcard assets/opponents/*.ppm) $(wildcard assets/rivals/*.png) \
 	$(wildcard assets/trophies/*.png)
 SFX_ASSETS := $(sort $(wildcard assets/sfx/*.wav))
-EXPECTED_SFX = 23
+EXPECTED_SFX = 29
 EXPECTED_RENDERS = 47
 RUNTIME_ASSETS = $(IMAGE_ASSETS) $(SFX_ASSETS)
 
@@ -76,7 +76,7 @@ validate-assets: $(BIN) $(RUNTIME_ASSETS)
 		test "$$(dd if="$$sound" bs=1 skip=8 count=4 2>/dev/null)" = WAVE; \
 	done
 
-test: $(BIN) validate-assets test-cli
+test: $(BIN) validate-assets test-cli test-mouse
 	./$(BIN) --selftest 1337 480
 	./$(BIN) --selftest 42 240
 	@set -eu; \
@@ -86,6 +86,10 @@ test: $(BIN) validate-assets test-cli
 	set -- "$$render_dir"/render_*.ppm; \
 	test "$$#" -eq $(EXPECTED_RENDERS); \
 	for image do test -s "$$image"; done
+
+# Real SGR pixel mouse reports through a pty: hover, click, right-click.
+test-mouse: $(BIN)
+	python3 tests/pty_mouse_check.py
 
 test-cli: $(BIN)
 	@set -eu; \
@@ -130,6 +134,10 @@ test-cli: $(BIN)
 audio:
 	./tools/generate_audio.sh
 
+# The parry, stagger, cup and Hall cues (Python 3 standard library only).
+audio-cues:
+	python3 tools/generate_cues.py
+
 install: $(BIN) validate-assets
 	install -Dm755 $(BIN) "$(DESTDIR)$(PREFIX)/bin/$(BIN)"
 	install -d -m755 "$(ASSET_DEST)" "$(ASSET_DEST)/backgrounds" \
@@ -156,4 +164,4 @@ clean:
 	rm -f $(OBJ) $(DEP) $(BIN)
 	rm -rf .render-test build
 
-.PHONY: all validate-assets test audio install uninstall clean test-cli
+.PHONY: all validate-assets test audio audio-cues install uninstall clean test-cli test-mouse

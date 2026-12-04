@@ -193,6 +193,10 @@ typedef enum {
     SFX_HIT,
     SFX_WIN,
     SFX_LOSE,
+    SFX_PARRY,         /* an early guard turns a blow */
+    SFX_STAGGER,       /* either fighter is knocked off balance */
+    SFX_CUP_WIN,       /* a seasonal cup is swept */
+    SFX_HALL_ENTRY,    /* a retiring Kilix takes a place in the Hall */
     SFX_COUNT
 } SoundId;
 
@@ -607,6 +611,7 @@ void change_screen(Screen screen);
 void begin_event(EventKind kind, const char *title, const char *detail);
 void continue_week_flow(void);
 void play_sound(SoundId sound);
+int game_sound_count(SoundId sound);   /* cues requested since game_init */
 bool is_confirm_key(int key);
 bool is_enter_key(int key);
 int lower_key(int key);
@@ -708,6 +713,7 @@ void render_reset_effects(void);
 bool render_dump_ppm(const char *path);
 bool render_validate_assets(char *error, size_t error_len);
 bool render_output_to_logical(int ox, int oy, int *lx, int *ly);
+void render_logical_to_output(int lx, int ly, int *ox, int *oy);
 int render_hotspot_at(int lx, int ly);
 
 /* Platform layer (main.c). */
@@ -717,5 +723,6 @@ bool sound_init(void);
 void sound_play(SoundId id);
 void sound_set_volume(int volume);
 void sound_shutdown(void);
+bool sound_validate_assets(char *error, size_t error_len);
 
 #endif

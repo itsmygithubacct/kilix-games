@@ -1,7 +1,9 @@
 #include "kilix.h"
 #include "kilix_game_audio.h"
 
-/* The 23 bundled variations across the six cues. Every cue is optional: with
+#include <string.h>
+
+/* The 29 bundled variations across the ten cues. Every cue is optional: with
  * assets missing or no usable mixer the game stays fully playable, silent.
  * Variant selection (random, no immediate repeat) comes from the shared cue
  * bank. */
@@ -32,7 +34,91 @@ static const kilix_game_audio_cue_spec SFX_SPECS[] = {
     SFX(SFX_LOSE, 0u, "sfx/lose.wav"),
     SFX(SFX_LOSE, 1u, "sfx/lose_v02.wav"),
     SFX(SFX_LOSE, 2u, "sfx/lose_v03.wav"),
+    /* Procedural event cues (tools/generate_cues.py). */
+    SFX(SFX_PARRY, 0u, "sfx/parry.wav"),
+    SFX(SFX_PARRY, 1u, "sfx/parry_v02.wav"),
+    SFX(SFX_STAGGER, 0u, "sfx/stagger.wav"),
+    SFX(SFX_STAGGER, 1u, "sfx/stagger_v02.wav"),
+    SFX(SFX_CUP_WIN, 0u, "sfx/cup_win.wav"),
+    SFX(SFX_HALL_ENTRY, 0u, "sfx/hall_entry.wav"),
 };
+
+#define SFX_SPEC_COUNT (sizeof SFX_SPECS / sizeof SFX_SPECS[0])
+
+static uint32_t read_le(const unsigned char *p, int bytes)
+{
+    uint32_t v = 0;
+    for (int i = bytes - 1; i >= 0; i--)
+        v = (v << 8) | p[i];
+    return v;
+}
+
+/* --validate-assets: every cue variation must exist as mono 44.1 kHz 16-bit
+ * PCM WAV with some audio in it, and every cue needs at least one file. */
+bool sound_validate_assets(char *error, size_t error_len)
+{
+    bool covered[SFX_COUNT] = {false};
+    for (size_t i = 0; i < SFX_SPEC_COUNT; i++) {
+        const char *rel = SFX_SPECS[i].relative_path;
+        FILE *f = fopen(asset_path(rel), "rb");
+        unsigned char h[44];
+        bool ok = f && fread(h, 1, sizeof h, f) == sizeof h &&
+                  !memcmp(h, "RIFF", 4) && !memcmp(h + 8, "WAVE", 4) &&
+                  !memcmp(h + 12, "fmt ", 4) && read_le(h + 20, 2) == 1 &&
+                  read_le(h + 22, 2) == 1 && read_le(h + 24, 4) == 44100 &&
+                  read_le(h + 34, 2) == 16;
+        if (ok) {
+            /* Find the data chunk; it must hold at least 1000 samples and
+             * fit inside the file (a truncated WAV fails). */
+            long pos = 12, length = -1;
+            if (fseek(f, 0, SEEK_END) == 0) length = ftell(f);
+            ok = false;
+            while (fseek(f, pos, SEEK_SET) == 0 && fread(h, 1, 8, f) == 8) {
+                uint32_t size = read_le(h + 4, 4);
+                if (!memcmp(h, "data", 4)) {
+                    ok = size >= 2u * 1000u && pos + 8 + (long)size <= length;
+                    break;
+                }
+                pos += 8 + (long)size + (long)(size & 1u);
+            }
+        }
+        if (f) fclose(f);
+        if (!ok) {
+            snprintf(error, error_len, "sound %s is missing or not mono "
+                     "44.1 kHz 16-bit PCM WAV", rel);
+            return false;
+        }
+        covered[SFX_SPECS[i].cue] = true;
+    }
+    for (int i = 0; i < SFX_COUNT; i++)
+        if (!covered[i]) {
+            snprintf(error, error_len, "sound cue %d has no file", i);
+            return false;
+        }
+    /* Finally load the whole bank the way the game does, without starting
+     * an audio sink, and require every variation to decode. */
+    kilix_game_audio_options options;
+    kilix_game_audio bank;
+    char why[256] = "";
+    memset(&bank, 0, sizeof bank);
+    kilix_game_audio_options_init(&options);
+    options.cue_count = SFX_COUNT;
+    options.data.local_root = asset_path("");
+    options.cues = SFX_SPECS;
+    options.cue_spec_count = SFX_SPEC_COUNT;
+    options.start_mixer = false;
+    options.require_mixer = false;
+    bool loaded = kilix_game_audio_init(&bank, &options, why, sizeof why);
+    size_t variants = loaded ? bank.loaded_variants : 0;
+    if (loaded)
+        kilix_game_audio_shutdown(&bank);
+    if (!loaded || variants != SFX_SPEC_COUNT) {
+        snprintf(error, error_len, "sound bank loaded %zu of %zu variations%s%s",
+                 variants, (size_t)SFX_SPEC_COUNT, why[0] ? ": " : "", why);
+        return false;
+    }
+    return true;
+}
 
 static kilix_game_audio audio;
 static bool audio_ready;
@@ -58,7 +144,7 @@ bool sound_init(void)
      * beneath it rather than re-deriving roots here. */
     options.data.local_root = asset_path("");
     options.cues = SFX_SPECS;
-    options.cue_spec_count = sizeof SFX_SPECS / sizeof SFX_SPECS[0];
+    options.cue_spec_count = SFX_SPEC_COUNT;
     if (!kilix_game_audio_init(&audio, &options, error, sizeof error))
         return false;
     audio_inited = true;
