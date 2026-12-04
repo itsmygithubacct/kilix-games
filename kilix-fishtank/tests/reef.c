@@ -80,7 +80,7 @@ int main(void)
     game_handle_key('o'); game_handle_key(KEY_LEFT);
     CHECK(P.difficulty==0);
     game_handle_key(KEY_DOWN); game_handle_key(KEY_RIGHT);
-    CHECK(P.volume==20);
+    CHECK(P.volume==80);
     game_handle_key(KEY_DOWN); game_handle_key(KEY_ENTER);
     CHECK(P.simple==1);
     game_handle_key(KEY_ESC);
@@ -88,7 +88,7 @@ int main(void)
     profile_open(); profile_save(); profile_close();
     int mask=P.species; profile_defaults(); profile_open();
     CHECK(P.record[1]==record && P.species==mask && P.place[0]==50 &&
-          P.awards==3 && P.volume==20 && P.difficulty==0 && P.simple==1);
+          P.awards==3 && P.volume==80 && P.difficulty==0 && P.simple==1);
     profile_close();
     char path[4096];
     snprintf(path,sizeof path,"%s/kilix-fishtank/reef-v1",getenv("XDG_DATA_HOME"));
@@ -96,7 +96,15 @@ int main(void)
     CHECK(f!=NULL);
     fputs("damaged",f); fclose(f);
     profile_defaults(); profile_open();
-    CHECK(P.awards==0 && P.volume==18 && P.record[1]==0);
+    CHECK(P.awards==0 && P.volume==70 && P.record[1]==0);
+    profile_close();
+    /* a logbook saved at the old untouched default of 18 loads at 70 */
+    profile_defaults(); P.volume=18; P.awards=2; profile_open(); profile_save(); profile_close();
+    profile_defaults(); P.volume=0; profile_open();
+    CHECK(P.volume==70);
+    P.volume=30; profile_save(); profile_close();
+    profile_defaults(); profile_open();
+    CHECK(P.volume==30);
     profile_close();
     printf("PASS: %d reef and profile checks\n",checks);
     return 0;

@@ -225,12 +225,14 @@ int main(int argc, char **argv) {
         return selftest();
     if (argc == 3 && !strcmp(argv[1], "--render-test"))
         return render_test(argv[2]);
+    if (argc == 3 && !strcmp(argv[1], "--sound-render"))
+        return sound_render(argv[2]);
     if (argc == 2 && !strcmp(argv[1], "--version")) {
         puts("Kilix Minesweeper 1.0");
         return 0;
     }
     bool help = argc == 2 && !strcmp(argv[1], "--help");
     fprintf(help ? stdout : stderr, "Usage: kilix-minesweeper [--seed N | --selftest | "
-                                    "--render-test DIR | --version | --help]\n");
+                                    "--render-test DIR | --sound-render DIR | --version | --help]\n");
     return help ? 0 : 2;
 }

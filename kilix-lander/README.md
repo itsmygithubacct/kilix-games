@@ -64,6 +64,8 @@ make lab
 mkdir -p captures
 ./terminal-lander --render-test 42 captures
 ./terminal-lander --sound-test
+python3 tools/audio-levels.py measure
+make install PREFIX="$HOME/.local"
 ```
 
-The render test writes ten PPM frames. Headless commands leave the player logbook alone. Set `TERMINAL_LANDER_ASSETS` to override the runtime asset directory. The neural pilot and its procedural training environment are documented in the [pilot lab](tools/neural/README.md). See the [changelog](CHANGELOG.md), [asset provenance](PROVENANCE.md) and [license](LICENSE).
+The render test writes ten PPM frames. `make install` copies the binary to `PREFIX/bin` and its plates and sound banks to `PREFIX/share/terminal-lander/assets`, where the installed game finds them (`DESTDIR` is honoured). Sound levels follow the loudness plan in `docs/audio-levels.json`; `make test` checks every cue against it. Headless commands leave the player logbook alone. Set `TERMINAL_LANDER_ASSETS` to override the runtime asset directory. The neural pilot and its procedural training environment are documented in the [pilot lab](tools/neural/README.md). See the [changelog](CHANGELOG.md), [asset provenance](PROVENANCE.md) and [license](LICENSE).

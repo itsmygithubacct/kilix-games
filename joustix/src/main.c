@@ -752,6 +752,62 @@ static int rules_test(void)
     game_start();
     EXPECT(G.wave == 3, "launch uses the selected departure");
 
+    /* Terminals without enhanced keyboard reporting send no key releases:
+     * steering is a 0.26 s latch refreshed by the terminal's autorepeat.
+     * Replay typical autorepeat timings through the real key path and record
+     * when the rider steers (README, Controls). */
+    {
+        game_start();
+        memset(G.enemies, 0, sizeof G.enemies);
+        G.state = GS_PLAYING;
+        G.flying = PILOT_YOU;
+        G.lava_troll_timer = 1e9f;
+        game_set_held_controls(false, false, false, false);
+        int steer_ticks = 0, gap_ticks = 0, tail_ticks = 0, after_flap_ticks = 0;
+        /* A held 1.5 s: first repeat after `delay`, then every 33 ms; W is
+         * pressed at 1.0 s and held, which ends A's autorepeat. */
+        for (int pass = 0; pass < 2; pass++) {
+            float delay = pass ? .50f : .25f;
+            game_set_held_controls(false, false, false, false);
+            G.left_input = G.right_input = 0;
+            float next_a = 0, next_w = 1.0f;
+            int run_gap = 0;
+            for (int tick = 0; tick < 150; tick++) {
+                float now = tick * TICK_DT;
+                G.player = (Rider){ .x = 160, .y = 60, .prev_y = 60, .dir = 1, .active = true };
+                /* a parked rival keeps the wave open */
+                G.enemies[0] = (Enemy){ .rider = { .x = 20, .y = 20, .prev_y = 20, .dir = 1,
+                                                   .active = true },
+                                        .type = EN_BOUNDER, .think_timer = 99, .flap_timer = 99 };
+                G.state = GS_PLAYING;
+                if (now >= next_a && now < 1.0f) {
+                    game_handle_key('a');
+                    next_a = next_a == 0 ? delay : next_a + .033f;
+                }
+                if (now >= next_w) {
+                    game_handle_key('w');
+                    next_w = next_w == 1.0f ? 1.5f : next_w + .033f;
+                }
+                game_tick();
+                bool steering = G.left_input > 0;
+                if (now < 1.0f) {
+                    steer_ticks += steering;
+                    if (!steering) run_gap++;
+                } else if (steering) {
+                    after_flap_ticks++;
+                }
+                if (now >= 1.0f && now < 1.3f && steering) tail_ticks++;
+            }
+            if (pass) gap_ticks = run_gap;
+            else EXPECT(run_gap == 0, "legacy keys: a 0.25 s repeat delay steers without a gap");
+        }
+        EXPECT(gap_ticks >= 12 && gap_ticks <= 16,
+               "legacy keys: a 0.5 s repeat delay leaves a quarter-second steering gap");
+        EXPECT(tail_ticks > 0 && after_flap_ticks == tail_ticks && tail_ticks <= 2 * 16,
+               "legacy keys: pressing flap ends the held direction's repeat; steering stops 0.26 s later");
+        (void)steer_ticks;
+    }
+
     char error[160];
     EXPECT(game_validate(error, sizeof error), "game invariants hold after rule fixtures");
     printf("rules-test: %s\n", failures ? "FAILED" : "all checks passed");
@@ -786,6 +842,58 @@ static bool snapshot(const char *dir, const char *name)
         return false;
     }
     return true;
+}
+
+/* Motion fixtures: four steps of a wing beat with the lava hand grabbing and a
+ * vent erupting, a hornet attack dive over a rising hand and a vent warning,
+ * and a hornet caught halfway through a turn. */
+static bool render_motion_frames(const char *dir)
+{
+    render_resize(960, 540);
+    G.mode = CREW;
+    G.state = GS_PLAYING;
+    G.flash = G.shake = 0;
+    G.message_timer = 0;
+    G.wave = 5;
+    G.lives = G.partner_lives = 3;
+    G.player.active = false;
+    G.partner.active = false;
+    memset(G.enemies, 0, sizeof G.enemies);
+    memset(G.eggs, 0, sizeof G.eggs);
+    memset(G.particles, 0, sizeof G.particles);
+    G.enemies[0] = (Enemy){ .type = EN_DART, .rider = { .x = 120, .y = 60, .prev_y = 60,
+                            .dir = 1, .active = true } };
+    G.enemies[1] = (Enemy){ .type = EN_SENTINEL, .rider = { .x = 196, .y = 44, .prev_y = 44,
+                            .dir = -1, .active = true } };
+    G.lava_troll_x = 250;
+    G.vent_x = 70;
+    static const char *const flap[] = {
+        "render_fx_flap1.ppm", "render_fx_flap2.ppm", "render_fx_flap3.ppm", "render_fx_flap4.ppm"
+    };
+    for (int i = 0; i < 4; i++) {
+        G.scene_time = 20.0f + i * .024f;
+        G.lava_troll_phase = 1.3f + i * .024f;
+        G.vent_clock = 6.4f + i * .024f;
+        if (!snapshot(dir, flap[i])) return false;
+    }
+    G.scene_time = 23.5f;
+    G.lava_troll_phase = .55f;
+    G.vent_clock = 5.4f;
+    G.enemies[0].rider.vy = 60;
+    G.enemies[0].rider.y = 96;
+    if (!snapshot(dir, "render_fx_dive.ppm")) return false;
+    G.enemies[0].rider.vy = 0;
+    G.enemies[0].rider.y = 60;
+    G.scene_time = 24.0f;
+    if (!snapshot(dir, "render_fx_turn_start.ppm.tmp")) return false;
+    G.enemies[0].rider.dir = -1;
+    G.scene_time = 24.016f;
+    if (!snapshot(dir, "render_fx_turn_start.ppm.tmp")) return false;
+    G.scene_time = 24.085f;
+    if (!snapshot(dir, "render_fx_turn.ppm")) return false;
+    char path[1024];
+    snprintf(path, sizeof path, "%s/render_fx_turn_start.ppm.tmp", dir);
+    return remove(path) == 0;
 }
 
 static int render_test(unsigned seed)
@@ -871,8 +979,9 @@ static int render_test(unsigned seed)
     render_resize(640, 480);
     G.state = GS_SETTINGS;
     if (!snapshot(dir, "render_compact.ppm")) return 1;
+    if (!render_motion_frames(dir)) return 1;
     render_shutdown();
-    printf("wrote ten scene snapshots under %s\n", dir);
+    printf("wrote sixteen scene snapshots under %s\n", dir);
     return 0;
 }
 

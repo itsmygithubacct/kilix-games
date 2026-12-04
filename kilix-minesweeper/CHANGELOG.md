@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Added
+
+- `make install` (honours `PREFIX` and `DESTDIR`); the binary needs no
+  other files.
+- `--sound-render DIR` writes the sound cues as WAV files, and `make test`
+  checks their loudness against `docs/audio-levels.json`.
+- A `test-cli` target: malformed seeds, missing or extra arguments and
+  unknown options must exit with status 2.
+
+### Changed
+
+- New synthesized cues: a sonar ping for a sounding, a wooden tock for a
+  marker, an underwater blast with rising bubbles for a mine and a bell
+  arpeggio for a finished chart. They are levelled so the mine and the
+  finished chart lead and the per-click cues sit well below them; the old
+  mine cue was a 95 Hz hum that small speakers could not play.
+- The volume steps are linear gains of 0, 0.5, 1, 1.5 and 2 (the default
+  50% plays the cues at their measured levels).
+
 ### Fixed
 
 - Starting in a terminal that is still opening its tab no longer fails:

@@ -13,7 +13,7 @@ override CPPFLAGS += -D_DEFAULT_SOURCE -D_POSIX_C_SOURCE=200809L \
 CFLAGS  ?= -O2 -Wall -Wextra -std=c11
 LDLIBS   = $(KILIX_GAME_KIT_LDLIBS)
 
-SRC = src/main.c src/game.c src/reef.c src/profile.c src/render.c src/term.c src/audio.c
+SRC = src/main.c src/game.c src/reef.c src/profile.c src/render.c src/term.c src/audio.c src/png.c
 OBJ = $(SRC:.c=.o) src/plates.o
 BIN = kilix-fishtank
 
@@ -29,7 +29,7 @@ src/render.o: src/embedded_assets.h $(SOFT_RASTER_DIR)/include/soft_raster.h
 src/audio.o: $(PCM_MIXER_DIR)/include/pcmmix_bank.h
 src/term.o: $(KITTY_TERMINAL_SESSION_DIR)/include/kitty_terminal_session.h
 
-test: $(BIN) test-cli test-reef
+test: $(BIN) test-cli test-reef validate-audio
 	./$(BIN) --selftest 1337 7200
 	./$(BIN) --render-test 42
 	./$(BIN) --sound-test
@@ -79,12 +79,10 @@ clean:
 
 .PHONY: all test clean test-cli
 
-# Source paintings stay editable. Only packed pixels enter the executable.
-build/%.z: assets/plates/%.png tools/pack-plate.py
-	@mkdir -p build
-	python3 tools/pack-plate.py $< $@
-
-src/plates.o: src/plates.S build/copperband.z build/specimens_atlas.z build/channel.z
+# The source paintings are embedded as PNG files and decoded at start-up
+# (src/png.c), so the build needs no image tools.
+src/plates.o: src/plates.S assets/plates/copperband.png assets/plates/specimens_atlas.png \
+		assets/plates/channel.png
 	$(CC) -c -o $@ $<
 
 build/test-reef: tests/reef.c src/game.o src/reef.o src/profile.o src/audio.o $(KILIX_GAME_KIT_LIB)
@@ -96,3 +94,25 @@ test-reef: build/test-reef
 	XDG_DATA_HOME="$$dir" ./build/test-reef
 
 .PHONY: test-reef
+
+# Every cue on its loudness plan (docs/audio-levels.json) with the hashes
+# its provenance manifest records.
+validate-audio:
+	@if command -v python3 >/dev/null; then PYTHONDONTWRITEBYTECODE=1 python3 tools/audio-levels.py check; \
+	else echo "validate-audio: python3 not found, loudness check skipped"; fi
+
+.PHONY: validate-audio
+
+# The plates are inside the executable; the sounds are looked up beside it,
+# then in ../share/kilix-fishtank/assets/audio (find_audio_root in src/audio.c).
+PREFIX ?= /usr/local
+AUDIO_DEST = $(DESTDIR)$(PREFIX)/share/kilix-fishtank/assets/audio
+EVENT_SOUNDS := $(sort $(wildcard assets/audio/events/*.wav))
+
+install: $(BIN)
+	install -Dm755 $(BIN) "$(DESTDIR)$(PREFIX)/bin/$(BIN)"
+	install -d -m755 "$(AUDIO_DEST)/events"
+	install -m644 assets/audio/fishtank_ambience.wav "$(AUDIO_DEST)/"
+	install -m644 $(EVENT_SOUNDS) "$(AUDIO_DEST)/events/"
+
+.PHONY: install

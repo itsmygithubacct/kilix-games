@@ -46,7 +46,7 @@ make -C joustix
 ./joustix/joustix
 ```
 
-Linux, a C11 compiler, make, zlib headers and a Kitty graphics terminal are required. Enhanced keyboard reporting supports simultaneous held keys. Older keyboard modes use a short direction latch. Audio uses the first available supported sink among PulseAudio, PipeWire, ALSA and SoX. The game also runs silently.
+Linux, a C11 compiler, make, zlib headers and a Kitty graphics terminal are required. Enhanced keyboard reporting supports simultaneous held keys. Older keyboard modes send no key releases, so steering uses a 0.26 s direction latch refreshed by the terminal's key repeat (checked by `--rules-test`): a held direction steers smoothly once repeats arrive, but a repeat delay longer than a quarter second leaves a short coast at the start of a hold, and pressing flap while steering ends the direction key's repeat, so steering stops a quarter second later; tap the direction again, or use a terminal with enhanced keyboard reporting such as Kitty or Kilix. Audio uses the first available supported sink among PulseAudio, PipeWire, ALSA and SoX. The game also runs silently.
 
 The Kilix catalog entry is `kilix games play joustix`. For a local install, run `make -C joustix install PREFIX="$HOME/.local"`. See [Kilix integration](docs/kilix-integration.md).
 
@@ -63,7 +63,7 @@ JOUSTIX_RENDER_DIR=build/scenes ./joustix --render-test 7
 ./joustix --sound-test
 ```
 
-The render test writes ten PPM scenes, including both results screens and a letterboxed settings screen. The neural pilot regression flies 600 waves with each pilot. The original network’s training set and historical evaluation are documented in the [neural lab](tools/neural/README.md).
+The render test writes sixteen PPM scenes, including both results screens, a letterboxed settings screen and six motion fixtures (four steps of a wing beat with the lava hand grabbing and a vent erupting, a barbwing attack dive over a vent warning, and a barbwing mid-turn). `python3 tools/audio-levels.py measure` prints every cue's loudness against the plan in `docs/audio-levels.json`. The neural pilot regression flies 600 waves with each pilot. The original network’s training set and historical evaluation are documented in the [neural lab](tools/neural/README.md).
 
 `JOUSTIX_ASSETS` overrides asset discovery. `JOUSTIX_SKIP_PROBE=1` bypasses the graphics query for terminals already known to support it.
 

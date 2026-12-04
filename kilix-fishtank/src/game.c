@@ -234,7 +234,7 @@ static void award_food_score(Fish *f)
     G.level = 1 + G.score / 500;
     G.scorePulse = 0.38f;
     G.frenzyMeter = clampf(G.frenzyMeter + 7.5f + G.combo * 0.55f, 0.0f, 100.0f);
-    audio_play(AUDIO_FISH_BITE, 0.22f,
+    audio_play(AUDIO_FISH_BITE, 0.6f,
                f ? clampf(1.18f - f->size * 0.06f, 0.86f, 1.18f) : 1.0f);
     if (G.frenzyMeter >= 100.0f) {
         G.frenzyMeter = 0.0f;
@@ -382,7 +382,7 @@ static void add_shark(void)
             sh->vx = sh->direction * 44.0f * s;
             sh->lastX = sh->x;
             sh->lastY = sh->y;
-            audio_play(AUDIO_SHARK_ALERT, 0.42f, 1.0f);
+            audio_play(AUDIO_SHARK_ALERT, 0.75f, 1.0f);
             return;
         }
     }
@@ -449,7 +449,7 @@ void game_add_food_at(float x, float y, int amount)
         }
     }
     G.feedPulse = 0.55f;
-    audio_play(AUDIO_FEED_SPLASH, 0.34f,
+    audio_play(AUDIO_FEED_SPLASH, 0.75f,
                0.94f + 0.03f * (float)(amount > 4 ? 4 : amount));
 }
 
@@ -893,7 +893,7 @@ static void shark_consume_fish(Shark *sh, Fish *f, float s)
     start_shark_bite(sh, f, s);
     /* Presentation must not consume gameplay RNG; derive pitch from the
      * victim so audio cannot change the deterministic simulation. */
-    audio_play(AUDIO_SHARK_BITE, 0.76f,
+    audio_play(AUDIO_SHARK_BITE, 1.0f,
                clampf(1.04f - f->size * 0.04f, 0.90f, 1.02f));
     sparkle(f->x, f->y, pal->fin, 12, 74.0f * s);
     for (int b = 0; b < 9; b++)
@@ -1399,7 +1399,7 @@ static void fishing_escape(Ship *ship, int idx, bool snapped)
         G.dangerPulse = fmaxf(G.dangerPulse, 0.20f);
     }
     audio_play(snapped ? AUDIO_LINE_SNAP : AUDIO_FISH_ESCAPE,
-               snapped ? 0.48f : 0.34f, 1.0f);
+               snapped ? 0.9f : 0.6f, 1.0f);
     reset_fishing_state(ship);
     ship->fishingPulse = 0.42f;
 }
@@ -1421,7 +1421,7 @@ static void fishing_land(Ship *ship, int idx)
     G.frenzyMeter = clampf(G.frenzyMeter + 8.0f, 0.0f, 100.0f);
     sparkle(ship->hookX, ship->hookY, pal->body, 18, 66.0f * s);
     water_splash(ship->hookX, sim_water_surface_y(ship->hookX), 0xdffbff, 14, 62.0f * s);
-    audio_play(AUDIO_CATCH_SPLASH, 0.58f,
+    audio_play(AUDIO_CATCH_SPLASH, 1.0f,
                clampf(1.10f - f->size * 0.04f, 0.88f, 1.08f));
     f->active = false;
     reset_fishing_state(ship);
@@ -1450,7 +1450,7 @@ static void fishing_reel_action(Ship *ship)
         G.fish[ship->hookedFish].attackX = ship->hookX;
         G.fish[ship->hookedFish].attackY = ship->hookY;
         sparkle(ship->hookX, ship->hookY, 0xfff1a8, 8, 42.0f * s);
-        audio_play(AUDIO_HOOK_SET, 0.42f, 1.0f);
+        audio_play(AUDIO_HOOK_SET, 0.8f, 1.0f);
         return;
     }
 
@@ -1572,7 +1572,7 @@ static void update_ship_fishing(Ship *ship, float dt)
                 f->attackTimer = fmaxf(f->attackTimer, 0.32f);
                 f->attackX = ship->hookX;
                 f->attackY = ship->hookY;
-                audio_play(AUDIO_HOOK_BITE, 0.34f, 1.0f);
+                audio_play(AUDIO_HOOK_BITE, 0.85f, 1.0f);
             }
         }
     }

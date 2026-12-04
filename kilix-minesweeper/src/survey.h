@@ -46,4 +46,9 @@ int render_test(const char *dir);
 void audio_init(void);
 void audio_play(int cue, int volume);
 void audio_close(void);
+/* Cues: 1 sounding, 2 marker, 3 mine, 4 chart finished (src/cues.c). */
+enum { CUE_COUNT = 4, CUE_RATE = 22050, CUE_MAX = 40000 };
+int cue_render(int cue, int16_t *out, int max);
+int sound_render(const char *dir);
+float volume_gain(int volume);
 #endif

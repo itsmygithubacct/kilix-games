@@ -147,6 +147,10 @@ static int render_test(unsigned seed)
     game_init(1000, 640, seed);
     G.headless = true;
     render_init(G.W, G.H);
+    if (!render_plates_ready()) {
+        fprintf(stderr, "render-test: an embedded plate failed to decode\n");
+        ok = false;
+    }
 
     render_frame();
     ok &= dump_ppm("render_initial.ppm");

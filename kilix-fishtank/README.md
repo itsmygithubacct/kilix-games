@@ -53,14 +53,14 @@ make -C kilix-fishtank
 ./kilix-fishtank/kilix-fishtank
 ```
 
-Requires Linux, a Kitty graphics protocol terminal, make, a C11 compiler and assembler, zlib, libm, pthreads, and Python 3 with Pillow at build time. The executable embeds all visual assets. Keep the audio directory beside the binary under `assets/audio/`. The shared SDK supplies Kitty presentation, input and gamepad handling, software rasterization, PCM mixing and the state store.
+Requires Linux, a Kitty graphics protocol terminal, make, a C11 compiler and assembler, zlib, libm and pthreads; on Debian or Ubuntu, `build-essential` and `zlib1g-dev`. The executable embeds the painted plates as PNG files and decodes them at start-up, so no image tools are needed to build. Keep the audio directory beside the binary under `assets/audio/`, or run `make install PREFIX="$HOME/.local"` (honours `DESTDIR`), which installs the binary and the sounds under `PREFIX/share/kilix-fishtank/assets/audio`. The shared SDK supplies Kitty presentation, input and gamepad handling, software rasterization, PCM mixing and the state store.
 
 The renderer fits the active dive into the window on resize. **Still water** reduces moving effects. Settings, species discoveries, specimen positions and finished-tour records are stored in `$XDG_DATA_HOME/kilix-fishtank/reef-v1`, falling back to `~/.local/share/kilix-fishtank/reef-v1`.
 
 | Environment setting | Effect |
 | --- | --- |
 | `KILIX_FISHTANK_NO_AUDIO=1` | Disable playback |
-| `KILIX_FISHTANK_AUDIO_VOLUME=0..100` | Override the saved mixer volume |
+| `KILIX_FISHTANK_AUDIO_VOLUME=0..100` | Override the saved mixer volume (default 70) |
 | `KILIX_FISHTANK_AUDIO=/path/to/loop.wav` | Use a mono 44.1 kHz PCM16 ambience loop |
 | `KILIX_FISHTANK_ASSETS=/path/to/assets` | Locate the audio directory under another assets root |
 | `KITTYFB_TRANSPORT=auto\|inline\|shm` | Choose the SDK framebuffer transport |
@@ -73,6 +73,7 @@ make test
 ./kilix-fishtank --render-test 42
 ./kilix-fishtank --selftest 1337 7200
 ./kilix-fishtank --sound-test
+python3 tools/audio-levels.py measure
 ```
 
 Headless modes leave the player's profile untouched. The render test writes PPM frames in the working directory, including the original tank and shark fixtures, the title, a played tour and its logbook. The rule tests exercise feeding, timed dives, care, awards, menu input, save/load and damaged saves.

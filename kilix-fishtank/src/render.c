@@ -3,7 +3,6 @@
 #include "embedded_assets.h"
 #include "soft_raster.h"
 #include <math.h>
-#include <zlib.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -56,14 +55,10 @@ static uint8_t *cover, *specimens, *habitat;
 
 static uint8_t *unpack(const uint8_t *start, const uint8_t *end, int w, int h)
 {
-    uLongf size = (size_t)w*h*4;
-    uint8_t *pixels = malloc(size);
-    if (pixels && (uncompress(pixels, &size, start, (uintptr_t)end-(uintptr_t)start) != Z_OK ||
-                   size != (size_t)w*h*4)) {
-        free(pixels); pixels = NULL;
-    }
-    return pixels;
+    return png_decode_rgba(start, (size_t)((uintptr_t)end - (uintptr_t)start), w, h);
 }
+
+bool render_plates_ready(void) { return cover && specimens && habitat; }
 
 uint8_t *render_fb(void) { return fb; }
 

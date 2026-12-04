@@ -1,0 +1,17 @@
+{
+  "about": "Loudness plan for tools/audio-levels.py. target_lufs is what the player hears at the default volume (BS.1770 maximum momentary loudness for one-shots, gated integrated loudness for the engine loops); play_gain is the typical sound_play()/sound_loop() volume times the cue trim in src/sound.c. Touchdown and crash sit at -16 LUFS like the other kilix-games level passes, the low-fuel warning at -19, the main engine at -21 so it never drowns an event, menu clicks at -21, the altitude beep and side thrusters at -24.",
+  "root": "assets",
+  "master_gain": 1.0,
+  "peak_ceiling_dbfs": -1.0,
+  "tolerance_db": 1.0,
+  "manifests": ["docs/audio-provenance.json"],
+  "cues": [
+    {"bank": "sfx/crash", "role": "hull break", "play_gain": 0.95, "target_lufs": -16},
+    {"bank": "sfx/landing", "role": "touchdown", "play_gain": 0.8, "target_lufs": -16},
+    {"bank": "sfx/warning", "role": "low fuel and hazard warning", "play_gain": 0.55, "target_lufs": -19},
+    {"bank": "sfx/menu", "role": "menu move and select (0.4 x trim 3)", "play_gain": 1.2, "target_lufs": -21},
+    {"bank": "sfx/beep", "role": "altitude beep (0.28 x trim 2)", "play_gain": 0.56, "target_lufs": -24},
+    {"bank": "sfx/thrust_main", "role": "main engine loop", "measure": "integrated", "play_gain": 0.58, "target_lufs": -21},
+    {"bank": "sfx/thrust_side", "role": "side thruster loop", "measure": "integrated", "play_gain": 0.34, "target_lufs": -24}
+  ]
+}

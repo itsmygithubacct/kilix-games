@@ -16,13 +16,15 @@
         "room": 0.02
       },
       "duration_seconds": 0.247506,
-      "peak_dbfs": -4.26,
+      "peak_dbfs": -1.0,
       "rms_dbfs": -24.178,
-      "sha256": "55c116395eb98e2aacc1b4d4266f84f4b724267e83946d8d6d9c4f2b07d2ff25",
+      "sha256": "77ec92c84310ac7c975df87a30eadb7cb8708a4822276387b89e70d0f29554fb",
       "sources": [
         "rubberduck_creature_attack_02.wav",
         "rubberduck_creature_eat_01.wav"
-      ]
+      ],
+      "generator_sha256": "55c116395eb98e2aacc1b4d4266f84f4b724267e83946d8d6d9c4f2b07d2ff25",
+      "level_target_lufs": -24
     },
     {
       "file": "shark_bite.wav",
@@ -36,14 +38,16 @@
         "room": 0.03
       },
       "duration_seconds": 0.593991,
-      "peak_dbfs": -3.0,
+      "peak_dbfs": -1.24,
       "rms_dbfs": -21.491,
-      "sha256": "5c8be10eaeab87f30b7ba70592b2f3a9f15f77025a182aa8db83577dc0b74815",
+      "sha256": "0a924f00481ad39eab4919143377ad33067a70be1018281f821a4d7ac7aa12ad",
       "sources": [
         "rubberduck_creature_attack_02.wav",
         "rubberduck_creature_eat_03.wav",
         "rubberduck_break_wood_hit_02.wav"
-      ]
+      ],
+      "generator_sha256": "5c8be10eaeab87f30b7ba70592b2f3a9f15f77025a182aa8db83577dc0b74815",
+      "level_target_lufs": -17
     }
   ],
   "pack": "kilix-fishtank"

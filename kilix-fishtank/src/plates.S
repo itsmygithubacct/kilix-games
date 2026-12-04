@@ -3,7 +3,7 @@
 .global \name
 .hidden \name
 \name:
-.incbin "build/\name\().z"
+.incbin "assets/plates/\name\().png"
 .global \name\()_end
 .hidden \name\()_end
 \name\()_end:
