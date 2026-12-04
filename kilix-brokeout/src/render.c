@@ -660,6 +660,16 @@ static void panel(float x, float y, float w, float h, uint32_t ac)
 static int seenState = -1, seenLevel = -1;
 static unsigned long stateFrame, fadeFrame;
 static bool fadeActive;
+static bool showTransitions;    /* render-test fixtures of a transition */
+
+void render_show_transitions(bool on)
+{
+    showTransitions = on;
+    seenState = seenLevel = -1;
+    fadeActive = false;
+}
+
+static bool skip_transitions(void) { return G.headless && !showTransitions; }
 
 static float since(unsigned long frame)
 {
@@ -668,7 +678,7 @@ static float since(unsigned long frame)
 
 static void track_transitions(void)
 {
-    if (G.headless) {
+    if (skip_transitions()) {
         seenState = G.state;
         seenLevel = G.level;
         fadeActive = false;
@@ -703,7 +713,7 @@ static void track_transitions(void)
 /* 0..1: how far the current screen's panel has eased in */
 static float panel_ease(void)
 {
-    if (G.headless) return 1.0f;
+    if (skip_transitions()) return 1.0f;
     float t = clampf(since(stateFrame) / 0.22f, 0.0f, 1.0f);
     return 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
 }

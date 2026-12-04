@@ -151,7 +151,7 @@ make test          # every check below, plus the store sentinel and a pty run
 make sanitize      # the headless checks under ASan and UBSan
 ./kitty-brokeout --rules-test           # levels, capsules, modes, records, resize
 ./kitty-brokeout --menu-test            # menus, settings, mouse, demo
-./kitty-brokeout --input-test           # held keys, mouse and wheel
+./kitty-brokeout --input-test           # held keys, mouse, wheel, gamepad mapping
 ./kitty-brokeout --player-test          # neural vs autopilot
 ./kitty-brokeout --selftest 42 7200     # autopilot soak
 ./kitty-brokeout --render-test 7 DIR    # PPM screenshots of every screen
@@ -159,9 +159,10 @@ python3 tests/pty_smoke.py ./kitty-brokeout [DIR]
 make lab           # the neural player lab (tools/neural)
 ```
 
-`--render-test` writes 21 screenshots: every screen at 1000x640, a compact
-800x500 and a large 1600x1000 terminal, a live resize, and the plain
-backdrop. `tests/pty_smoke.py` runs the real game on a pseudo-terminal. It
+`--render-test` writes 23 screenshots: every screen at 1000x640, a compact
+800x500 and a large 1600x1000 terminal, a live resize, the plain backdrop,
+and two transitions caught mid-way (the fade into a level, which must be
+darker than the settled frame, and the pause panel easing in). `tests/pty_smoke.py` runs the real game on a pseudo-terminal. It
 decodes the kitty frames the game draws and drives it with keys, pixel mouse
 reports and a window resize, then checks that settings survive a relaunch and
 that the attract demo starts.

@@ -408,6 +408,9 @@ void render_init(int w, int h);
 void render_resize(int w, int h);
 void render_shutdown(void);
 void render_frame(void);
+/* --render-test only: run fades and panel easing although headless, so a
+   fixture can catch a transition mid-way. */
+void render_show_transitions(bool on);
 uint8_t *render_fb(void);
 
 /* ---------- art.c ---------- */

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Tests
+
+- `--input-test` drives the gamepad mapping with a synthetic Linux joystick
+  (js_event records on a pipe, attached through kitty-input): A/B/X/Start
+  buttons, stick and d-pad edges, the dead zone, a disconnect, and the
+  presses reaching menus, launch and pause. The mapping now lives in
+  `pad_map_event`/`pad_map_poll` (term.c) and `game_handle_pad` (ui.c).
+- `--render-test` writes 23 fixtures (was 21): `render_fade.ppm` mid-way
+  through the fade into a level, and `render_pause_ease.ppm` with the pause
+  panel easing in. The test fails if the fade frame is not darker.
+
 ### Fixed
 
 - Starting in a terminal that is still opening its tab no longer fails:
