@@ -446,6 +446,22 @@ void term_shutdown(void);
 void term_emergency_restore(void);
 enum { PAD_A = 1u, PAD_B = 2u, PAD_START = 4u, PAD_X = 8u, PAD_UP = 16u, PAD_DOWN = 32u,
        PAD_LEFT = 64u, PAD_RIGHT = 128u };
+/* The joystick mapping on its own, so --input-test can drive it with
+   synthetic Linux joystick events. pad_map_event() folds one kitty-input
+   gamepad event (kind, control, value, initial) into the state and returns
+   the button bits newly pressed; pad_map_poll() turns stick/d-pad axes into
+   direction presses and reports held bits. */
+typedef struct {
+    int axisX, axisY;       /* -32767..32767, stick or d-pad */
+    unsigned held;          /* PAD_A/B/X/START held */
+    unsigned dirHeld;       /* PAD_UP/DOWN/LEFT/RIGHT held at the last poll */
+} PadMap;
+unsigned pad_map_event(PadMap *pad, int kind, int control, int value, bool initial);
+unsigned pad_map_poll(PadMap *pad, unsigned *held);
+/* Stick dead zone for paddle movement (direction presses use 16000). */
+#define PAD_MOVE_THRESHOLD 12000
+/* Applies gamepad presses to the game: menus, launch/fire, pause. */
+void game_handle_pad(unsigned pressed);
 
 /* ---------- sound.c ---------- */
 bool sound_init(void);

@@ -15,10 +15,6 @@ static bool sessionActive = false;
 static kittyin_gamepads pads;
 static bool padsActive = false;
 
-/* gamepad state */
-static int padAxisX, padAxisY;          /* -32767..32767, stick or d-pad */
-static unsigned padHeld;
-
 bool term_init(int *outW, int *outH)
 {
     kittyts_options options;
@@ -145,41 +141,55 @@ static int64_t mono_ms(void)
 }
 
 /* Common Linux joystick layout: axis 0/1 the left stick, 6/7 the d-pad;
-   button 0 A, 1 B, 2 X, 7 Start (9 on some pads). */
+   button 0 A, 1 B, 2 X, 7 Start (9 on some pads). Events replayed at
+   connection (initial) report state, not presses. */
+unsigned pad_map_event(PadMap *pad, int kind, int control, int value, bool initial)
+{
+    unsigned edge = 0u;
+    if (kind == KITTYIN_GAMEPAD_DISCONNECTED) {
+        pad->axisX = pad->axisY = 0;
+        pad->held = 0u;
+    } else if (kind == KITTYIN_GAMEPAD_AXIS) {
+        if (control == 0 || control == 6) pad->axisX = value;
+        else if (control == 1 || control == 7) pad->axisY = value;
+    } else if (kind == KITTYIN_GAMEPAD_BUTTON && !initial) {
+        unsigned bit = control == 0 ? PAD_A : control == 1 ? PAD_B
+                     : control == 2 ? PAD_X
+                     : (control == 7 || control == 9) ? PAD_START : 0u;
+        if (value) {
+            if (!(pad->held & bit)) edge |= bit;
+            pad->held |= bit;
+        } else {
+            pad->held &= ~bit;
+        }
+    }
+    return edge;
+}
+
+/* stick and d-pad directions become presses on their edges */
+unsigned pad_map_poll(PadMap *pad, unsigned *held)
+{
+    unsigned dirs = (pad->axisY < -16000 ? PAD_UP : 0u) | (pad->axisY > 16000 ? PAD_DOWN : 0u) |
+                    (pad->axisX < -16000 ? PAD_LEFT : 0u) | (pad->axisX > 16000 ? PAD_RIGHT : 0u);
+    unsigned edge = dirs & ~pad->dirHeld;
+    pad->dirHeld = dirs;
+    *held = pad->held | dirs;
+    return edge;
+}
+
+static PadMap padMap;
+
 void term_poll_gamepads(int *axisX, int *axisY, unsigned *pressed, unsigned *held)
 {
     unsigned edge = 0u;
     if (padsActive) {
         kittyin_gamepads_poll(&pads, mono_ms());
         kittyin_gamepad_event ev;
-        while (kittyin_gamepads_next(&pads, &ev)) {
-            if (ev.kind == KITTYIN_GAMEPAD_DISCONNECTED) {
-                padAxisX = padAxisY = 0;
-                padHeld = 0u;
-            } else if (ev.kind == KITTYIN_GAMEPAD_AXIS) {
-                if (ev.control == 0 || ev.control == 6) padAxisX = ev.value;
-                else if (ev.control == 1 || ev.control == 7) padAxisY = ev.value;
-            } else if (ev.kind == KITTYIN_GAMEPAD_BUTTON && !ev.initial) {
-                unsigned bit = ev.control == 0 ? PAD_A : ev.control == 1 ? PAD_B
-                             : ev.control == 2 ? PAD_X
-                             : (ev.control == 7 || ev.control == 9) ? PAD_START : 0u;
-                if (ev.value) {
-                    if (!(padHeld & bit)) edge |= bit;
-                    padHeld |= bit;
-                } else {
-                    padHeld &= ~bit;
-                }
-            }
-        }
+        while (kittyin_gamepads_next(&pads, &ev))
+            edge |= pad_map_event(&padMap, (int)ev.kind, ev.control, ev.value, ev.initial);
     }
-    /* stick and d-pad directions become presses on their edges */
-    static unsigned dirHeld;
-    unsigned dirs = (padAxisY < -16000 ? PAD_UP : 0u) | (padAxisY > 16000 ? PAD_DOWN : 0u) |
-                    (padAxisX < -16000 ? PAD_LEFT : 0u) | (padAxisX > 16000 ? PAD_RIGHT : 0u);
-    edge |= dirs & ~dirHeld;
-    dirHeld = dirs;
-    *axisX = padAxisX;
-    *axisY = padAxisY;
+    edge |= pad_map_poll(&padMap, held);
+    *axisX = padMap.axisX;
+    *axisY = padMap.axisY;
     *pressed = edge;
-    *held = padHeld | dirs;
 }

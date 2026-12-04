@@ -391,7 +391,7 @@ static int run_interactive(void)
         int padX = 0, padY = 0;
         unsigned padPressed = 0u, padHeld = 0u;
         term_poll_gamepads(&padX, &padY, &padPressed, &padHeld);
-        bool padLeft = padX < -12000, padRight = padX > 12000;
+        bool padLeft = padX < -PAD_MOVE_THRESHOLD, padRight = padX > PAD_MOVE_THRESHOLD;
         bool heldInput = term_has_release_events() || padLeft || padRight;
         bool left = term_key_down('a') || term_key_down(KITTYKB_KEY_LEFT) || padLeft;
         bool right = term_key_down('d') || term_key_down(KITTYKB_KEY_RIGHT) || padRight;
@@ -426,16 +426,7 @@ static int run_interactive(void)
                 continue;
             game_handle_key(key);
         }
-        if (padPressed) {
-            bool inPlay = G.state == GS_PLAYING || G.state == GS_BALL_LOST || G.state == GS_LEVEL_CLEAR;
-            if (padPressed & PAD_UP) game_handle_key(KEY_UP);
-            if (padPressed & PAD_DOWN) game_handle_key(KEY_DOWN);
-            if (padPressed & PAD_LEFT) game_handle_key(KEY_LEFT);
-            if (padPressed & PAD_RIGHT) game_handle_key(KEY_RIGHT);
-            if (padPressed & (PAD_A | PAD_X)) game_handle_key(KEY_ENTER);
-            if ((padPressed & PAD_B) && !inPlay) game_handle_key(KEY_ESC);
-            if (padPressed & PAD_START) game_handle_key(inPlay ? 'p' : KEY_ENTER);
-        }
+        if (padPressed) game_handle_pad(padPressed);
         game_fire_held = term_key_down(' ') || term_key_down(KITTYKB_KEY_UP) ||
                          term_key_down('w') || mouseDown || (padHeld & (PAD_A | PAD_X));
         if (G.quit) break;
