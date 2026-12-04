@@ -752,6 +752,62 @@ static int rules_test(void)
     game_start();
     EXPECT(G.wave == 3, "launch uses the selected departure");
 
+    /* Terminals without enhanced keyboard reporting send no key releases:
+     * steering is a 0.26 s latch refreshed by the terminal's autorepeat.
+     * Replay typical autorepeat timings through the real key path and record
+     * when the rider steers (README, Controls). */
+    {
+        game_start();
+        memset(G.enemies, 0, sizeof G.enemies);
+        G.state = GS_PLAYING;
+        G.flying = PILOT_YOU;
+        G.lava_troll_timer = 1e9f;
+        game_set_held_controls(false, false, false, false);
+        int steer_ticks = 0, gap_ticks = 0, tail_ticks = 0, after_flap_ticks = 0;
+        /* A held 1.5 s: first repeat after `delay`, then every 33 ms; W is
+         * pressed at 1.0 s and held, which ends A's autorepeat. */
+        for (int pass = 0; pass < 2; pass++) {
+            float delay = pass ? .50f : .25f;
+            game_set_held_controls(false, false, false, false);
+            G.left_input = G.right_input = 0;
+            float next_a = 0, next_w = 1.0f;
+            int run_gap = 0;
+            for (int tick = 0; tick < 150; tick++) {
+                float now = tick * TICK_DT;
+                G.player = (Rider){ .x = 160, .y = 60, .prev_y = 60, .dir = 1, .active = true };
+                /* a parked rival keeps the wave open */
+                G.enemies[0] = (Enemy){ .rider = { .x = 20, .y = 20, .prev_y = 20, .dir = 1,
+                                                   .active = true },
+                                        .type = EN_BOUNDER, .think_timer = 99, .flap_timer = 99 };
+                G.state = GS_PLAYING;
+                if (now >= next_a && now < 1.0f) {
+                    game_handle_key('a');
+                    next_a = next_a == 0 ? delay : next_a + .033f;
+                }
+                if (now >= next_w) {
+                    game_handle_key('w');
+                    next_w = next_w == 1.0f ? 1.5f : next_w + .033f;
+                }
+                game_tick();
+                bool steering = G.left_input > 0;
+                if (now < 1.0f) {
+                    steer_ticks += steering;
+                    if (!steering) run_gap++;
+                } else if (steering) {
+                    after_flap_ticks++;
+                }
+                if (now >= 1.0f && now < 1.3f && steering) tail_ticks++;
+            }
+            if (pass) gap_ticks = run_gap;
+            else EXPECT(run_gap == 0, "legacy keys: a 0.25 s repeat delay steers without a gap");
+        }
+        EXPECT(gap_ticks >= 12 && gap_ticks <= 16,
+               "legacy keys: a 0.5 s repeat delay leaves a quarter-second steering gap");
+        EXPECT(tail_ticks > 0 && after_flap_ticks == tail_ticks && tail_ticks <= 2 * 16,
+               "legacy keys: pressing flap ends the held direction's repeat; steering stops 0.26 s later");
+        (void)steer_ticks;
+    }
+
     char error[160];
     EXPECT(game_validate(error, sizeof error), "game invariants hold after rule fixtures");
     printf("rules-test: %s\n", failures ? "FAILED" : "all checks passed");
