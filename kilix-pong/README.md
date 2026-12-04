@@ -143,7 +143,10 @@ time on a 6 GB GPU shared with other work:
 | d3:27b | 27-46 s | not playable on that GPU |
 
 The bigger models read the ball better when asked at leisure, but on a 6 GB
-GPU only d3:2b answers while the ball is still on its way. A paddle with no
+GPU only d3:2b answers while the ball is still on its way. With that GPU
+otherwise idle, d3:4b (1.5 s) and d3:9b (2.8 s) do answer in time, yet
+scored 2-20 and 4-20: their reads come late in the shot and are right about
+the fifth only 45-65% of the time. A paddle with no
 answer yet follows the ball and then tracks it itself in the last 0.2 s.
 
 Design, questions, timings and measurements:
