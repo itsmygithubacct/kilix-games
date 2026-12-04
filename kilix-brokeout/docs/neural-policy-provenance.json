@@ -2,8 +2,8 @@
  "artifact": "assets/policy/brokeout-neural.kxpol",
  "embedded_header": "src/neural_policy_blob.h",
  "format": "kilix-game-kit KXPOLICY v1",
- "sha256": "3ad8c4145c53de1f6cbdd026bd6c18cab31584ec210ce5e550a2e70005814475",
- "fnv1a64": "ca844d8abe7123e5",
+ "sha256": "6b07430953e5a91248e954787d92b02c52eb268fbd336f5ae330342658e7fd11",
+ "fnv1a64": "6331945aae1396d8",
  "widths": [
   38,
   32,
@@ -19,43 +19,57 @@
   "method": "evolution strategies (antithetic, rank-shaped, Adam, sigma 0.05, lr 0.02, pop 64, 48 shared levels per generation, random level 1-20 and terminal 640x400-3840x2160)",
   "stages": [
    "from scratch, 60 s episodes, lost-ball penalty 1.5: selected checkpoint generation 50",
-   "continued 200 generations, 120 s episodes, lost-ball penalty 3.0: selected generation 200"
+   "continued 200 generations, 120 s episodes, lost-ball penalty 3.0: selected generation 200",
+   "fine-tuned 30 generations from the 1.0.0 player (sha256 3ad8c414...), half the training episodes on the 24 campaign levels (--campaign-mix 0.5), 120 s episodes, lost-ball penalty 3.0, sigma 0.02, lr 0.01, pop 32, 32 levels per generation: selected generation 20"
   ],
   "reward": "share of brick hit points removed + (1 + up to 0.5 for a faster clear) - lost-ball penalty",
   "tool": "tools/neural/brokeout_lab.c (make lab)"
  },
  "evaluation_episode": "seed S+k, level 1+(k/10)%20, terminal size k%10 of 1000x640 1280x720 1600x900 1920x1080 800x500 2560x1440 3840x2160 3440x1440 1366x768 2000x600; ends on a clear, a lost ball or 180 s",
  "selection": {
-  "seeds": "5000000-5001999",
-  "clean_clear": 0.167,
-  "ball_lost": 0.0635,
-  "progress": 0.8387,
-  "rule": "highest clean-clear rate; progress breaks ties; then the smaller network"
+  "seeds": "5000000-5001999 endless, plus campaign 6000000-6000239 (level 1+k%24, size (k/24)%10, clean)",
+  "clean_clear": 0.227,
+  "ball_lost": 0.0565,
+  "progress": 0.8537,
+  "campaign_clean_clear": 0.4208,
+  "previous_player": {
+   "clean_clear": 0.167,
+   "ball_lost": 0.0635,
+   "campaign_clean_clear": 0.375
+  },
+  "rule": "highest endless + campaign clean-clear rate; progress breaks ties"
  },
  "held_out": {
-  "seeds": "9000000-9003999, evaluated once",
+  "seeds": "9000000-9003999 (endless)",
   "neural": {
+   "episodes": 4000,
+   "cleared": 914,
+   "clear_rate": 0.2285,
+   "wilson95": [
+    0.2158,
+    0.2418
+   ],
+   "ball_lost": 210,
+   "loss_rate": 0.0525,
+   "loss_wilson95": [
+    0.046,
+    0.0599
+   ],
+   "mean_progress": 0.8555,
+   "mean_clear_seconds": 133.55,
+   "by_levels": {
+    "1-5": 0.243,
+    "6-10": 0.192,
+    "11-15": 0.234,
+    "16-20": 0.245
+   }
+  },
+  "previous_neural": {
    "episodes": 4000,
    "cleared": 596,
    "clear_rate": 0.149,
-   "wilson95": [
-    0.1383,
-    0.1604
-   ],
    "ball_lost": 282,
-   "loss_rate": 0.0705,
-   "loss_wilson95": [
-    0.063,
-    0.0789
-   ],
-   "mean_progress": 0.8456,
-   "mean_clear_seconds": 138.48,
-   "by_levels": {
-    "1-5": 0.204,
-    "6-10": 0.114,
-    "11-15": 0.143,
-    "16-20": 0.135
-   }
+   "loss_rate": 0.0705
   },
   "autopilot": {
    "episodes": 4000,
@@ -80,7 +94,22 @@
     "16-20": 0.002
    }
   },
-  "ship_rule": "clean-clear rate beats the autopilot with non-overlapping Wilson intervals, ball-loss rate not worse with non-overlapping intervals, no level band worse: met. The ball-loss rates (7.05% vs 6.95%) overlap: no difference was demonstrated, which is not proof they are equal.",
+  "ship_rule": "replace the 1.0.0 player only if it clearly beats it: held-out clean clears 914 vs 596 (Wilson intervals [0.216,0.242] vs [0.138,0.160], non-overlapping), balls lost 210 vs 282, every level band better; campaign checks below better too; --player-test gates pass.",
   "progress_metric": "mean_progress is the share of the level's brick hit points removed"
+ },
+ "campaign": {
+  "seeds": "7000000-7000239: campaign level 1+k%24 at size (k/24)%10 of the evaluation sizes",
+  "keep_balls_240s": {
+   "neural": 142,
+   "previous_neural": 122,
+   "episodes": 240
+  },
+  "clean_180s": {
+   "neural": 89,
+   "neural_ball_lost": 3,
+   "previous_neural": 80,
+   "previous_ball_lost": 6,
+   "episodes": 240
+  }
  }
 }

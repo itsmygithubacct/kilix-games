@@ -259,6 +259,18 @@ static void open_pause(void)
     beep(0.35f, 1.0f);
 }
 
+void game_handle_pad(unsigned pressed)
+{
+    bool inPlay = G.state == GS_PLAYING || G.state == GS_BALL_LOST || G.state == GS_LEVEL_CLEAR;
+    if (pressed & PAD_UP) game_handle_key(KEY_UP);
+    if (pressed & PAD_DOWN) game_handle_key(KEY_DOWN);
+    if (pressed & PAD_LEFT) game_handle_key(KEY_LEFT);
+    if (pressed & PAD_RIGHT) game_handle_key(KEY_RIGHT);
+    if (pressed & (PAD_A | PAD_X)) game_handle_key(KEY_ENTER);
+    if ((pressed & PAD_B) && !inPlay) game_handle_key(KEY_ESC);
+    if (pressed & PAD_START) game_handle_key(inPlay ? 'p' : KEY_ENTER);
+}
+
 void game_handle_key(int key)
 {
     if (key >= 'A' && key <= 'Z') key += 'a' - 'A';

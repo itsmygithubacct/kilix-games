@@ -23,6 +23,7 @@ BLOB = ROOT / "assets" / "policy" / "brokeout-neural.kxpol"
 HEADER = ROOT / "src" / "neural_policy_blob.h"
 MANIFEST = ROOT / "docs" / "neural-policy-provenance.json"
 FEATURES, ACTIONS = 38, 9
+sys.dont_write_bytecode = True     # never leave __pycache__ in the SDK checkout
 sys.path.insert(0, str(KIT.parent))
 import kilix_policy  # noqa: E402
 

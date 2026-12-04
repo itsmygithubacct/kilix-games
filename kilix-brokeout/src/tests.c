@@ -3,9 +3,11 @@
  * and with G.headless set, so nothing is ever written to the player's
  * profile. */
 #include "kitty_brokeout.h"
+#include "kitty_input_posix.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 static int failures;
 
@@ -26,6 +28,145 @@ static void ticks(int n)
 }
 
 /* ---------- input ---------- */
+
+/* ---------- gamepad ---------- */
+
+#ifdef __linux__
+/* The Linux joystick record (linux/joystick.h's struct js_event), declared
+   here because that header pulls in linux/input.h, whose KEY_* macros would
+   replace the game's own KEY_* codes in this file. */
+struct test_js_event { uint32_t time; int16_t value; uint8_t type, number; };
+enum { JS_EVENT_BUTTON = 0x01, JS_EVENT_AXIS = 0x02, JS_EVENT_INIT = 0x80 };
+
+static void js_write(int fd, unsigned type, unsigned number, int value)
+{
+    struct test_js_event e = { 0u, (int16_t)value, (uint8_t)type, (uint8_t)number };
+    if (write(fd, &e, sizeof e) != (ssize_t)sizeof e) failures++;
+}
+#endif
+
+/* Drains the queue through the game's mapping; returns new presses. */
+static unsigned pad_drain(kittyin_gamepads *pads, PadMap *pad, unsigned *held, bool *disconnected)
+{
+    unsigned edge = 0u;
+    kittyin_gamepad_event ev;
+    kittyin_gamepads_poll(pads, 0);
+    while (kittyin_gamepads_next(pads, &ev)) {
+        if (ev.kind == KITTYIN_GAMEPAD_DISCONNECTED && disconnected) *disconnected = true;
+        edge |= pad_map_event(pad, (int)ev.kind, ev.control, ev.value, ev.initial);
+    }
+    return edge | pad_map_poll(pad, held);
+}
+
+/* A synthetic Linux joystick (struct js_event records on a pipe) through
+   kitty-input and the game's own mapping (term.c), then the mapped presses
+   through game_handle_pad. No hardware needed. */
+static void test_gamepad(void)
+{
+#ifdef __linux__
+    int fds[2];
+    if (pipe(fds) != 0) {
+        EXPECT(false, "gamepad: pipe for a synthetic joystick");
+        return;
+    }
+    kittyin_gamepads pads;
+    kittyin_gamepads_init(&pads);
+    /* never scan the real /dev/input from a test */
+    kittyin_gamepads_set_directory(&pads, "/nonexistent-kitty-brokeout-test");
+    PadMap pad = {0};
+    unsigned held = 0u, edge;
+    EXPECT(kittyin_gamepads_attach_fd(&pads, 0, fds[0], "test pad", 8, 12),
+           "gamepad: a synthetic joystick attaches");
+
+    /* state replayed at connection is not a press */
+    js_write(fds[1], JS_EVENT_BUTTON | JS_EVENT_INIT, 0, 1);
+    edge = pad_drain(&pads, &pad, &held, NULL);
+    EXPECT(edge == 0u && held == 0u, "gamepad: initial button state is not a press");
+
+    js_write(fds[1], JS_EVENT_BUTTON, 0, 1);
+    edge = pad_drain(&pads, &pad, &held, NULL);
+    EXPECT(edge == PAD_A && (held & PAD_A), "gamepad: button 0 presses A");
+    js_write(fds[1], JS_EVENT_BUTTON, 0, 1);
+    edge = pad_drain(&pads, &pad, &held, NULL);
+    EXPECT(edge == 0u && (held & PAD_A), "gamepad: a held A presses only once");
+    js_write(fds[1], JS_EVENT_BUTTON, 0, 0);
+    js_write(fds[1], JS_EVENT_BUTTON, 1, 1);
+    js_write(fds[1], JS_EVENT_BUTTON, 2, 1);
+    edge = pad_drain(&pads, &pad, &held, NULL);
+    EXPECT(edge == (PAD_B | PAD_X) && held == (PAD_B | PAD_X),
+           "gamepad: buttons 1 and 2 are B and X; A released");
+    js_write(fds[1], JS_EVENT_BUTTON, 1, 0);
+    js_write(fds[1], JS_EVENT_BUTTON, 2, 0);
+    js_write(fds[1], JS_EVENT_BUTTON, 7, 1);
+    edge = pad_drain(&pads, &pad, &held, NULL);
+    EXPECT(edge == PAD_START, "gamepad: button 7 is Start");
+    js_write(fds[1], JS_EVENT_BUTTON, 7, 0);
+    js_write(fds[1], JS_EVENT_BUTTON, 9, 1);
+    edge = pad_drain(&pads, &pad, &held, NULL);
+    EXPECT(edge == PAD_START, "gamepad: button 9 is Start on other layouts");
+    js_write(fds[1], JS_EVENT_BUTTON, 9, 0);
+    js_write(fds[1], JS_EVENT_BUTTON, 5, 1);
+    edge = pad_drain(&pads, &pad, &held, NULL);
+    EXPECT(edge == 0u && held == 0u, "gamepad: unmapped buttons do nothing");
+    js_write(fds[1], JS_EVENT_BUTTON, 5, 0);
+
+    /* left stick: a direction press on the edge, then held */
+    js_write(fds[1], JS_EVENT_AXIS, 0, -32767);
+    edge = pad_drain(&pads, &pad, &held, NULL);
+    EXPECT(edge == PAD_LEFT && (held & PAD_LEFT) && pad.axisX < -PAD_MOVE_THRESHOLD,
+           "gamepad: stick left presses LEFT and moves the paddle");
+    edge = pad_drain(&pads, &pad, &held, NULL);
+    EXPECT(edge == 0u && (held & PAD_LEFT), "gamepad: a held stick presses only once");
+    js_write(fds[1], JS_EVENT_AXIS, 0, 8000);
+    edge = pad_drain(&pads, &pad, &held, NULL);
+    EXPECT(edge == 0u && held == 0u && pad.axisX < PAD_MOVE_THRESHOLD,
+           "gamepad: a small stick tilt stays in the dead zone");
+    js_write(fds[1], JS_EVENT_AXIS, 0, 0);
+    js_write(fds[1], JS_EVENT_AXIS, 1, -32767);
+    edge = pad_drain(&pads, &pad, &held, NULL);
+    EXPECT(edge == PAD_UP, "gamepad: stick up presses UP");
+    js_write(fds[1], JS_EVENT_AXIS, 1, 0);
+    js_write(fds[1], JS_EVENT_AXIS, 7, 32767);
+    edge = pad_drain(&pads, &pad, &held, NULL);
+    EXPECT(edge == PAD_DOWN, "gamepad: d-pad axis 7 presses DOWN");
+    js_write(fds[1], JS_EVENT_AXIS, 7, 0);
+    js_write(fds[1], JS_EVENT_AXIS, 6, 32767);
+    edge = pad_drain(&pads, &pad, &held, NULL);
+    EXPECT(edge == PAD_RIGHT && pad.axisX > PAD_MOVE_THRESHOLD,
+           "gamepad: d-pad axis 6 presses RIGHT and moves the paddle");
+
+    /* unplugging releases everything */
+    js_write(fds[1], JS_EVENT_BUTTON, 0, 1);
+    (void)pad_drain(&pads, &pad, &held, NULL);
+    close(fds[1]);
+    bool gone = false;
+    edge = pad_drain(&pads, &pad, &held, &gone);
+    EXPECT(gone && held == 0u && pad.axisX == 0 && pad.axisY == 0,
+           "gamepad: a disconnect releases held buttons and axes");
+    kittyin_gamepads_close(&pads);
+
+    /* the mapped presses drive menus and play */
+    fresh(1000, 640, 1337);
+    int row = G.menuRow;
+    game_handle_pad(PAD_DOWN);
+    EXPECT(G.state == GS_TITLE && G.menuRow != row, "gamepad: DOWN moves the title menu");
+    game_handle_pad(PAD_UP);
+    EXPECT(G.menuRow == row, "gamepad: UP moves it back");
+    game_handle_pad(PAD_B);
+    EXPECT(G.state == GS_TITLE, "gamepad: B on the title does not leave it");
+    G.settings.mode = MODE_ENDLESS;
+    game_start_run();
+    ticks(2);
+    EXPECT(G.balls[0].attached, "gamepad: the ball rests before A");
+    game_handle_pad(PAD_A);
+    EXPECT(!G.balls[0].attached, "gamepad: A launches the ball");
+    game_handle_pad(PAD_B);
+    EXPECT(G.state == GS_PLAYING, "gamepad: B in play does nothing");
+    game_handle_pad(PAD_START);
+    EXPECT(G.state == GS_PAUSED, "gamepad: Start pauses");
+    game_shutdown();
+#endif
+}
 
 int tests_input(void)
 {
@@ -99,6 +240,7 @@ int tests_input(void)
     EXPECT(G.launchAngle == aim, "the wheel only aims while a ball rests");
 
     game_shutdown();
+    test_gamepad();
     return failures ? 1 : 0;
 }
 
@@ -353,7 +495,7 @@ int tests_player(void)
     }
     printf("player-test: the neural player cleared %d of %d campaign levels (4 min each)\n",
            cleared, CAMPAIGN_LEVELS);
-    EXPECT(cleared >= CAMPAIGN_LEVELS / 2, "the neural player clears most campaign levels");
+    EXPECT(cleared >= 16, "the neural player clears at least 16 of the 24 campaign levels");
     return failures ? 1 : 0;
 }
 

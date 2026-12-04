@@ -64,7 +64,7 @@ check-policy:
 # tests/sentinel_coverage.py swaps in wrappers that tamper with the store to
 # prove this recipe catches it.
 GAME ?= ./$(BIN)
-RENDER_FIXTURES = 21
+RENDER_FIXTURES = 23
 sentinel: $(BIN)
 	@set -eu; store=$$(mktemp -d); dir=$$(mktemp -d); \
 	trap 'rm -rf "$$store" "$$dir"' EXIT HUP INT TERM; \

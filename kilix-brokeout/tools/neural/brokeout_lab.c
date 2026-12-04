@@ -11,6 +11,15 @@
  *   brokeout-lab --train OUTDIR [--hidden H] [--gens G] [--pop P] [--batch E]
  *                [--sigma S] [--lr L] [--workers W] [--init F.raw]
  *                [--train-seconds T] [--select-seed S]
+ *                [--init-blob F.kxpol] [--campaign-mix P]
+ * Campaign levels (the 24 designed levels, Normal difficulty):
+ *   --campaign 1          evaluate on them: episode k plays campaign level
+ *                         1 + k % 24 at size (k / 24) % 10
+ *   --keep-balls 1        evaluation only: 99 lives, a lost ball does not end
+ *                         the episode (as `--player-test`'s campaign check)
+ *   --campaign-mix P      training: share P of episodes are campaign levels;
+ *                         selection then adds the campaign clear rate on
+ *                         seeds 6000000+ (240 episodes) to the endless one
  *
  * Episode k of a range starting at seed S: seed S+k, level 1 + (k/10) % 20,
  * terminal size k % 10 of `sizes` (training draws any landscape size and a
@@ -127,6 +136,11 @@ static int fixed_w, fixed_h;             /* --size WxH overrides the size cycle 
 static bool training;                    /* training: size and level from the seed */
 static float eval_seconds = 180.0f, train_seconds = 60.0f;
 static float loss_penalty = 0.5f;        /* --loss-penalty: reward cost of a lost ball */
+static bool campaign_eval;               /* --campaign: evaluate on the designed levels */
+static bool keep_balls;                  /* --keep-balls: 99 lives, play on after a loss */
+static float campaign_mix;               /* --campaign-mix: training share of campaign levels */
+#define CAMPAIGN_SELECT_SEED 6000000u
+#define CAMPAIGN_SELECT_EPISODES (CAMPAIGN_LEVELS * 10)
 
 static uint32_t mix32(uint32_t h)
 {
@@ -137,12 +151,23 @@ static uint32_t mix32(uint32_t h)
 static void start_episode(unsigned seed, int k)
 {
     int w, h, level;
+    bool campaign = false;
     if (training) {
         uint32_t r = mix32(seed * 2654435761u ^ 0x9e3779b9u);
         w = 640 + (int)(r % 3201u);
         h = 400 + (int)((r >> 12) % 1761u);
         if (w < h) w = h;
         level = 1 + (int)(mix32(r) % LEVELS);
+        uint32_t c = mix32(r ^ 0xc3a5c85cu);
+        if (campaign_mix > 0.0f && (float)(c % 10000u) < campaign_mix * 10000.0f) {
+            campaign = true;
+            level = 1 + (int)(mix32(c) % CAMPAIGN_LEVELS);
+        }
+    } else if (campaign_eval) {
+        campaign = true;
+        level = 1 + k % CAMPAIGN_LEVELS;
+        w = sizes[(k / CAMPAIGN_LEVELS) % SIZES][0];
+        h = sizes[(k / CAMPAIGN_LEVELS) % SIZES][1];
     } else {
         w = sizes[k % SIZES][0];
         h = sizes[k % SIZES][1];
@@ -151,7 +176,17 @@ static void start_episode(unsigned seed, int k)
     if (fixed_w > 0) { w = fixed_w; h = fixed_h; }
     game_init(w, h, seed);
     G.headless = true;
-    game_start_level(level);
+    if (!campaign) {
+        game_start_level(level);
+        return;
+    }
+    /* the way --player-test reaches a campaign level */
+    G.settings.mode = MODE_CAMPAIGN;
+    G.settings.difficulty = DIFF_NORMAL;
+    game_start_run();
+    G.level = level - 1;
+    game_force_level_clear();
+    game_advance_level();
 }
 
 static float hit_points(void)
@@ -204,6 +239,7 @@ static Episode run_episode(int pilot, const Net *net, unsigned seed, int k, floa
     start_episode(seed, k);
     e.level = G.level;
     float start = fmaxf(hit_points(), 1.0f);
+    if (keep_balls && !training) G.lives = 99;
     int lives = G.lives, limit = (int)(seconds * 60.0f), t = 0;
     for (; t < limit; t++) {
         if (G.state == GS_PLAYING || G.state == GS_BALL_LOST) {
@@ -226,6 +262,7 @@ static Episode run_episode(int pilot, const Net *net, unsigned seed, int k, floa
         }
         game_tick();
         if (G.state == GS_LEVEL_CLEAR) { e.outcome = 0; t++; break; }
+        if (keep_balls && !training) continue;
         if (G.lives < lives || G.state == GS_GAMEOVER) { e.outcome = 1; t++; break; }
     }
     e.ticks = t;
@@ -329,7 +366,8 @@ static Summary evaluate(int pilot, const Net *net, unsigned seed, int episodes, 
     Summary s = { 0 };
     for (int k = 0; k < episodes; k++) {
         float *e = r + 5 * k;
-        int o = (int)e[0], level = (int)e[1], band = (level - 1) / 5;
+        int o = (int)e[0], level = (int)e[1];
+        int band = campaign_eval ? (level - 1) / LEVELS_PER_ZONE : (level - 1) / 5;
         if (band > 3) band = 3;
         s.n++;
         s.cleared += o == 0;
@@ -370,10 +408,11 @@ static void print_summary(FILE *f, const char *pilot, unsigned seed, const Summa
             lo, hi, s->lost, s->n ? (double)s->lost / s->n : 0.0, llo, lhi, s->timeout,
             s->n ? s->progress / s->n : 0.0, s->cleared ? s->clear_seconds / s->cleared : 0.0);
     static const char *bands[4] = { "1-5", "6-10", "11-15", "16-20" };
-    for (int b = 0; b < 4; b++) {
+    static const char *zones[4] = { "zone1", "zone2", "zone3", "-" };
+    for (int b = 0; b < (campaign_eval ? 3 : 4); b++) {
         wilson(s->band_clear[b], s->band_n[b], &lo, &hi);
         fprintf(f, "%s\"%s\":{\"n\":%d,\"cleared\":%d,\"rate\":%.4f,\"wilson95\":[%.4f,%.4f]}",
-                b ? "," : "", bands[b], s->band_n[b], s->band_clear[b],
+                b ? "," : "", campaign_eval ? zones[b] : bands[b], s->band_n[b], s->band_clear[b],
                 s->band_n[b] ? (double)s->band_clear[b] / s->band_n[b] : 0.0, lo, hi);
     }
     fprintf(f, "}}\n");
@@ -458,8 +497,10 @@ static void init_params(Net *n, uint64_t seed)
 
 static unsigned select_seed = SELECT_SEED;
 
+static bool load_blob(kilix_policy *policy, const char *path);
+
 static int train(const char *outdir, int hidden, int gens, int pop, int batch, float sigma,
-                 float lr, int workers, const char *init)
+                 float lr, int workers, const char *init, const char *init_blob)
 {
     if (mkdir(outdir, 0755) != 0 && errno != EEXIST) { perror(outdir); return 1; }
     char path[1024];
@@ -467,6 +508,16 @@ static int train(const char *outdir, int hidden, int gens, int pop, int batch, f
     net_alloc(&base, hidden);
     if (init) {
         if (!net_read(&base, init)) { fprintf(stderr, "cannot read %s\n", init); return 1; }
+    } else if (init_blob) {
+        kilix_policy shipped;
+        if (!load_blob(&shipped, init_blob)) return 1;
+        if (shipped.layer_count != 3 || shipped.widths[1] != (uint32_t)hidden ||
+            shipped.widths[2] != (uint32_t)hidden || shipped.parameter_count != base.count) {
+            fprintf(stderr, "%s is not a %d-%d-%d-%d network\n", init_blob, POLICY_FEATURES,
+                    hidden, hidden, POLICY_ACTIONS);
+            return 1;
+        }
+        memcpy(base.params, shipped.parameters, sizeof(float) * base.count);
     } else {
         init_params(&base, 12345);
     }
@@ -517,6 +568,17 @@ static int train(const char *outdir, int hidden, int gens, int pop, int batch, f
             double score = rate + 1e-3 * s.progress / s.n;
             fprintf(log, ",\"select_clear\":%.4f,\"select_loss\":%.4f,\"select_progress\":%.4f",
                     rate, loss, s.progress / s.n);
+            double crate = 0.0;
+            if (campaign_mix > 0.0f) {
+                campaign_eval = true;
+                Summary cs = evaluate(P_NEURAL, &base, CAMPAIGN_SELECT_SEED, CAMPAIGN_SELECT_EPISODES,
+                                      workers, NULL);
+                campaign_eval = false;
+                crate = (double)cs.cleared / cs.n;
+                score += crate;
+                fprintf(log, ",\"campaign_clear\":%.4f,\"campaign_loss\":%.4f", crate,
+                        (double)cs.lost / cs.n);
+            }
             snprintf(path, sizeof path, "%s/gen%05d.raw", outdir, g);
             net_write(&base, path);
             if (score > best) {
@@ -526,20 +588,38 @@ static int train(const char *outdir, int hidden, int gens, int pop, int batch, f
                 snprintf(path, sizeof path, "%s/best.txt", outdir);
                 FILE *b = fopen(path, "w");
                 if (b) {
-                    fprintf(b, "gen %d hidden %d select_clear %.4f select_loss %.4f select_progress %.4f\n",
-                            g, hidden, rate, loss, s.progress / s.n);
+                    fprintf(b, "gen %d hidden %d select_clear %.4f select_loss %.4f select_progress %.4f "
+                            "campaign_clear %.4f\n", g, hidden, rate, loss, s.progress / s.n, crate);
                     fclose(b);
                 }
             }
-            fprintf(stderr, "gen %d fitness %.3f train-clear %.3f select clear %.4f loss %.4f progress %.3f %lds\n",
-                    g, mean_fit / pop, mean_clear / pop, rate, loss, s.progress / s.n,
-                    (long)(time(NULL) - t0));
+            fprintf(stderr, "gen %d fitness %.3f train-clear %.3f select clear %.4f loss %.4f progress %.3f "
+                    "campaign %.4f %lds\n", g, mean_fit / pop, mean_clear / pop, rate, loss,
+                    s.progress / s.n, crate, (long)(time(NULL) - t0));
         }
         fprintf(log, "}\n");
         fflush(log);
     }
     fclose(log);
     return 0;
+}
+
+/* Loads a KXPOLICY blob (kept in a static buffer the policy points into). */
+static bool load_blob(kilix_policy *policy, const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) { perror(path); return false; }
+    static uint8_t buf[1 << 20];
+    size_t size = fread(buf, 1, sizeof buf, f);
+    fclose(f);
+    kilix_policy_status st = kilix_policy_load(policy, buf, size);
+    if (st != KILIX_POLICY_OK) { fprintf(stderr, "blob: %s\n", kilix_policy_status_string(st)); return false; }
+    if (kilix_policy_input_count(policy) != POLICY_FEATURES ||
+        kilix_policy_output_count(policy) != POLICY_ACTIONS) {
+        fprintf(stderr, "blob shape does not match the game\n");
+        return false;
+    }
+    return true;
 }
 
 int main(int argc, char **argv)
@@ -549,6 +629,7 @@ int main(int argc, char **argv)
     float sigma = 0.05f, lr = 0.02f;
     unsigned seed = 1;
     const char *weights = NULL, *blob = NULL, *train_dir = NULL, *jsonl = NULL, *init = NULL;
+    const char *init_blob = NULL;
     for (int i = 1; i + 1 < argc; i += 2) {
         const char *a = argv[i], *v = argv[i + 1];
         if (!strcmp(a, "--pilot")) pilot = !strcmp(v, "neural") ? P_NEURAL : !strcmp(v, "aimer") ? P_AIMER : P_AUTOPILOT;
@@ -566,6 +647,10 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--jsonl")) jsonl = v;
         else if (!strcmp(a, "--train")) train_dir = v;
         else if (!strcmp(a, "--init")) init = v;
+        else if (!strcmp(a, "--init-blob")) init_blob = v;
+        else if (!strcmp(a, "--campaign")) campaign_eval = atoi(v) != 0;
+        else if (!strcmp(a, "--keep-balls")) keep_balls = atoi(v) != 0;
+        else if (!strcmp(a, "--campaign-mix")) campaign_mix = strtof(v, NULL);
         else if (!strcmp(a, "--gens")) gens = atoi(v);
         else if (!strcmp(a, "--pop")) pop = atoi(v) & ~1;
         else if (!strcmp(a, "--batch")) batch = atoi(v);
@@ -588,23 +673,15 @@ int main(int argc, char **argv)
     if (!mkdtemp(scratch)) { perror("mkdtemp"); return 1; }
     setenv("XDG_DATA_HOME", scratch, 1);
     setenv("XDG_STATE_HOME", scratch, 1);
-    if (train_dir) return train(train_dir, hidden, gens, pop, batch, sigma, lr, workers, init);
+    if (train_dir) {
+        campaign_eval = false;
+        return train(train_dir, hidden, gens, pop, batch, sigma, lr, workers, init, init_blob);
+    }
 
     Net net = { 0 };
     if (pilot == P_NEURAL) {
         if (blob) {
-            FILE *f = fopen(blob, "rb");
-            if (!f) { perror(blob); return 1; }
-            static uint8_t buf[1 << 20];
-            size_t size = fread(buf, 1, sizeof buf, f);
-            fclose(f);
-            kilix_policy_status st = kilix_policy_load(&net.policy, buf, size);
-            if (st != KILIX_POLICY_OK) { fprintf(stderr, "blob: %s\n", kilix_policy_status_string(st)); return 1; }
-            if (kilix_policy_input_count(&net.policy) != POLICY_FEATURES ||
-                kilix_policy_output_count(&net.policy) != POLICY_ACTIONS) {
-                fprintf(stderr, "blob shape does not match the game\n");
-                return 1;
-            }
+            if (!load_blob(&net.policy, blob)) return 1;
         } else {
             net_alloc(&net, hidden);
             if (!weights || !net_read(&net, weights)) { fprintf(stderr, "need --weights (hidden %d) or --blob\n", hidden); return 1; }
