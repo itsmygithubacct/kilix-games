@@ -788,6 +788,58 @@ static bool snapshot(const char *dir, const char *name)
     return true;
 }
 
+/* Motion fixtures: four steps of a wing beat with the lava hand grabbing and a
+ * vent erupting, a hornet attack dive over a rising hand and a vent warning,
+ * and a hornet caught halfway through a turn. */
+static bool render_motion_frames(const char *dir)
+{
+    render_resize(960, 540);
+    G.mode = CREW;
+    G.state = GS_PLAYING;
+    G.flash = G.shake = 0;
+    G.message_timer = 0;
+    G.wave = 5;
+    G.lives = G.partner_lives = 3;
+    G.player.active = false;
+    G.partner.active = false;
+    memset(G.enemies, 0, sizeof G.enemies);
+    memset(G.eggs, 0, sizeof G.eggs);
+    memset(G.particles, 0, sizeof G.particles);
+    G.enemies[0] = (Enemy){ .type = EN_DART, .rider = { .x = 120, .y = 60, .prev_y = 60,
+                            .dir = 1, .active = true } };
+    G.enemies[1] = (Enemy){ .type = EN_SENTINEL, .rider = { .x = 196, .y = 44, .prev_y = 44,
+                            .dir = -1, .active = true } };
+    G.lava_troll_x = 250;
+    G.vent_x = 70;
+    static const char *const flap[] = {
+        "render_fx_flap1.ppm", "render_fx_flap2.ppm", "render_fx_flap3.ppm", "render_fx_flap4.ppm"
+    };
+    for (int i = 0; i < 4; i++) {
+        G.scene_time = 20.0f + i * .024f;
+        G.lava_troll_phase = 1.3f + i * .024f;
+        G.vent_clock = 6.4f + i * .024f;
+        if (!snapshot(dir, flap[i])) return false;
+    }
+    G.scene_time = 23.5f;
+    G.lava_troll_phase = .55f;
+    G.vent_clock = 5.4f;
+    G.enemies[0].rider.vy = 60;
+    G.enemies[0].rider.y = 96;
+    if (!snapshot(dir, "render_fx_dive.ppm")) return false;
+    G.enemies[0].rider.vy = 0;
+    G.enemies[0].rider.y = 60;
+    G.scene_time = 24.0f;
+    if (!snapshot(dir, "render_fx_turn_start.ppm.tmp")) return false;
+    G.enemies[0].rider.dir = -1;
+    G.scene_time = 24.016f;
+    if (!snapshot(dir, "render_fx_turn_start.ppm.tmp")) return false;
+    G.scene_time = 24.085f;
+    if (!snapshot(dir, "render_fx_turn.ppm")) return false;
+    char path[1024];
+    snprintf(path, sizeof path, "%s/render_fx_turn_start.ppm.tmp", dir);
+    return remove(path) == 0;
+}
+
 static int render_test(unsigned seed)
 {
     const char *requested = getenv("JOUSTIX_RENDER_DIR");
@@ -871,8 +923,9 @@ static int render_test(unsigned seed)
     render_resize(640, 480);
     G.state = GS_SETTINGS;
     if (!snapshot(dir, "render_compact.ppm")) return 1;
+    if (!render_motion_frames(dir)) return 1;
     render_shutdown();
-    printf("wrote ten scene snapshots under %s\n", dir);
+    printf("wrote sixteen scene snapshots under %s\n", dir);
     return 0;
 }
 

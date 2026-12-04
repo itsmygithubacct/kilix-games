@@ -63,7 +63,7 @@ JOUSTIX_RENDER_DIR=build/scenes ./joustix --render-test 7
 ./joustix --sound-test
 ```
 
-The render test writes ten PPM scenes, including both results screens and a letterboxed settings screen. The neural pilot regression flies 600 waves with each pilot. The original network’s training set and historical evaluation are documented in the [neural lab](tools/neural/README.md).
+The render test writes sixteen PPM scenes, including both results screens, a letterboxed settings screen and six motion fixtures (four steps of a wing beat with the lava hand grabbing and a vent erupting, a barbwing attack dive over a vent warning, and a barbwing mid-turn). `python3 tools/audio-levels.py measure` prints every cue's loudness against the plan in `docs/audio-levels.json`. The neural pilot regression flies 600 waves with each pilot. The original network’s training set and historical evaluation are documented in the [neural lab](tools/neural/README.md).
 
 `JOUSTIX_ASSETS` overrides asset discovery. `JOUSTIX_SKIP_PROBE=1` bypasses the graphics query for terminals already known to support it.
 

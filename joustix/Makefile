@@ -64,7 +64,7 @@ test: $(BIN) validate-assets validate-audio check-policy test-cli test-profile
 	trap 'find "$$render_dir" -depth -delete' EXIT HUP INT TERM; \
 	JOUSTIX_RENDER_DIR="$$render_dir" ./$(BIN) --render-test 7; \
 	set -- "$$render_dir"/render_*.ppm; \
-	[ "$$#" -eq 10 ]; \
+	[ "$$#" -eq 16 ]; \
 	for image do [ -s "$$image" ]; done
 
 test-profile: src/profile.o tests/profile.c
