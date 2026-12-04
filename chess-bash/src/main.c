@@ -699,6 +699,16 @@ static int render_test(unsigned seed)
     DUMP_RENDER("render_blue_side.ppm");
     G.human_white = true;
 
+    /* captured trays with a midgame's worth of prisoners at 1000x640 */
+    game_start(MODE_HUMAN_HUMAN);
+    memcpy(G.captured[SIDE_WHITE], "ppppnbrq", 8);
+    G.captured_count[SIDE_WHITE] = 8;
+    memcpy(G.captured[SIDE_BLACK], "PPPNBR", 6);
+    G.captured_count[SIDE_BLACK] = 6;
+    G.fade_t = 0;
+    render_frame();
+    DUMP_RENDER("render_trays.ppm");
+
     /* fool's mate for the finale */
     game_start(MODE_HUMAN_HUMAN);
     const char *fools[] = { "f2f3", "e7e5", "g2g4", "d8h4" };

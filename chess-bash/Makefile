@@ -87,7 +87,7 @@ test: $(BIN) $(ENGINE_LIFECYCLE_TEST) validate-assets test-cli
 	(cd "$$render_dir" && CHESS_BASH_RENDER_DIR="$$render_dir" \
 		"$(CURDIR)/$(BIN)" --render-test 42); \
 	set -- "$$render_dir"/render_*.ppm; \
-	[ "$$#" -eq 34 ]; \
+	[ "$$#" -eq 35 ]; \
 	for image do [ -s "$$image" ]; done
 
 test-cli: $(BIN)
