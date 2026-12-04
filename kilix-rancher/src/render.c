@@ -157,6 +157,11 @@ bool render_output_to_logical(int ox, int oy, int *lx, int *ly)
     return gfx_output_to_logical(ox, oy, lx, ly);
 }
 
+void render_logical_to_output(int lx, int ly, int *ox, int *oy)
+{
+    gfx_logical_to_output(lx, ly, ox, oy);
+}
+
 /* ---- shared widgets ------------------------------------------------------ */
 
 uint32_t season_grade(void)

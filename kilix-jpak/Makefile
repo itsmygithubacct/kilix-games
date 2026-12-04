@@ -91,6 +91,8 @@ test-cli: $(BIN)
 	check --rules-test extra; \
 	check --input-test extra; \
 	check --sound-test extra; \
+	check --bot-report 1 extra; \
+	check --bot-report bad; \
 	check --version extra; \
 	check --bogus-option; \
 	echo "PASS test-cli"
@@ -116,6 +118,7 @@ sanitize:
 		LDFLAGS='-fsanitize=address,undefined'
 	./$(BIN) --rules-test
 	./$(BIN) --input-test
+	./$(BIN) --sound-test
 	./$(BIN) --selftest 9 2400
 	@render_dir=$$(mktemp -d); \
 	trap 'rm -r "$$render_dir"' EXIT HUP INT TERM; \

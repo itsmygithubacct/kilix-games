@@ -9,7 +9,7 @@ kilix-jpak \- side-scrolling jetpack platformer for Kitty-protocol terminals
 .RI --selftest " [seed] [ticks]"
 .br
 .B kilix-jpak
-.RI { --rules-test | --input-test | --render-test " [seed]" | --sound-test | --dump-campaign }
+.RI { --rules-test | --input-test | --render-test " [seed]" | --sound-test | --bot-report " [seed]" | --dump-campaign }
 .br
 .B kilix-jpak
 .BI --dump-level " N"
@@ -35,6 +35,8 @@ times, records and settings are saved in the user data directory.
 .PP
 When the title screen is idle, an attract demo plays a stage with the
 same planner that the tests use to prove every stage can be finished.
+The demo times each move against the lifts and laser gates before it
+jumps.
 .SH CONTROLS
 .TP
 .B Left, A / Right, D
@@ -81,7 +83,8 @@ check invariants on every tick, and require both runs to match.
 .TP
 .B --rules-test
 Check physics, enemies, guardians, scoring, progress, the profile format
-and the reachability of every exit, relic and beacon in all 20 stages.
+and the reachability of every exit, relic and beacon in all 20 stages,
+then replay the stages with lifts or laser gates with real timing.
 .TP
 .B --input-test
 Check menus, held and press-only keys, pause, gamepad and mouse routing.
@@ -92,7 +95,14 @@ Write PPM screenshots of every screen to
 (default: the current directory).
 .TP
 .B --sound-test
-Synthesize every sound and music loop and check that none is silent.
+Synthesize every sound and music track and check that none is silent,
+that each track is at least 45 seconds long and that all sit in the same
+loudness band.
+.TP
+.BI --bot-report " [seed]"
+Let the demo bot play every stage on its own and print, per stage, the
+clear time, tumbles, hurts, laser burns and the tightest start window its
+route needed on stages with lifts or laser gates.
 .TP
 .B --dump-campaign
 Print a table of the stages with their contents and reachability.

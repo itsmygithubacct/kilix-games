@@ -55,8 +55,9 @@ check-policy:
 
 test: test-python test-graphical
 
+# The curses edition's unittest modules, run side by side (tools/run_tests.py).
 test-python: check-policy
-	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m unittest discover -s tests -t .
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/run_tests.py
 
 test-graphical: $(BIN)
 	./$(BIN) --version

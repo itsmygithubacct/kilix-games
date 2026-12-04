@@ -2,7 +2,8 @@
 
 All project-specific runtime art is original to Kilix Rancher and is distributed
 under the repository's MIT License to the extent applicable. The generated
-sound effects have the separate bundled-game exception described below. No
+sound effects have the separate bundled-game exception described below (the
+six procedural event cues do not; they are MIT like the code). No
 assets, names, characters or layouts from any commercial game are included.
 
 Every generated image is recorded below or, for the 1.0 additions, in
@@ -102,7 +103,7 @@ Avoid: colosseum realism, gore, weapons, dark horror mood, busy central detail, 
 
 ## Runtime audio assets
 
-The 23 WAV files under `assets/sfx/` form six no-immediate-repeat banks: warm
+The original 23 WAV files under `assets/sfx/` form six no-immediate-repeat banks: warm
 wooden menu movement and confirmation, a rising training action, padded
 creature battle hits, a cheerful victory flourish, and a gentle setback cue.
 They were generated specifically for Kilix Rancher with ElevenLabs Text to
@@ -132,6 +133,34 @@ Terms](https://elevenlabs.io/sound-effects-terms), and [Prohibited Use
 Policy](https://elevenlabs.io/use-policy). Exact prompts, source/final hashes,
 selection metrics, and mastering settings are in
 [`docs/audio-provenance.json`](../docs/audio-provenance.json).
+
+### Procedural event cues (added after 1.0.0)
+
+Six more WAVs give four battle and life events their own sound: a parry
+(`parry.wav`, `parry_v02.wav`), a stagger or broken wind-up (`stagger.wav`,
+`stagger_v02.wav`), sweeping a seasonal cup (`cup_win.wav`) and a retiree
+taking a place in the Hall of Embers (`hall_entry.wav`). Unlike the bank
+above, these were synthesized from scratch by
+[`tools/generate_cues.py`](../tools/generate_cues.py) (Python standard
+library only: sine partials, envelopes, a seeded xorshift noise source and a
+look-ahead peak limiter). No samples, recordings, generative-audio services or
+third-party audio were used, so these six files are original project work
+under the repository's MIT License, without the bundled-game exception.
+
+They are mastered to sit with the existing cues: parry and stagger match the
+hit bank (whole-file RMS about -18 dBFS, peaks -9.2 dBFS), the two fanfares
+match the victory cue's loudness over their longer length (peaks -7.2 dBFS).
+Mono 44.1 kHz signed 16-bit PCM. `make audio-cues` rewrites them; the same
+Python on the same platform writes identical bytes.
+
+| File | SHA-256 |
+|---|---|
+| `assets/sfx/parry.wav` | `101515121f40f8480341fd46aa87d1a5ce26c141c587b563244f66e80125a281` |
+| `assets/sfx/parry_v02.wav` | `767db3eef847002bd0a54b3abcd951efa8e8b363e6ccc675dcd6eea6f727cd44` |
+| `assets/sfx/stagger.wav` | `cd9acb874ac13c2ecf423197d2ebbffe5ff16d8d444ca2d872920abe3d02b962` |
+| `assets/sfx/stagger_v02.wav` | `4e4554e0ac3d2dc1747998f38a1f8120153bee392298c15f9be9b38ae77dd8d8` |
+| `assets/sfx/cup_win.wav` | `3c4d81423f824a0cb6f81688bc6990f06febe9f6fe45d34e300f38f5d13d8870` |
+| `assets/sfx/hall_entry.wav` | `b2b9b405953c9956fcf0dc1bcc7e6c095ceaa57a3e7a1fc3fc094ef673035ad7` |
 
 ## Code provenance
 

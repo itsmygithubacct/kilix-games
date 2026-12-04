@@ -251,7 +251,7 @@ static void draw_menu(const Game *g, Screen *s)
         text(s, left + MENU_W - 2 - text_width(shown), y, shown,
              selected ? COLOR_SELECT : color, true, selected);
     }
-    centered(s, s->h - 1, "↑↓ select   ←→ change   enter choose", COLOR_DIM, false);
+    centered(s, s->h - 1, "↑↓ select  ←→ change  enter choose  q quit", COLOR_DIM, false);
 }
 
 void render(const Game *g, Screen *s, int w, int h)
@@ -280,10 +280,10 @@ void render(const Game *g, Screen *s, int w, int h)
 
     if (g->screen == SCREEN_PAUSE) {
         draw_bar(s, pause_items, PAUSE_ROWS, g->pause_row);
-        centered(s, s->h - 1, "↑↓ select   enter choose   esc resume", COLOR_DIM, false);
+        centered(s, s->h - 1, "↑↓ select  enter choose  esc resume  q quit", COLOR_DIM, false);
     } else if (g->screen == SCREEN_OVER) {
         draw_bar(s, over_items, OVER_ROWS, g->over_row);
-        centered(s, s->h - 1, "↑↓ select   enter choose   esc main menu", COLOR_DIM, false);
+        centered(s, s->h - 1, "↑↓ select  enter choose  esc menu  q quit", COLOR_DIM, false);
     } else {
         centered(s, s->h - 1, "arrows move  enter place  1-9 numpad  ? hint  esc menu",
                  COLOR_DIM, false);

@@ -31,9 +31,21 @@ static void autosave(void)
         game_save();
 }
 
+/* Cues requested by the rules, counted even when headless so the selftest
+ * can prove each event fires its cue. */
+static int sound_counts[SFX_COUNT];
+
+int game_sound_count(SoundId sound)
+{
+    return (int)sound >= 0 && sound < SFX_COUNT ? sound_counts[sound] : 0;
+}
+
 void play_sound(SoundId sound)
 {
-    if (G.sound_on && !G.headless && !G.demo_active)
+    if (!G.sound_on || G.demo_active || (int)sound < 0 || sound >= SFX_COUNT)
+        return;
+    sound_counts[sound]++;
+    if (!G.headless)
         sound_play(sound);
 }
 
@@ -207,6 +219,7 @@ void game_init(unsigned seed, bool fresh)
     G.sound_on = true;
     G.first_visit = true;
     G.battle.opponent = -1;
+    memset(sound_counts, 0, sizeof sound_counts);
     G.last_hall_rank = -1;
     G.mouse_x = G.mouse_y = -1;
     default_settings(&G.settings);
@@ -814,7 +827,7 @@ void continue_week_flow(void)
         life_retire(0);
         begin_event(EVENT_RETIREMENT, "A Well-Earned Rest", detail);
         G.event.success = true;
-        play_sound(SFX_WIN);
+        play_sound(G.last_hall_rank >= 0 ? SFX_HALL_ENTRY : SFX_WIN);
         return;
     }
     if (present_rent_event())

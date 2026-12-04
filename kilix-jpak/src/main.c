@@ -19,6 +19,7 @@ int tests_render(uint32_t seed);
 int tests_sound(void);
 int tests_dump_campaign(void);
 int tests_dump_level(int one_based);
+int tests_bot_report(uint32_t seed);
 
 static double now_ms(void)
 {
@@ -224,7 +225,7 @@ static int usage(void)
            "usage: kilix-jpak [--level N] [--selftest [seed] [ticks]]\n"
            "                  [--rules-test] [--input-test]\n"
            "                  [--render-test [seed]] [--sound-test]\n"
-           "                  [--dump-campaign] [--dump-level N]\n"
+           "                  [--dump-campaign] [--dump-level N] [--bot-report [seed]]\n"
            "                  [--version] [--help]\n\n"
            "Run without arguments in a Kitty-protocol terminal to play.\n"
            "--level N practises stage N (1..%d) without touching progress.\n",
@@ -295,6 +296,15 @@ int main(int argc, char **argv)
             return 2;
         }
         return tests_render(seed);
+    }
+    if (argc > 1 && !strcmp(argv[1], "--bot-report")) {
+        if (argc > 3) return option_arity_error("--bot-report", "accepts only [seed]");
+        uint32_t seed = 1u;
+        if (argc > 2 && !parse_u32_argument(argv[2], &seed)) {
+            fprintf(stderr, "bot-report seed must be an unsigned 32-bit integer\n");
+            return 2;
+        }
+        return tests_bot_report(seed);
     }
     if (argc > 1 && !strcmp(argv[1], "--sound-test")) {
         if (argc != 2) return option_arity_error("--sound-test", "takes no arguments");

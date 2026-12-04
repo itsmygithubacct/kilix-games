@@ -1327,6 +1327,12 @@ bool gfx_dump(const char *path)
     return fclose(f) == 0 && ok;
 }
 
+void gfx_logical_to_output(int lx, int ly, int *ox, int *oy)
+{
+    *ox = dest_x + lx * dest_w / LW;
+    *oy = dest_y + ly * dest_h / LH;
+}
+
 bool gfx_output_to_logical(int ox, int oy, int *lx, int *ly)
 {
     if (dest_w <= 0 || dest_h <= 0) return false;

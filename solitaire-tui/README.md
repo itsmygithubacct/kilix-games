@@ -167,7 +167,7 @@ Deal, Auto, All home, Undo, Hint, Play, New, Help and Quit.
 | A | send every playable card home |
 | 1-7 | jump to a column, or drop what you hold on it |
 | f | send the card under the cursor home |
-| d / u / h | deal / undo / hint (the neural player's move in deal one) |
+| d / u / h | deal / undo / hint (the neural player's move) |
 | p | let the neural player play this deal; any key or click stops it |
 | r / n / 3 | restart this deal / new deal / deal one or three |
 | ? / q | help / quit |
@@ -200,28 +200,38 @@ Baselines, draw one, seeds 1..200: random 0%, greedy 13%.
 ### The neural player
 
 Hint and Play use a small network (32-64-64-1, 6,337 parameters, pure
-Python at play time) in deal one; deal three falls back to greedy. It scores
-each sensible, non-revisiting candidate move from what a player can see plus
-the game's own history, and plays the best. It was trained on 6,000 games of
-the game's own rollout planner (`planner.py`; `--simulate planner`) with
-`tools/neural/solnet.py` and packed by `tools/neural/export_policy.py`;
-provenance is in `solitaire_tui/data/solitaire-policy.json`.
+Python at play time) in deal one and deal three. It looks at the sensible,
+non-revisiting candidate moves, keeps those of the highest priority tier
+(`policy.priority`), and plays the one the network scores best. The tiers
+are greedy's order (home, turn up a face-down card, play the waste, deal)
+with three changes: every turn-up is one tier and the network picks which;
+a card whose trip home is not yet safe waits behind turn-ups and waste
+plays; and a tableau move that frees a card for home, or empties a column
+for a waiting king, comes before dealing. The network scores each move from
+what a player can see plus the game's own history. It was trained on 6,000
+games of the game's own rollout planner (`planner.py`; `--simulate planner`)
+with `tools/neural/solnet.py` and packed by `tools/neural/export_policy.py`;
+provenance, the tier experiments and every result below are in
+`solitaire_tui/data/solitaire-policy.json`.
 
-Held-out deals 900000-900999, draw one, evaluated once:
+Held-out deals 900000-900999, evaluated once:
 
-| Player | Wins | Wilson 95% |
-|---|---|---|
-| greedy | 11.6% | 9.8-13.7 |
-| **neural** | **22.1%** | 19.6-24.8 |
-| random non-revisiting candidate | 28.1% | 25.4-31.0 |
-| greedy non-revisiting candidate | 29.9% | 27.1-32.8 |
-| planner (the teacher, far slower) | 32.2% | 29.4-35.2 |
+| Player | Deal one | Wilson 95% | Deal three | Wilson 95% |
+|---|---|---|---|---|
+| greedy | 11.6% | 9.8-13.7 | 2.5% | 1.7-3.7 |
+| greedy non-revisiting candidate | 29.9% | 27.1-32.8 | 7.2% | 5.8-9.0 |
+| planner (the teacher, far slower) | 32.2% | 29.4-35.2 | | |
+| the same tiers, no network | 46.6% | 43.5-49.7 | 11.6% | 9.8-13.7 |
+| **neural** | **46.6%** | 43.5-49.7 | **12.2%** | 10.3-14.4 |
+| neural, 0.2.0 (no tiers) | 22.1% | 19.6-24.8 | | |
 
-The network roughly doubles greedy, which is what it had to do to ship. It
-does not yet beat simply filtering greedy's moves to non-revisiting ones,
-so most of its gain comes from the candidate filter rather than the
-network's ranking. The teacher's choices between near-equal moves are
-noisy, which is the limit found so far.
+Most of the gain comes from the move order, not the network: the network
+alone ranked the candidates worse than greedy did, and in deal one the same
+tiers without it win as often (it matches greedy's "most face-down cards
+first" rule where it chooses). A search that rolled whole games out over
+re-dealt hidden cards to choose within the top tier gained half a point on
+development deals, so there is little left for a better tie-breaker. The
+network was trained on deal-one games only; deal three uses it unchanged.
 
 ## License
 

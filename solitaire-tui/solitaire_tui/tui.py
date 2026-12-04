@@ -296,10 +296,10 @@ class Game:
         return seen
 
     def advice(self) -> tuple:
-        """(move, who): the neural player's choice in a deal-one game when
-        its network is present, otherwise the greedy player's."""
+        """(move, who): the neural player's choice when its network is
+        present (deal one and deal three), otherwise the greedy player's."""
         legal = engine.legal_moves(self.state)
-        net = None if self.state.draw3 else policy.default_policy()
+        net = policy.default_policy()
         if net is not None:
             return policy.best_move(net, self.state, legal, self.history()), "neural"
         return GreedyAgent().choose(self.state, legal), "greedy"
@@ -314,9 +314,8 @@ class Game:
         if self.autoplay:
             self.autoplay = False
             self.message = "you play"
-        elif self.state.draw3 or policy.default_policy() is None:
-            self.message = ("the neural player learned deal one"
-                            if self.state.draw3 else "no neural player installed")
+        elif policy.default_policy() is None:
+            self.message = "no neural player installed"
         else:
             self.autoplay = True
             self.message = "neural player: any key stops it"

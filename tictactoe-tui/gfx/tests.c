@@ -367,6 +367,48 @@ static void rules_app(void)
     in(&a, IN_DIGIT, 1);
     EXPECT(a.pos.cell[ult_cell(2, 6)] == P_O, "ultimate: a forced digit plays in the forced board");
 
+    /* squares and five by number: column, then row from the top */
+    app_init(&a, 3, true);
+    app_resize(&a, 1280, 800);
+    a.set.mode = MODE_HOTSEAT;
+    a.set.variant = VAR_SQUARES;
+    a.set.you = YOU_X;
+    app_start_match(&a);
+    in(&a, IN_DIGIT, 3);
+    EXPECT(a.pos.moves == 0 && a.digit_board == 2, "squares: the first digit picks the column");
+    EXPECT(a.cursor % 4 == 2, "squares: the cursor moves to the picked column");
+    in(&a, IN_DIGIT, 2);
+    EXPECT(a.pos.moves == 1 && a.pos.cell[1 * 4 + 2] == P_X && a.digit_board == -1,
+           "squares: the second digit places at that row and the pick clears");
+    in(&a, IN_DIGIT, 5);
+    EXPECT(a.pos.moves == 1 && a.digit_board == -1, "squares: a column past the board is refused");
+    in(&a, IN_DIGIT, 1);
+    in(&a, IN_DIGIT, 7);
+    EXPECT(a.pos.moves == 1 && a.digit_board == 0, "squares: a row past the board is refused, the column kept");
+    in(&a, IN_BACK, 0);
+    EXPECT(a.digit_board == -1 && a.overlay == OV_NONE, "squares: esc takes back the column choice");
+    in(&a, IN_DIGIT, 3);
+    in(&a, IN_DIGIT, 2);
+    EXPECT(a.pos.moves == 1 && a.digit_board == 2, "squares: a taken cell is refused, the column kept");
+    in(&a, IN_DIGIT, 4);
+    EXPECT(a.pos.moves == 2 && a.pos.cell[3 * 4 + 2] == P_O, "squares: then another row plays");
+
+    app_init(&a, 3, true);
+    app_resize(&a, 1280, 800);
+    a.set.mode = MODE_HOTSEAT;
+    a.set.variant = VAR_FIVE;
+    a.set.you = YOU_X;
+    app_start_match(&a);
+    in(&a, IN_DIGIT, 9);
+    in(&a, IN_DIGIT, 1);
+    EXPECT(a.pos.cell[0 * 9 + 8] == P_X, "five: 9 then 1 is the top-right cell");
+    in(&a, IN_DIGIT, 1);
+    in(&a, IN_DIGIT, 9);
+    EXPECT(a.pos.cell[8 * 9 + 0] == P_O, "five: 1 then 9 is the bottom-left cell");
+    in(&a, IN_DIGIT, 5);
+    in(&a, IN_DIGIT, 5);
+    EXPECT(a.pos.cell[4 * 9 + 4] == P_X && a.pos.moves == 3, "five: 5 then 5 is the centre");
+
     /* settings: sliders clamp, toggles flip */
     app_init(&a, 3, true);
     app_resize(&a, 1280, 800);
@@ -697,6 +739,8 @@ int tests_render(const char *dir, const char *asset_root)
                 a.cursor = v == VAR_GRAVITY ? legal[n / 2] % a.pos.w : legal[n / 2];
             }
         }
+        /* squares: a column picked by a first digit, waiting for the row */
+        if (v == VAR_SQUARES && slot_human(&a, mover_slot(&a))) a.digit_board = 1;
         int last = pos_last(&a.pos);
         if (last >= 0) a.anim[last] = 0.18f;   /* caught mid-stroke */
         char name[32];

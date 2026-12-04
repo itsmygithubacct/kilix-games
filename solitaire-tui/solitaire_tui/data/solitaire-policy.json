@@ -12,7 +12,7 @@
  "parameters": 6337,
  "license": "MIT, same as solitaire-tui",
  "origin": "Self-trained from solitaire-tui's own engine. Labels come from the game's determinized rollout planner (solitaire_tui/planner.py). No third-party data or weights.",
- "network": "scores one candidate move at a time from features.move_features (FEATURE_VERSION 2, 32 floats of player-visible information plus the game's own position history); the player takes the best-scoring move of planner.candidate_moves",
+ "network": "scores one candidate move at a time from features.move_features (FEATURE_VERSION 2, 32 floats of player-visible information plus the game's own position history); the player keeps the candidates (planner.candidate_moves) of the highest policy.priority tier and takes the best-scoring one",
  "teacher": {
   "agent": "planner:16:100 (16 determinized samples, 100-step rollouts)",
   "held_out_win_rate": 0.322,
@@ -42,9 +42,114 @@
    "dagger-1": 0.21,
    "dagger-2": 0.178
   },
-  "chosen": "hard-64x64"
+  "chosen": "hard-64x64",
+  "note": "selection of the weights (2026-12-02); the 2026-12-03 reranking kept them and chose only the move priority, on the development seeds in reranking"
  },
  "held_out": {
+  "seeds": "900000-900999, evaluated once for this player (2026-12-03), after the rule was fixed",
+  "command": "./bin/solitaire-tui --simulate neural --seed 900000 --games 1000 [--draw3]",
+  "neural": {
+   "wins": 466,
+   "win_rate": 0.466,
+   "wilson95": [
+    0.4353,
+    0.497
+   ]
+  },
+  "priority_without_network": {
+   "agent": "solnet tiebreak@wpn",
+   "wins": 466,
+   "win_rate": 0.466,
+   "wilson95": [
+    0.4353,
+    0.497
+   ]
+  },
+  "greedy": {
+   "win_rate": 0.116
+  },
+  "filtered_greedy": {
+   "win_rate": 0.299
+  },
+  "planner_teacher": {
+   "win_rate": 0.322
+  },
+  "deal_three": {
+   "neural": {
+    "wins": 122,
+    "win_rate": 0.122,
+    "wilson95": [
+     0.1031,
+     0.1437
+    ]
+   },
+   "priority_without_network": {
+    "wins": 116,
+    "win_rate": 0.116,
+    "wilson95": [
+     0.0976,
+     0.1373
+    ]
+   },
+   "greedy": {
+    "wins": 25,
+    "win_rate": 0.025,
+    "wilson95": [
+     0.017,
+     0.0366
+    ]
+   },
+   "filtered_greedy": {
+    "wins": 72,
+    "win_rate": 0.072,
+    "wilson95": [
+     0.0576,
+     0.0897
+    ]
+   }
+  },
+  "ship_rule": "beat greedy non-revisiting (29.9%) in deal one: met (46.6%, Wilson 43.5-49.7)",
+  "caveat": "in deal one the move priority does the work: the same priority without the network (greedy's most-face-down-cards rule for turn-ups) also won 466; the network matches that rule where it chooses, and adds 0.6 points in deal three"
+ },
+ "reranking": {
+  "date": "2026-12-03",
+  "weights": "unchanged: the same blob, sha256 and selection as below; only how the player uses the scores changed",
+  "rule": "policy.priority: greedy's move order (home, turn-up, waste play, deal) with every turn-up in one tier, a home move that is not yet safe behind turn-ups and waste plays, and a tableau move that frees a home card or empties a column for a waiting king before a deal; the network chooses within the top tier",
+  "why": "the network ranked all candidates worse than greedy's order did (21.2% vs filtered greedy 30.8% on 800000-800499); as a tie-breaker inside greedy's tiers it gained a little (33.4% vs 32.6%), and the tier changes gained most",
+  "development_seeds": "600000-601999 (2000 deals, draw one; used by no training, selection, regression or held-out run)",
+  "development_results": {
+   "filtered_greedy": 0.326,
+   "network_in_greedy_tiers": 0.3335,
+   "r": 0.331,
+   "u": 0.3645,
+   "p": 0.4355,
+   "up": 0.4805,
+   "rup": 0.4805,
+   "wp": 0.503,
+   "wP": 0.5,
+   "rwp (shipped)": 0.503,
+   "no_network wp": 0.5025,
+   "no_network rwp": 0.442,
+   "no_network up": 0.4815,
+   "flags": "tools/neural/solnet.py TiebreakAgent: r one turn-up tier, u/w unsafe home behind turn-ups / also waste plays, p/P zero-rated tableau moves before deal / before waste plays, no_network = first candidate of the tier"
+  },
+  "deal_three_development": {
+   "seeds": "600000-601999",
+   "greedy": 0.0175,
+   "filtered_greedy": 0.0835,
+   "rwp (shipped)": 0.146,
+   "no_network rwp": 0.1305
+  },
+  "selection_check": {
+   "seeds": "800000-800499",
+   "rwp": 0.464,
+   "filtered_greedy": 0.308,
+   "previous_player": 0.212
+  },
+  "search_headroom": "determinized full-game rollouts (8 worlds, the no-network wp player) choosing among the top tier's moves won 51.0% on 600000-600599 against 50.5% without search: little left for a retrained tie-breaker, so the weights were not retrained",
+  "procedure": "tools/neural/solnet.py bench --agent tiebreak:MODEL.npz@FLAGS --seeds 600000-601999 [--draw3]"
+ },
+ "held_out_2026_12_02": {
   "seeds": "900000-900999, evaluated once",
   "neural": {
    "wins": 219,
@@ -85,7 +190,6 @@
     0.3281
    ]
   },
-  "ship_rule": "beat greedy with non-overlapping Wilson intervals: met",
   "caveat": "below the filter-only baselines (a random or greedy choice among the same non-revisiting candidates), so the network's ranking of candidates is worse than chance there"
  }
 }

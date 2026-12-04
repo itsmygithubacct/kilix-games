@@ -121,6 +121,7 @@ void gfx_present(void);
 void gfx_set_shake(float x, float y);
 const uint8_t *gfx_output(void);
 bool gfx_dump(const char *path);
+void gfx_logical_to_output(int lx, int ly, int *ox, int *oy);
 bool gfx_output_to_logical(int ox, int oy, int *lx, int *ly);
 
 #endif
