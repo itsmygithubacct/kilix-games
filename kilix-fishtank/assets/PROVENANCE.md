@@ -9,4 +9,4 @@
 | images/ (in the game directory) | Captures of the game's own software framebuffer. The shark turnaround capture predates this release. |
 | audio/ | The existing ambience and water cues use CC0 water recordings. Creature and UI cues include procedural synthesis. The audio directory records source credits, generation settings and output hashes. |
 
-The three new paintings were made with the built-in image generation tool. Exact prompts are in [prompts.json](prompts.json). The build packs their pixels with zlib. The existing audio credits and license details are in [audio/README.md](audio/README.md).
+The three new paintings were made with the built-in image generation tool. Exact prompts are in [prompts.json](prompts.json). The build embeds the PNG files unchanged and the game decodes them at start-up (src/png.c). The existing audio credits and license details are in [audio/README.md](audio/README.md).

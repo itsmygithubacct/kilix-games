@@ -266,6 +266,7 @@ void profile_close(void);
 
 /* ---------- render.c ---------- */
 void render_init(int w, int h);
+bool render_plates_ready(void);   /* all embedded plates decoded */
 void render_shutdown(void);
 void render_frame(void);
 uint8_t *render_fb(void);
@@ -299,5 +300,8 @@ void term_present(const uint8_t *rgba, int w, int h);
 int term_poll_key(void);
 void term_shutdown(void);
 void term_emergency_restore(void);
+
+/* png.c: decode an embedded 8-bit RGB/RGBA plate to RGBA (NULL on error) */
+uint8_t *png_decode_rgba(const uint8_t *data, size_t length, int width, int height);
 
 #endif

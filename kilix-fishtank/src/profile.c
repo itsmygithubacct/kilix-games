@@ -6,9 +6,12 @@
 Profile P;
 static kilixstate_store store;
 
+/* The sounds are levelled for this setting (docs/audio-levels.json). */
+enum { DEFAULT_VOLUME = 70, OLD_DEFAULT_VOLUME = 18 };
+
 void profile_defaults(void)
 {
-    P = (Profile){ .volume = 18, .difficulty = 1, .place = {22, 54, 78} };
+    P = (Profile){ .volume = DEFAULT_VOLUME, .difficulty = 1, .place = {22, 54, 78} };
 }
 
 void profile_open(void)
@@ -40,6 +43,9 @@ void profile_open(void)
     }
     read.species = fields[0]; read.awards = fields[1];
     read.volume = fields[5]; read.difficulty = fields[6]; read.simple = fields[7];
+    /* The settings slider moves in steps of ten, so 18 can only be the old
+     * default that was never touched: give those players the new one. */
+    if (read.volume == OLD_DEFAULT_VOLUME) read.volume = DEFAULT_VOLUME;
     P = read;
 }
 

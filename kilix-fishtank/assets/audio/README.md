@@ -46,6 +46,16 @@ Exact generator settings and output hashes are recorded in
 `provenance/water-events.json`, `provenance/creature-events.json`, and
 `provenance/ui-events.json`.
 
+## Levels
+
+Every cue is levelled to the loudness plan in
+[`docs/audio-levels.json`](../../docs/audio-levels.json) by
+`tools/audio-levels.py apply`: one gain per file under a -1 dBFS peak
+ceiling, after a smooth peak limiter for the splashes, bites and bubbler
+whose transients would otherwise hold them below their targets. The
+provenance files keep each generator's hash as `generator_sha256` and the
+levelled file's as `sha256`.
+
 ## Playback
 
 ```sh

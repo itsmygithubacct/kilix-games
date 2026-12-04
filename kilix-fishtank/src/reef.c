@@ -231,7 +231,7 @@ bool reef_input(int key)
     if (key == 'w' && G.mode == TANK) {
         if (!G.filterTicks) {
             G.filterTicks = 300;
-            audio_play(AUDIO_FEED_SPLASH,0.38f,0.7f);
+            audio_play(AUDIO_FEED_SPLASH,0.84f,0.7f);
             notice("Filter running");
         }
         return true;

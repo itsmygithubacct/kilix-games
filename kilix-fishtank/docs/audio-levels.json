@@ -1,0 +1,25 @@
+{
+  "about": "Loudness plan for tools/audio-levels.py. target_lufs is what the player hears at the default volume of 70 (BS.1770 maximum momentary loudness for event cues, gated integrated loudness for the ambience loop); play_gain is the typical audio_play() volume in src/game.c and src/reef.c. Shark arrivals and landed catches sit at -16 LUFS like the other kilix-games level passes, bites, frenzy and snapped lines at -17 to -18, the fishing prompts at -19, an escape at -21, and the cues that fire on almost every click (feeding splash, fish bites) at -23 and -24, over a -29 LUFS aquarium bed. max_crest_db marks the splashes, bites and bubbler whose single transient would otherwise hold the cue far below its target; a smooth limiter trims those peaks first.",
+  "root": "assets/audio",
+  "master_gain": 0.7,
+  "peak_ceiling_dbfs": -1.0,
+  "tolerance_db": 1.0,
+  "manifests": [
+    "assets/audio/provenance/water-events.json",
+    "assets/audio/provenance/creature-events.json",
+    "assets/audio/provenance/ui-events.json"
+  ],
+  "cues": [
+    {"bank": "events/shark_alert", "role": "a shark enters the tank", "play_gain": 0.75, "target_lufs": -16},
+    {"bank": "events/catch_splash", "role": "a hooked fish is landed", "play_gain": 1.0, "target_lufs": -16, "max_crest_db": 15.0},
+    {"bank": "events/shark_bite", "role": "a shark takes a fish", "play_gain": 1.0, "target_lufs": -17, "max_crest_db": 12.5},
+    {"bank": "events/frenzy", "role": "feeding frenzy", "play_gain": 0.6, "target_lufs": -17},
+    {"bank": "events/line_snap", "role": "the line snaps", "play_gain": 0.9, "target_lufs": -18, "max_crest_db": 12.5},
+    {"bank": "events/hook_set", "role": "the hook is set", "play_gain": 0.8, "target_lufs": -19},
+    {"bank": "events/hook_bite", "role": "a fish bites the lure", "play_gain": 0.85, "target_lufs": -19, "max_crest_db": 13.0},
+    {"bank": "events/fish_escape", "role": "a fish escapes", "play_gain": 0.6, "target_lufs": -21},
+    {"bank": "events/feed_splash", "role": "feed enters the water", "play_gain": 0.8, "target_lufs": -23, "max_crest_db": 19.0},
+    {"bank": "events/fish_bite", "role": "a fish eats", "play_gain": 0.6, "target_lufs": -24, "max_crest_db": 15.0},
+    {"bank": "fishtank_ambience", "role": "aquarium ambience loop", "measure": "integrated", "play_gain": 1.0, "target_lufs": -29, "max_crest_db": 24.5}
+  ]
+}
