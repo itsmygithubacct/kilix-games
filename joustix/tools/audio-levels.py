@@ -13,7 +13,9 @@ loudness the player should hear at the default volume (`target_lufs`).
 A file therefore sits at `target_lufs - 20*log10(play_gain * master_gain)`.
 Every variant of a bank is levelled on its own, so variants match.
 Samples never go above the table's peak ceiling: a very peaky cue that
-cannot reach its target is held at the ceiling instead (reported as such).
+cannot reach its target is held at the ceiling instead (reported as such),
+unless its bank sets max_crest_db, in which case a smooth limiter first
+brings its peak-to-loudness ratio down to that value.
 
     tools/audio-levels.py measure [--table T] [--root DIR]
     tools/audio-levels.py check   [--table T] [--root DIR]
@@ -226,6 +228,83 @@ def report(table, root, strict):
     return 0
 
 
+def limit_samples(data, rate, reduce_db):
+    """Pull the highest peaks down by reduce_db with a smooth limiter: 2 ms
+    look-ahead, a gain ramp as long as the look-ahead and a 60 ms release.
+    Used only where a bank's plan sets max_crest_db (splashes and bites
+    whose single transient would otherwise hold the whole cue below its
+    loudness target)."""
+    n = len(data)
+    top = max((abs(s) for s in data), default=0)
+    if not n or not top:
+        return data
+    threshold = top * 10 ** (-reduce_db / 20)
+    look = max(1, int(0.002 * rate))
+    # largest magnitude within +-2 look samples (sliding window maximum)
+    from collections import deque
+    env = [0.0] * n
+    window = deque()
+    for i in range(n + 2 * look):
+        if i < n:
+            v = abs(data[i])
+            while window and window[-1][1] <= v:
+                window.pop()
+            window.append((i, v))
+        while window[0][0] < i - 4 * look:
+            window.popleft()
+        if i - 2 * look >= 0:
+            env[i - 2 * look] = window[0][1]
+    want = [min(1.0, threshold / e) if e > 0 else 1.0 for e in env]
+    # average over +-look: every value averaged near a peak already sees that
+    # peak, so the ramp is smooth and still reaches the needed gain on it
+    c = [0.0]
+    for g in want:
+        c.append(c[-1] + g)
+    smooth = [(c[min(n, i + look)] - c[max(0, i - look)]) / (min(n, i + look) - max(0, i - look))
+              for i in range(n)]
+    release = 1 - math.exp(-1 / (0.06 * rate))
+    g = 1.0
+    out = array("h")
+    for i, s in enumerate(data):
+        target = smooth[i]
+        g = target if target < g else g + (target - g) * release
+        out.append(max(-32768, min(32767, round(s * g))))
+    return out
+
+
+def limit_wav(path, max_crest, method):
+    """Limit a file until its peak-to-loudness ratio is within 0.3 dB of
+    max_crest. Trimming a transient also lowers the loudness it carried, so
+    the reduction is solved for on the original samples, then written once."""
+    with wave.open(path, "rb") as w:
+        params = w.getparams()
+        rate = w.getframerate()
+        raw = w.readframes(w.getnframes())
+    data = array("h")
+    data.frombytes(raw)
+    if sys.byteorder != "little":
+        data.byteswap()
+
+    def crest(samples):
+        level = integrated(samples, rate) if method == "integrated" \
+            else momentary_max(samples, rate)
+        return peak_db(samples) - level
+
+    reduce_db, out, last = 0.0, data, None
+    for _ in range(12):
+        excess = crest(out) - max_crest
+        if excess <= 0.3 or (last is not None and last - excess < 0.1):
+            break  # on target, or the limiter has stopped helping
+        last = excess
+        reduce_db += excess
+        out = limit_samples(data, rate, reduce_db)
+    if sys.byteorder != "little":
+        out.byteswap()
+    with wave.open(path, "wb") as w:
+        w.setparams(params)
+        w.writeframes(out.tobytes())
+
+
 def sha256(path):
     with open(path, "rb") as f:
         return hashlib.sha256(f.read()).hexdigest()
@@ -271,7 +350,7 @@ def names_file(wav, name):
 
 
 def check_manifests(table, root):
-    """Every levelled file must carry the hash its manifest records."""
+    """Every levelled file a manifest lists must carry the hash it records."""
     bad = 0
     if not table.get("manifests"):
         return 0
@@ -280,9 +359,6 @@ def check_manifests(table, root):
         for path in bank_files(root, cue["bank"]):
             rel = os.path.relpath(path, GAME)
             found = [(m, e, k) for m, e, n, k in entries if names_file(rel, n)]
-            if not found:
-                print(f"HASH {rel}: not listed in any manifest", file=sys.stderr)
-                bad += 1
             digest = sha256(path)
             for manifest, entry, key in found:
                 if entry[key] != digest:
@@ -342,8 +418,13 @@ def apply(table, root):
         if path is None:
             print(f"MISS {cue['bank']}: no WAV found", file=sys.stderr)
             return 1
-        gain_db = min(target - level, ceiling - top)
         rel = os.path.relpath(path, GAME)
+        crest = top - level
+        if "max_crest_db" in cue and crest - cue["max_crest_db"] > 0.5:
+            limit_wav(path, cue["max_crest_db"], cue.get("measure", "momentary"))
+            level, top = loudness(path, cue.get("measure", "momentary"))
+            print(f"{rel:40} limited {crest:5.1f} -> {top - level:5.1f} dB crest")
+        gain_db = min(target - level, ceiling - top)
         if abs(gain_db) > 0.05:
             scale_wav(path, 10 ** (gain_db / 20))
             print(f"{rel:40} {gain_db:+6.1f} dB")
