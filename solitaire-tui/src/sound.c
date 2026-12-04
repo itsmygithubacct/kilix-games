@@ -73,8 +73,12 @@ void sound_update(float dt)
     if (ready) kilix_game_audio_update(&audio, dt);
 }
 
+static int requests;
+int sound_requests(void) { return requests; }
+
 void sound_play(Sound s, float gain, float pitch)
 {
+    requests++;
     if (!ready || volume == 0) return;
     if (s == SND_TICK) {                 /* deals tick fast: thin them out */
         if (tick_gap > 0) return;

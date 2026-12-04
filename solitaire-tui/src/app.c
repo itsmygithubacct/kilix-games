@@ -262,7 +262,7 @@ void app_settle(App *a)
 
 static void abandon_current(App *a)
 {
-    if (a->game_live && a->counted && !a->won_recorded && !a->demo) {
+    if (a->game_live && a->counted && !a->won_recorded) {
         VStats *s = &a->stats[a->g.variant];
         s->streak = 0;
         s->total_time += (uint32_t)a->elapsed;
@@ -281,7 +281,7 @@ uint32_t app_random_seed(App *a)
 
 void app_new_game(App *a, Variant v, uint32_t seed)
 {
-    if (!a->demo) abandon_current(a);
+    abandon_current(a);
     game_deal(&a->g, v, seed);
     a->undo_n = 0;
     a->game_live = true;
@@ -302,7 +302,7 @@ void app_new_game(App *a, Variant v, uint32_t seed)
     a->screen_t = 0;
     a->focus_pile = a->g.tab0 != NONE ? a->g.tab0 : (a->g.slot0 != NONE ? a->g.slot0 : 0);
     a->focus_idx = -1;
-    if (!a->demo) a->set.last_variant = (uint8_t)v;
+    a->set.last_variant = (uint8_t)v;
     app_layout(a);
 
     /* every card starts in a deck below the table and is dealt out in turn */
@@ -410,7 +410,7 @@ bool app_player_move(App *a, Move m)
     a->g = before;
     push_undo(a);
     game_apply(&a->g, m);
-    if (!a->counted && !a->demo) {
+    if (!a->counted) {
         a->counted = true;
         a->stats[a->g.variant].played++;
     }
@@ -426,7 +426,7 @@ bool app_player_move(App *a, Move m)
 
 bool app_undo(App *a)
 {
-    if (a->undo_n == 0 || a->demo || a->won_recorded) {
+    if (a->undo_n == 0 || a->won_recorded) {
         sound_play(SND_INVALID, 0.5f, 1.0f);
         return false;
     }
@@ -520,7 +520,6 @@ static void record_win(App *a)
     a->won_recorded = true;
     a->timer_on = false;
     a->new_best_time = a->new_best_score = a->new_best_moves = false;
-    if (a->demo) return;
     VStats *s = &a->stats[a->g.variant];
     uint32_t secs = (uint32_t)(a->elapsed + 0.5);
     if (!a->counted) { s->played++; a->counted = true; }
@@ -604,60 +603,6 @@ static void update_fountain(App *a, float dt)
     }
 }
 
-/* ------------------------------------------------------------ demo */
-
-static void start_demo(App *a)
-{
-    static const Variant DEMO[] = {V_KLONDIKE1, V_SPIDER1, V_TRIPEAKS, V_FREECELL, V_PYRAMID};
-    a->stash_g = a->g;
-    a->stash_live = a->game_live;
-    a->stash_counted = a->counted;
-    a->stash_elapsed = a->elapsed;
-    a->demo = true;
-    autoplayer_reset(a->ap);
-    a->demo_t = 1.2f;
-    Variant v = DEMO[a->seed_counter % (sizeof DEMO / sizeof DEMO[0])];
-    app_new_game(a, v, app_random_seed(a));
-}
-
-static void end_demo(App *a)
-{
-    if (!a->demo) return;
-    a->demo = false;
-    a->g = a->stash_g;
-    a->game_live = a->stash_live;
-    a->counted = a->stash_counted;
-    a->elapsed = a->stash_elapsed;
-    a->undo_n = 0;
-    a->win_t = 0;
-    a->won_recorded = false;
-    a->overlay = OV_NONE;
-    a->screen = SCR_TITLE;
-    a->screen_t = 0;
-    a->idle_t = 0;
-    a->nparts = 0;
-    app_layout(a);
-}
-
-static void update_demo(App *a, float dt)
-{
-    if (a->win_t > 0) {
-        if (a->win_t > 6.0f) end_demo(a);
-        return;
-    }
-    a->demo_t -= dt;
-    if (a->demo_t > 0 || app_animating(a)) return;
-    Move m;
-    if (game_next_auto(&a->g, true, &m)) return;   /* autos run in update_auto */
-    if (!autoplayer_choose(a->ap, &a->g, &m) || a->g.moves > 900) {
-        end_demo(a);
-        return;
-    }
-    /* show the move as a hint flash first, then play it */
-    app_player_move(a, m);
-    a->demo_t = 0.55f;
-}
-
 /* ------------------------------------------------------------ update */
 
 static void update_auto(App *a, float dt)
@@ -667,9 +612,9 @@ static void update_auto(App *a, float dt)
     Move m;
     bool wait_for_rest = app_animating(a) && !a->finishing;
     if (wait_for_rest) return;
-    bool autoplay = a->set.auto_play || a->finishing || a->demo;
+    bool autoplay = a->set.auto_play || a->finishing;
     if (!game_next_auto(&a->g, autoplay, &m)) {
-        if (game_can_finish(&a->g) && (a->set.auto_play || a->demo)) a->finishing = true;
+        if (game_can_finish(&a->g) && a->set.auto_play) a->finishing = true;
         else a->finishing = a->finishing && !game_won(&a->g) && game_can_finish(&a->g);
         return;
     }
@@ -708,15 +653,10 @@ void app_update(App *a, float dt)
     a->screen_t += dt;
     if (a->overlay) a->overlay_t += dt;
     sound_update(dt);
-    if (a->screen == SCR_TITLE && !a->demo) {
-        a->idle_t += dt;
-        if (a->idle_t > 28.0f && !a->headless) start_demo(a);
-    }
     if (a->screen == SCR_GAME && a->game_live) {
         update_vis(a, dt);
         if (a->timer_on && a->overlay == OV_NONE && !a->won_recorded) a->elapsed += dt;
         if (a->win_t <= 0) update_auto(a, dt);
-        if (a->demo) update_demo(a, dt);
         if (a->game_live && game_won(&a->g) && !a->won_recorded && !app_animating(a)) {
             record_win(a);
             start_fountain(a);
@@ -724,13 +664,13 @@ void app_update(App *a, float dt)
         if (a->win_t > 0) {
             a->win_t += dt;
             update_fountain(a, dt);
-            if (a->win_t > 2.6f && a->overlay == OV_NONE && !a->demo) {
+            if (a->win_t > 2.6f && a->overlay == OV_NONE) {
                 a->overlay = OV_WIN;
                 a->overlay_t = 0;
                 a->menu_index = -1;
             }
         }
-        if (!a->won_recorded && !a->stuck_warned && !a->demo && a->counted && !app_animating(a) &&
+        if (!a->won_recorded && !a->stuck_warned && a->counted && !app_animating(a) &&
             a->auto_cool <= 0 && a->undo_n > 0) {
             Move m;
             if (!game_next_auto(&a->g, a->set.auto_play, &m) && game_stuck(&a->g)) {
@@ -749,15 +689,26 @@ void app_update(App *a, float dt)
     }
 }
 
+/* Redraw only while something on screen changes: every frame costs the
+ * terminal real work, so a still screen sends nothing at all. Screens and
+ * menus fade in and then hold still; the clock redraws once a second. */
+static bool fountain_running(const App *a)
+{
+    if (a->win_t <= 0) return false;
+    if (a->fly_next < a->fly_count) return true;
+    for (int i = 0; i < MAX_CARDS; i++) if (a->fly[i].live) return true;
+    return false;
+}
+
 bool app_wants_frame(const App *a)
 {
-    if (a->dirty || a->nparts || a->toast_t > 0 || a->hint_t > 0 || a->shake > 0 || a->win_t > 0) return true;
-    if (a->screen == SCR_TITLE || a->screen == SCR_PICK || a->overlay) return true;  /* gentle idle motion */
+    if (a->dirty || a->nparts || a->toast_t > 0 || a->hint_t > 0 || a->shake > 0 || fountain_running(a)) return true;
+    if (a->screen_t < 0.7f || (a->overlay && a->overlay_t < 0.4f)) return true;
     if (a->screen == SCR_GAME) {
-        if (app_animating(a) || a->dragging || a->demo || a->finishing) return true;
+        if (app_animating(a) || a->dragging || a->finishing) return true;
         for (int i = 0; i < MAX_POPUPS; i++) if (a->popups[i].t > 0) return true;
         for (int i = 0; i < a->g.ncards; i++) if (a->vis[i].wiggle > 0) return true;
-        if (a->set.show_timer && a->timer_on) return true;
+        if (a->set.show_timer && (uint32_t)a->elapsed != a->shown_secs) return true;
     }
     return false;
 }
@@ -850,7 +801,6 @@ static void do_action(App *a, int action, int arg)
         a->overlay = OV_NONE;
         app_save_now(a);
         go_screen(a, SCR_TITLE);
-        a->idle_t = 0;
         break;
     case ACT_FINISH: a->finishing = true; break;
     case ACT_PLAY_VARIANT: app_new_game(a, (Variant)arg, app_random_seed(a)); break;
@@ -1127,12 +1077,7 @@ static void game_key(App *a, uint32_t key, uint32_t mods)
 
 void app_key(App *a, uint32_t key, uint32_t mods)
 {
-    a->idle_t = 0;
     a->dirty = true;
-    if (a->demo) {
-        end_demo(a);
-        return;
-    }
     if (key == '0' + 10) {                 /* tenth column */
         Game *g = &a->g;
         if (g->ntab >= 10) {
@@ -1215,8 +1160,6 @@ void app_mouse_move(App *a, float x, float y)
     a->mx = x;
     a->my = y;
     a->mouse_in = true;
-    a->idle_t = 0;
-    if (a->demo) return;
     int prev = a->hover;
     ui_build(a);
     a->hover = button_at(a, x, y);
@@ -1250,8 +1193,6 @@ void app_mouse_down(App *a, float x, float y, int button)
 {
     a->mx = x;
     a->my = y;
-    a->idle_t = 0;
-    if (a->demo) { end_demo(a); return; }
     ui_build(a);
     int b = button_at(a, x, y);
     if (b >= 0 && button == 0) {
@@ -1363,7 +1304,6 @@ void app_init(App *a, bool headless)
     memset(a, 0, sizeof *a);
     a->headless = headless;
     a->undo = calloc(UNDO_MAX, sizeof(Game));
-    a->ap = calloc(1, sizeof(Autoplayer));
     a->press_pile = a->held_pile = a->drop_pile = -1;
     a->hover = a->menu_index = -1;
     a->fx_rng = headless ? 0x1234567ull : (uint64_t)time(NULL) * 0x9E3779B97F4A7C15ull;
@@ -1387,7 +1327,6 @@ void app_shutdown(App *a)
         sr_canvas_free(&a->mini[v]);
         a->mini_key[v] = 0;
     }
-    if (a->demo) end_demo(a);
     app_save_now(a);
     cards_free(&a->cs);
     cards_free(&a->title_cs);
@@ -1396,9 +1335,7 @@ void app_shutdown(App *a)
     sr_canvas_free(&a->title_src);
     for (int i = 0; i < TABLE_COUNT; i++) sr_canvas_free(&a->table_src[i]);
     free(a->undo);
-    free(a->ap);
     a->undo = NULL;
-    a->ap = NULL;
 }
 
 void app_render(App *a, sr_canvas *fb)
@@ -1409,6 +1346,7 @@ void app_render(App *a, sr_canvas *fb)
     }
     ui_build(a);
     draw_app(a, fb);
+    a->shown_secs = (uint32_t)a->elapsed;
     a->dirty = false;
     a->frames++;
 }

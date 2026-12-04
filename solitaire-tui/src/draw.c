@@ -114,7 +114,6 @@ void ui_build(App *a)
         break;
     }
     case SCR_GAME: {
-        if (a->demo) break;
         float hh = (float)a->L.hud_h;
         float bh = hh * 0.66f, y = (hh - bh) / 2;
         static const int act[] = {ACT_MENU, ACT_NEW_DEAL, ACT_HINT, ACT_UNDO};
@@ -213,7 +212,7 @@ static void draw_buttons(App *a, sr_canvas *fb)
             float r = b->h * 0.5f;
             bool finish = b->action == ACT_FINISH;
             if (hot || finish) {
-                float pulse = finish && !hot ? 0.65f + 0.35f * sinf((float)a->time * 4) : 1.0f;
+                float pulse = finish && !hot ? 0.85f : 1.0f;
                 gfx_fill_round_rect(fb, b->x, b->y, b->w, b->h, r, GOLD, 0.92f * pulse);
             } else {
                 gfx_fill_round_rect(fb, b->x, b->y, b->w, b->h, r, 0x000000, 0.32f);
@@ -473,12 +472,12 @@ static void draw_cards(App *a, sr_canvas *fb, const CardLists *cl)
                            : (Rect){a->L.px[d], a->L.py[d], (float)a->L.cw, (float)a->L.ch};
         glow_rect(a, fb, r, DROP, 0.85f);
     }
-    if (a->keyboard_mode && !a->demo && a->overlay == OV_NONE) {
+    if (a->keyboard_mode && a->overlay == OV_NONE) {
         int p = a->focus_pile;
         if (p >= 0 && p < g->npiles) {
             Rect r = g->p[p].n && a->focus_idx >= 0 ? run_rect(a, p, a->focus_idx)
                                                     : (Rect){a->L.px[p], a->L.py[p], (float)a->L.cw, (float)a->L.ch};
-            glow_rect(a, fb, r, GOLD, 0.6f + 0.3f * pulse);
+            glow_rect(a, fb, r, GOLD, 0.8f);
         }
     }
     for (int i = 0; i < na; i++) draw_one(a, fb, air[i].id, ox, oy, true);
@@ -542,12 +541,6 @@ static void draw_hud(App *a, sr_canvas *fb)
     snprintf(sub, sizeof sub, "%s  #%u", variant_detail((Variant)g->variant), g->seed);
     if (W > 700) text_draw(fb, FONT_UI, small, nx, (hh - text_line_height(FONT_UI, small)) / 2 + small * 0.1f, sub, GOLD, 0.8f);
 
-    if (a->demo) {
-        float p = 0.6f + 0.4f * sinf((float)a->time * 3);
-        text_draw_center_shadow(fb, FONT_UI, big, W / 2, (hh - text_line_height(FONT_UI, big)) / 2,
-                                "Demo  -  press any key", GOLD, p);
-        return;
-    }
     char t[32], line[96];
     fmt_time(t, sizeof t, (uint32_t)a->elapsed);
     int home = game_cards_home(g), total = (g->variant == V_PYRAMID || g->variant == V_TRIPEAKS) ? 28 : g->ncards;
@@ -666,7 +659,6 @@ static void draw_title(App *a, sr_canvas *fb)
     if (a->title_bg.px && a->title_bg.w == fb->w && a->title_bg.h == fb->h) sr_blit(fb, &a->title_bg, 0, 0);
     else draw_background(a, fb, 0.1f);
     ensure_title_cards(a);
-    float t = (float)a->time;
     /* showcase fans either side of the menu */
     if (W > H * 1.25f) {
         const CardSet *cs = &a->title_cs;
@@ -678,8 +670,7 @@ static void draw_title(App *a, sr_canvas *fb)
             float base_x = side ? W * 0.82f : W * 0.18f;
             float x0 = base_x - (cs->w + 3 * step) / 2;
             for (int i = 0; i < 4; i++) {
-                float bob = sinf(t * 1.3f + i * 0.7f + side * 1.9f) * H * 0.012f;
-                float x = x0 + i * step, y = H * 0.56f + fabsf(i - 1.5f) * cs->h * 0.08f + bob;
+                float x = x0 + i * step, y = H * 0.56f + fabsf(i - 1.5f) * cs->h * 0.08f;
                 card_draw_shadow(fb, cs, x, y, 0.6f, 0.8f);
                 card_draw(fb, cs, faces[i], x, y, 1.0f, 1.0f);
             }
@@ -772,13 +763,12 @@ static void draw_picker(App *a, sr_canvas *fb)
 {
     draw_background(a, fb, 0.35f);
     draw_screen_title(a, fb, "Choose a game", a->L.H * 0.035f);
-    float t = (float)a->time;
     for (int i = 0; i < a->nbuttons; i++) {
         const Button *b = &a->buttons[i];
         if (b->style != BS_TILE) continue;
         int v = b->arg;
         bool sel = v == a->pick_index || i == a->hover;
-        float lift = sel ? a->L.H * 0.006f * (1 + sinf(t * 3)) : 0;
+        float lift = sel ? a->L.H * 0.008f : 0;
         float y = b->y - lift;
         if (sel) draw_glow(fb, b->x, y, b->w, b->h, b->h * 0.06f, GOLD, 0.5f, 2.5f);
         draw_panel(fb, b->x, y, b->w, b->h, b->h * 0.06f, sel ? 0x182630 : PANEL, 0.86f, GOLD, sel ? 0.9f : 0.35f);

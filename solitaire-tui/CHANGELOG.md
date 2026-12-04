@@ -4,6 +4,20 @@
 
 ### Fixed
 
+- New Game and Continue no longer freeze the picture. In a window whose
+  width is not a multiple of 32 pixels (most real terminal tabs), a change
+  that reached the right edge was never sent, and the next frames compared
+  against a picture the terminal never got: after the first full-screen
+  change nothing reached the screen again. Every changed pixel is now sent
+  at any size, and `--ui-test` checks it at five awkward sizes.
+- The game sends far less to the terminal. A frame used to go out as up to
+  190 separate image edits, each of which makes the terminal copy and store
+  the whole image again; it is now at most two patches, or one whole frame
+  when most of the screen changed, at most 30 frames a second.
+- Screens left alone stay still: the title, picker and menus fade in and
+  then send nothing, and the table redraws for the clock once a second. The
+  self-playing title demo, which replayed card sounds while the game sat
+  idle, is gone.
 - Starting in a terminal that is still opening its tab no longer fails:
   the graphics probe waits three seconds and runs once more when the
   reply comes late, so `kilix games play` reaches the title screen.

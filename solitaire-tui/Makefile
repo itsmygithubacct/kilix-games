@@ -70,6 +70,8 @@ test-graphical: $(BIN)
 	@d=$$(mktemp -d); trap 'rm -rf "$$d"' EXIT; \
 	 ./$(BIN) --render-test "$$d" && \
 	 $(PYTHON) tools/validate_renders.py "$$d"
+	KILIX_SOLITAIRE_BIN=$(CURDIR)/$(BIN) PYTHONDONTWRITEBYTECODE=1 \
+	 $(PYTHON) -m unittest tests.test_graphical_pty
 
 run:
 	./bin/solitaire-tui

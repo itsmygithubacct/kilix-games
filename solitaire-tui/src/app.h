@@ -164,17 +164,7 @@ typedef struct App {
     int confirm_action;
     Screen return_screen;
 
-    /* the player's own deal, set aside while the demo plays */
-    Game stash_g;
-    bool stash_live, stash_counted;
-    double stash_elapsed;
     float deal_delay[MAX_CARDS];
-
-    /* attract mode */
-    float idle_t;
-    bool demo;
-    Autoplayer *ap;
-    float demo_t;
 
     bool dirty;
     bool quit;
@@ -187,6 +177,7 @@ typedef struct App {
     uint32_t fixed_seed;       /* --seed: first deal uses this */
     bool use_fixed_seed;
     uint64_t frames;
+    uint32_t shown_secs;       /* the clock as last drawn */
 } App;
 
 /* actions for buttons */
@@ -248,6 +239,7 @@ void sound_set_volume(int volume);   /* 0..10 */
 void sound_update(float dt);
 int  sound_loaded(void);
 int  sound_expected(void);
+int  sound_requests(void);            /* every cue asked for, played or not */
 
 /* save.c */
 void save_defaults(App *a);

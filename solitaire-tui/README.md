@@ -94,8 +94,10 @@ statistics screen shows the record for every game.
 Settings, statistics and the game in progress are saved as you play, in
 `$XDG_DATA_HOME/kilix-solitaire/` (usually `~/.local/share/kilix-solitaire/`). Continue on the title
 screen resumes that game. To keep the save somewhere else, set `KILIX_SOLITAIRE_DATA` to an absolute
-directory. A damaged save file is ignored. After half a minute on the title screen, the game plays itself
-as a demo until you press a key.
+directory. A damaged save file is ignored.
+
+The game draws only when something on screen changes, at most 30 frames a second, so a title or table
+left alone costs next to nothing and plays no sound.
 
 ### Development
 
@@ -112,7 +114,9 @@ make render                            # refresh docs/screenshots
 ```
 
 `make test` also checks that the selftest gives the same result twice, and runs `tools/validate_renders.py`
-on the render test to check that every frame exists at its size and is not blank.
+on the render test to check that every frame exists at its size and is not blank. Last,
+`tests/test_graphical_pty.py` plays the built game in a pseudo-terminal that answers like Kitty: the
+idle title must stay still and silent, and New Game and Continue must keep drawing as moves are made.
 
 The source is in `src/`:
 

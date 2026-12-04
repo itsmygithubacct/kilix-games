@@ -103,14 +103,7 @@ bool save_write(App *a)
     b->variants = V_COUNT;
     b->set = a->set;
     memcpy(b->stats, a->stats, sizeof a->stats);
-    if (a->demo) {
-        if (a->stash_live && !game_won(&a->stash_g)) {
-            b->has_game = 1;
-            b->counted = a->stash_counted;
-            b->elapsed_ms = (uint32_t)(a->stash_elapsed * 1000.0);
-            b->g = a->stash_g;
-        }
-    } else if (a->game_live && !game_won(&a->g)) {
+    if (a->game_live && !game_won(&a->g)) {
         b->has_game = 1;
         b->counted = a->counted;
         b->elapsed_ms = (uint32_t)(a->elapsed * 1000.0);

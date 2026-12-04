@@ -111,7 +111,7 @@ uint64_t game_hash(const Game *g);
 /* Every card id appears exactly once and every pile is within bounds. */
 bool game_check(const Game *g, char *why, size_t why_size);
 
-/* Deterministic auto-player used by the demo and the self-test. */
+/* Deterministic auto-player used by the self-test. */
 typedef struct Autoplayer {
     uint64_t seen[4096];
 } Autoplayer;

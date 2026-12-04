@@ -366,6 +366,8 @@ static void save_round_trip(void)
     unsetenv("KILIX_SOLITAIRE_DATA");
 }
 
+static void damage_checks(void);
+
 static int ui_test(void)
 {
     round_rect_equivalence();
@@ -377,6 +379,18 @@ static int ui_test(void)
     if (!sr_canvas_init(&fb, 1280, 800)) return 1;
     app_render(a, &fb);
     CHECK(a->screen == SCR_TITLE && a->nbuttons >= 6, "title menu");
+    /* left alone, the title holds still and stays quiet: no attract loop,
+     * no sound, no frames (a play-tester's idle title replayed card sounds
+     * and kept a core busy) */
+    {
+        int cues = sound_requests();
+        run_for(a, 1.0f);
+        app_render(a, &fb);
+        run_for(a, 90.0f);
+        CHECK(a->screen == SCR_TITLE && a->overlay == OV_NONE, "the idle title stays the title");
+        CHECK(sound_requests() == cues, "the idle title plays no sound (%d cues)", sound_requests() - cues);
+        CHECK(!app_wants_frame(a), "the idle title asks for no frames");
+    }
     /* title -> picker -> klondike with the keyboard */
     app_key(a, K_DOWN, 0);
     app_key(a, K_DOWN, 0);
@@ -388,6 +402,21 @@ static int ui_test(void)
     run_for(a, 3.0f);
     CHECK(!app_animating(a), "deal animation settles");
     app_render(a, &fb);
+    /* a settled table redraws only for the clock, once a second */
+    {
+        Move first;
+        if (!first_move(&a->g, &first)) first = (Move){MV_STOCK, 0, 0, 0};
+        CHECK(app_player_move(a, first) && a->timer_on && a->set.show_timer, "a move starts the clock");
+        run_for(a, 3.0f);
+        app_render(a, &fb);
+        CHECK(!app_wants_frame(a), "a settled table asks for no frames");
+        int frames = 0;
+        for (int i = 0; i < 300; i++) {
+            app_update(a, 1 / 60.0f);
+            if (app_wants_frame(a)) { app_render(a, &fb); frames++; }
+        }
+        CHECK(frames >= 4 && frames <= 6, "the clock alone redraws once a second (%d frames in 5 s)", frames);
+    }
 
     /* drag a legal move with the mouse */
     Move m;
@@ -521,6 +550,9 @@ static int ui_test(void)
         CHECK(game_won(g) && a->stats[V_KLONDIKE1].won == won + 1, "win recorded");
         CHECK(a->overlay == OV_WIN, "win panel");
         app_render(a, &fb);
+        run_for(a, 20.0f);
+        app_render(a, &fb);
+        CHECK(!app_wants_frame(a), "the win panel holds still once the fountain is over");
         app_key(a, 'n', 0);
         CHECK(a->overlay == OV_NONE && a->screen == SCR_GAME && !game_won(&a->g), "deal again");
     }
@@ -547,6 +579,7 @@ static int ui_test(void)
     app_shutdown(a);
     sr_canvas_free(&fb);
     save_round_trip();
+    damage_checks();
     if (fail_count) {
         fprintf(stderr, "ui-test: %d failure(s)\n", fail_count);
         return 1;
@@ -859,6 +892,51 @@ static int asset_test(void)
 
 /* ------------------------------------------------------------ the terminal */
 
+static bool damage_patches(const uint32_t *px, const uint32_t *prev, int w, int h,
+                           kittyfb_rect *out, size_t *count);
+
+/* Every changed pixel must reach the screen, at any size: a frame whose
+ * changes were lost leaves the old picture up for good. */
+static bool covered(const kittyfb_rect *r, size_t n, int x, int y)
+{
+    for (size_t i = 0; i < n; i++)
+        if (x >= r[i].x0 && x < r[i].x1 && y >= r[i].y0 && y < r[i].y1) return true;
+    return false;
+}
+
+static void damage_checks(void)
+{
+    static const int SIZES[][2] = {{1200, 780}, {1281, 803}, {1280, 800}, {487, 301}, {1913, 1187}};
+    for (size_t k = 0; k < sizeof SIZES / sizeof SIZES[0]; k++) {
+        int w = SIZES[k][0], h = SIZES[k][1];
+        uint32_t *prev = calloc((size_t)w * h, 4), *px = calloc((size_t)w * h, 4);
+        kittyfb_rect r[8];
+        size_t n = 99;
+        if (!prev || !px) { CHECK(false, "damage: out of memory"); free(prev); free(px); return; }
+        CHECK(damage_patches(px, prev, w, h, r, &n) && n == 0, "damage %dx%d: a still frame sends nothing", w, h);
+        /* single pixels at the edges and corners, then two far corners */
+        static const float SPOTS[][2] = {{1, 1}, {1, 0}, {0, 1}, {0, 0}, {1, 0.5f}, {0.5f, 1}};
+        for (size_t s = 0; s < sizeof SPOTS / sizeof SPOTS[0]; s++) {
+            int x = (int)(SPOTS[s][0] * (w - 1)), y = (int)(SPOTS[s][1] * (h - 1));
+            memset(px, 0, (size_t)w * h * 4);
+            px[(size_t)y * w + x] = 0xFFFFFF;
+            n = 0;
+            bool patched = damage_patches(px, prev, w, h, r, &n);
+            CHECK(patched && n >= 1 && covered(r, n, x, y), "damage %dx%d: the pixel at %d,%d is sent", w, h, x, y);
+        }
+        memset(px, 0, (size_t)w * h * 4);
+        px[0] = px[(size_t)h * w - 1] = 0xFFFFFF;
+        n = 0;
+        CHECK(damage_patches(px, prev, w, h, r, &n) && n >= 1 && n <= 2 && covered(r, n, 0, 0) &&
+              covered(r, n, w - 1, h - 1), "damage %dx%d: two far corners, at most two patches", w, h);
+        /* a new screen (every row changes, right up to the edge) goes out whole */
+        for (size_t i = 0; i < (size_t)w * h; i++) px[i] = 0x123456;
+        CHECK(!damage_patches(px, prev, w, h, r, &n), "damage %dx%d: a new screen is a full frame", w, h);
+        free(prev);
+        free(px);
+    }
+}
+
 typedef struct Host {
     sr_canvas fb;
     uint8_t *rgba;
@@ -976,7 +1054,82 @@ static bool on_step(kilix_game_host *host, void *user, double dt)
     return true;
 }
 
-enum { TILE = 32, MAX_RECTS = 192 };
+/* Frames go out as Kitty a=f edits of the shown image, one per rectangle.
+ * A terminal applies each edit to the whole stored image (Kitty copies the
+ * image out of its cache, patches it and stores it again), so the number
+ * of edits per second is what costs, far more than their size. Per frame:
+ * at most MAX_PATCHES rectangles, merged from the changed 32x32 tiles, or
+ * one full frame when that would cover most of the screen anyway. And at
+ * most FRAME_HZ frames a second, only while something changes. */
+enum { TILE = 32, MAX_RUNS = 96, MAX_PATCHES = 2, FRAME_HZ = 30 };
+
+static int64_t rect_area(kittyfb_rect r) { return (int64_t)(r.x1 - r.x0) * (r.y1 - r.y0); }
+
+static kittyfb_rect rect_union(kittyfb_rect a, kittyfb_rect b)
+{
+    return (kittyfb_rect){a.x0 < b.x0 ? a.x0 : b.x0, a.y0 < b.y0 ? a.y0 : b.y0,
+                          a.x1 > b.x1 ? a.x1 : b.x1, a.y1 > b.y1 ? a.y1 : b.y1};
+}
+
+/* Merge rectangles until at most `max` remain, each time joining the pair
+ * whose bounding box adds the fewest unchanged pixels. Returns the count. */
+static size_t merge_patches(kittyfb_rect *r, size_t n, size_t max)
+{
+    while (n > max) {
+        size_t bi = 0, bj = 1;
+        int64_t best = INT64_MAX;
+        for (size_t i = 0; i < n; i++)
+            for (size_t j = i + 1; j < n; j++) {
+                int64_t extra = rect_area(rect_union(r[i], r[j])) - rect_area(r[i]) - rect_area(r[j]);
+                if (extra < best) { best = extra; bi = i; bj = j; }
+            }
+        r[bi] = rect_union(r[bi], r[bj]);
+        r[bj] = r[--n];
+    }
+    return n;
+}
+
+/* The changed tiles of px against prev, as at most MAX_PATCHES rectangles.
+ * Returns false when a full frame is the better deal. */
+static bool damage_patches(const uint32_t *px, const uint32_t *prev, int w, int h,
+                           kittyfb_rect *out, size_t *count)
+{
+    kittyfb_rect runs[MAX_RUNS];
+    size_t nr = 0;
+    for (int ty = 0; ty < h; ty += TILE) {
+        int y1 = ty + TILE < h ? ty + TILE : h;
+        int run_x0 = -1;
+        /* one step past the last tile, so a run that reaches the right edge
+         * is closed too: a width that is not a multiple of TILE never lands
+         * on tx == w (dropping such runs froze the picture for good) */
+        for (int tx = 0; tx < w + TILE; tx += TILE) {
+            bool dirty = false;
+            if (tx < w) {
+                int x1 = tx + TILE < w ? tx + TILE : w;
+                for (int y = ty; y < y1 && !dirty; y++)
+                    dirty = memcmp(px + (size_t)y * w + tx, prev + (size_t)y * w + tx, (size_t)(x1 - tx) * 4) != 0;
+            }
+            if (dirty && run_x0 < 0) run_x0 = tx;
+            if (!dirty && run_x0 >= 0) {
+                kittyfb_rect r = {run_x0, ty, tx < w ? tx : w, y1};
+                /* stack a run onto the one just above it when they line up */
+                size_t k = 0;
+                while (k < nr && !(runs[k].x0 == r.x0 && runs[k].x1 == r.x1 && runs[k].y1 == r.y0)) k++;
+                if (k < nr) runs[k].y1 = r.y1;
+                else if (nr == MAX_RUNS) return false;
+                else runs[nr++] = r;
+                run_x0 = -1;
+            }
+        }
+    }
+    nr = merge_patches(runs, nr, MAX_PATCHES);
+    int64_t area = 0;
+    for (size_t i = 0; i < nr; i++) area += rect_area(runs[i]);
+    if (area * 2 > (int64_t)w * h) return false;
+    memcpy(out, runs, nr * sizeof *runs);
+    *count = nr;
+    return true;
+}
 
 static bool on_render(kilix_game_host *host, void *user, double alpha)
 {
@@ -989,33 +1142,13 @@ static bool on_render(kilix_game_host *host, void *user, double alpha)
     int64_t now = kilix_game_monotonic_ns();
     if (!h->first && !resized && !app_wants_frame(&app)) return true;
     if (now < h->next_frame_ns && !resized) return true;
-    h->next_frame_ns = now + KILIX_GAME_NANOSECONDS_PER_SECOND / 60;
+    h->next_frame_ns = now + KILIX_GAME_NANOSECONDS_PER_SECOND / FRAME_HZ;
     app_render(&app, &h->fb);
 
-    /* present only the 32x32 tiles that changed, merged into row runs */
-    static kittyfb_rect rects[MAX_RECTS];
+    kittyfb_rect rects[MAX_PATCHES];
     size_t nr = 0;
-    bool full = h->first;
     const uint32_t *px = h->fb.px;
-    for (int ty = 0; ty < h->h && !full; ty += TILE) {
-        int y1 = ty + TILE < h->h ? ty + TILE : h->h;
-        int run_x0 = -1;
-        for (int tx = 0; tx <= h->w; tx += TILE) {
-            bool dirty = false;
-            if (tx < h->w) {
-                int x1 = tx + TILE < h->w ? tx + TILE : h->w;
-                for (int y = ty; y < y1 && !dirty; y++)
-                    dirty = memcmp(px + (size_t)y * h->w + tx, h->prev + (size_t)y * h->w + tx,
-                                   (size_t)(x1 - tx) * 4) != 0;
-            }
-            if (dirty && run_x0 < 0) run_x0 = tx;
-            if (!dirty && run_x0 >= 0) {
-                if (nr == MAX_RECTS) { full = true; break; }
-                rects[nr++] = (kittyfb_rect){run_x0, ty, tx < h->w ? tx : h->w, y1};
-                run_x0 = -1;
-            }
-        }
-    }
+    bool full = h->first || !damage_patches(px, h->prev, h->w, h->h, rects, &nr);
     if (!full && nr == 0) return true;
     if (full) {
         sr_pack_rgba(&h->fb, h->rgba, (size_t)h->w * h->h * 4);
