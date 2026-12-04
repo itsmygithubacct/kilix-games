@@ -201,6 +201,12 @@ terminal is restored on every way out; and for the graphical edition:
 - `make check-sfx`: the committed sound bank matches a fresh render of
   `tools/gen_sfx.py`.
 
+Not part of `make test`: `make capture-frames` (`tests/capture_frames.py`)
+runs the graphical edition on a pseudo-terminal, presses keys from a short
+script (title, new game, a squares match entered by digits, the pause menu)
+and saves the frames the running game sends as PNGs; `--script` takes your
+own steps. It needs `/dev/shm` and Pillow and skips without them.
+
 ## Files
 
 | Path | Contents |

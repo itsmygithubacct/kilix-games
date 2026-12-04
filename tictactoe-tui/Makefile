@@ -94,6 +94,12 @@ test: $(BIN) $(GFX_BIN) check-policy check-sfx
 	"$$root/usr/local/bin/$(BIN)" --version; \
 	(cd / && "$$root/usr/local/bin/$(GFX_BIN)" --asset-check)
 
+# Optional: run the graphical edition on a pseudo-terminal, press a few keys
+# and save the frames it sends as PNGs (needs /dev/shm and Pillow; skips
+# without them). FRAMES_DIR=... chooses where.
+capture-frames: $(GFX_BIN)
+	@PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tests/capture_frames.py $(if $(FRAMES_DIR),--out "$(FRAMES_DIR)")
+
 # The instrumented build uses its own SDK build directories, so the normal
 # SDK archives never hold sanitizer objects and a later plain make links.
 sanitize:
@@ -126,4 +132,4 @@ clean:
 	rm -f $(OBJ) $(BIN) $(GFX_OBJ) $(GFX_BIN)
 	rm -rf build
 
-.PHONY: all train check-policy sfx check-sfx test sanitize install uninstall clean
+.PHONY: all train check-policy sfx check-sfx capture-frames test sanitize install uninstall clean
