@@ -25,6 +25,38 @@ import zlib
 APC = re.compile(rb"\x1b_G([^;\x1b]*)(?:;([^\x1b]*))?\x1b\\")
 
 
+def terminal_restored(out):
+    """True when the output never starts an escape inside an unterminated
+    graphics APC, pops every keyboard-flags push and leaves no mouse, focus
+    or paste mode on."""
+    modes, pushes, pops, i = {}, 0, 0, 0
+    while True:
+        k = out.find(b"\x1b", i)
+        if k < 0:
+            break
+        if out[k + 1:k + 2] == b"_":
+            end = out.find(b"\x1b\\", k)
+            if end < 0:
+                return False                    # a graphics command left open
+            i = end + 2
+            continue
+        m = re.match(rb"\x1b\[([?<>=]?)([0-9;:]*)[ -/]*([@-~])", out[k:k + 48])
+        if m:
+            pre, params, fin = m.groups()
+            if pre == b"?" and fin in b"hl":
+                for p in params.split(b";"):
+                    if p in (b"1000", b"1002", b"1003", b"1006", b"1016", b"1004", b"2004"):
+                        modes[p] = fin == b"h"
+            elif fin == b"u" and pre == b">":
+                pushes += 1
+            elif fin == b"u" and pre == b"<":
+                pops += int(params or b"1")
+            i = k + m.end()
+            continue
+        i = k + 1
+    return pushes > 0 and pops >= pushes and not any(modes.values())
+
+
 class Game:
     def __init__(self, binary, home, cols=120, rows=41, cell=(10, 20)):
         self.cols, self.rows, self.cell = cols, rows, cell
@@ -282,6 +314,9 @@ def main():
         code = g.exit_code()
         check(code == 0, "QUIT on the pause menu exits cleanly")
         check(b"\x1b[?1049l" in g.output, "the terminal leaves the alternate screen")
+        check(terminal_restored(g.output), "quitting under inline frames restores the terminal "
+              "(no escape inside an open graphics command, keyboard flags popped, "
+              "mouse and focus reporting off)")
 
         # the profile kept the volume
         found = False
