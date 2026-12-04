@@ -106,6 +106,11 @@ static bool claim_shutdown(void)
 void term_shutdown(void)
 {
     if (!claim_shutdown()) return;
+    /* The presenter thread writes frames on its own.  Join it and close
+     * any graphics escape it left open before the keyboard pop is
+     * written: inside an inline frame's payload the terminal discards
+     * the pop and the keyboard stays in key-state mode after exit. */
+    kittyfb_quiesce(&framebuffer);
     if (keyboard_active) {
         (void)kittykb_terminal_stop(&keyboard);
         keyboard_active = false;
