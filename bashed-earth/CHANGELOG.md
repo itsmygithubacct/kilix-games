@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- The screen no longer flashes dark between turns. Firing, the shot
+  landing and the next tank taking over each started the half-strength
+  screen-change fade to black; they are now one screen, and only real
+  screen changes (menus, shop, pause, match over) fade. `--render-test`
+  plays a shot through to the next turn and fails if a frame dips.
 - Starting in a terminal that is still opening its tab no longer fails:
   the graphics probe waits three seconds and runs once more when the
   reply comes late, so `kilix games play` reaches the title screen.

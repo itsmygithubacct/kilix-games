@@ -509,6 +509,7 @@ void render_set_output(int w, int h); /* window size; letterboxes the playfield 
 int  render_out_width(void);
 int  render_out_height(void);
 void render_shutdown(void);
+float render_fade_level(void);          /* screen-change fade still showing (tests) */
 /* map a window pixel to playfield pixel (undoing the letterbox) */
 void render_window_to_field(int wx, int wy, int *fx, int *fy);
 

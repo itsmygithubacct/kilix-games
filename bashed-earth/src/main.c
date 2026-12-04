@@ -621,8 +621,51 @@ static void run_until_action(long limit)
     }
 }
 
+static double frame_luma(void)
+{
+    int w = render_out_width(), h = render_out_height();
+    const uint8_t *fb = render_fb();
+    double sum = 0;
+    for (int i = 0; i < w * h; i++)
+        sum += 0.299 * fb[i * 4] + 0.587 * fb[i * 4 + 1] + 0.114 * fb[i * 4 + 2];
+    return sum / ((double)w * h);
+}
+
+/* Regression: the field once dipped to black when a shot left the barrel,
+ * when it landed and when the next tank took over. Play the human's shot
+ * through to the next turn, drawing every frame as the game does, and
+ * check no screen-change fade starts and no frame goes dark. */
+static bool turn_change_stays_lit(void)
+{
+    for (int i = 0; i < 30; i++) render_frame();   /* past the resume fade */
+    double base = frame_luma();
+    int shooter = G.currentPlayer;
+    G.currentWeapon = W_MISSILE;
+    G.ammo[0][W_MISSILE] = 1;
+    game_handle_key(' ');
+    bool fired = G.gameState == GS_ANIMATING;
+    bool turned = false;
+    float worstFade = 0;
+    double darkest = base;
+    for (int frame = 0; frame < 30 * 60 && !turned; frame++) {
+        game_tick();
+        game_tick();
+        render_frame();
+        worstFade = fmaxf(worstFade, render_fade_level());
+        double luma = frame_luma();
+        if (luma < darkest) darkest = luma;
+        turned = G.gameState == GS_PLAYING && G.currentPlayer != shooter;
+    }
+    bool ok = fired && turned && worstFade < 0.02f && darkest > base * 0.8;
+    printf("%s: a turn change keeps the field lit (fired %d, next turn %d, fade %.2f, "
+           "darkest frame %.0f%% of the aiming frame)\n", ok ? "PASS" : "FAIL", fired, turned,
+           worstFade, base > 0 ? 100.0 * darkest / base : 0.0);
+    return ok;
+}
+
 static int render_test(unsigned seed)
 {
+    int failed = 0;
     setvbuf(stdout, NULL, _IONBF, 0);
     srand(seed);
     frand_seed(seed * 2654435761u + 1);
@@ -708,6 +751,7 @@ static int render_test(unsigned seed)
     game_handle_key('p');
     shot("paused");
     game_handle_key('p');
+    if (!turn_change_stays_lit()) failed++;
 
     /* every world, mid-battle, with something going off */
     static const int WEAPON_SHOWCASE[BIOME_COUNT] = { W_NAPALM, W_CLUSTER, W_FROST, W_NUKE, W_LANCE, W_SKYSTRIKE };
@@ -757,6 +801,7 @@ static int render_test(unsigned seed)
     render_set_output(render_width(), render_height());
     render_shutdown();
     art_shutdown();
+    if (failed) return 1;
     printf("PASS: %d frames rendered\n", rendered);
     return 0;
 }

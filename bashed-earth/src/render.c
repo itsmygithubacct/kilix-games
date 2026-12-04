@@ -1827,10 +1827,14 @@ void render_frame(void)
     animT += 1.0f / 30.0f;
     int view = G.gameState == GS_PAUSED ? G.pauseFrom : G.gameState;
     int screenKey = G.gameState == GS_START ? G.screen : G.gameState == GS_PAUSED && G.screen ? 100 + G.screen : -1;
-    if (view != lastState || screenKey != lastScreen) {
+    /* aiming, a shot in flight and the hand-over to the next tank are one
+     * screen: dipping to black at each of them made the field flash
+     * between turns, so only real screen changes fade */
+    int fadeView = view == GS_ANIMATING || view == GS_TURN_ENDING ? GS_PLAYING : view;
+    if (fadeView != lastState || screenKey != lastScreen) {
         bool big = (lastState == GS_START) != (view == GS_START) || lastState == -1;
         fade = big ? 1.0f : 0.45f;
-        lastState = view;
+        lastState = fadeView;
         lastScreen = screenKey;
     }
 
@@ -1857,4 +1861,9 @@ void render_frame(void)
         fade = 0;
     }
     pack_out();
+}
+
+float render_fade_level(void)
+{
+    return fade;
 }
