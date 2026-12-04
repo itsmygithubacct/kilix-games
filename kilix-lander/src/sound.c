@@ -288,12 +288,21 @@ bool sound_is_enabled(void)
     return mixerStarted ? pcmmix_is_enabled(&mixer) : soundEnabled;
 }
 
+/* Per-cue trim on top of each call's volume. The UI click and the altitude
+ * beep are very short, so they need extra gain to be heard at the level
+ * docs/audio-levels.json plans for them (their samples already peak near
+ * full scale). */
+static const float cue_trim[SOUND_COUNT] = {
+    [SND_THRUST_MAIN] = 1, [SND_THRUST_SIDE] = 1, [SND_CRASH] = 1,
+    [SND_LANDING] = 1, [SND_BEEP] = 2, [SND_WARNING] = 1, [SND_MENU] = 3,
+};
+
 void sound_play(int id, float vol, float pitch)
 {
     if (id < 0 || id >= SOUND_COUNT) return;
     if (!mixerStarted) return;
     (void)pcmmix_bank_play(&mixer, &sound_bank, (uint32_t)id,
-                           clampf(vol, 0, 1.5f) * G.volume / 4, pitch);
+                           clampf(vol * cue_trim[id], 0, 1.5f) * G.volume / 4, pitch);
 }
 
 void sound_loop(int id, bool on, float vol, float pitch)

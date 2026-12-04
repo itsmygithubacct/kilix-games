@@ -7,32 +7,38 @@
         {
           "channels": 1,
           "duration_seconds": 1.0,
-          "final_sha256": "d5ec9e03b5319d9869e68264dbf42466c4919dc2555bdcdbf879953c6793ca90",
+          "final_sha256": "73324df6d79b0694271c05c542e0a96e3d6e0e6ba273e46b8fcceb03cbf6e98e",
           "renderer": "procedural",
           "runtime_file": "assets/sfx/thrust_main.wav",
           "sample_rate": 44100,
           "seed": 20260726,
-          "variant": 1
+          "variant": 1,
+          "generator_sha256": "d5ec9e03b5319d9869e68264dbf42466c4919dc2555bdcdbf879953c6793ca90",
+          "level_target_lufs": -21
         },
         {
           "channels": 1,
           "duration_seconds": 1.0,
-          "final_sha256": "7b260d07fe099e54afc7817dd88595481f296810b92798ab819a983e1c04e069",
+          "final_sha256": "b95e21e697c82a8ed4919a37f43cd7b0ea95a0914851627fe41ea5df273ef6eb",
           "renderer": "procedural",
           "runtime_file": "assets/sfx/thrust_main_v02.wav",
           "sample_rate": 44100,
           "seed": 20261735,
-          "variant": 2
+          "variant": 2,
+          "generator_sha256": "7b260d07fe099e54afc7817dd88595481f296810b92798ab819a983e1c04e069",
+          "level_target_lufs": -21
         },
         {
           "channels": 1,
           "duration_seconds": 1.0,
-          "final_sha256": "0618a82a2cba699e3ee03bbf05634b9d36321f52863ad14d5ca17115c4ef896a",
+          "final_sha256": "a875505d86568ea8314bd307ef0f7edc685ab26dee7279c8fbea947c19d69e9a",
           "renderer": "procedural",
           "runtime_file": "assets/sfx/thrust_main_v03.wav",
           "sample_rate": 44100,
           "seed": 20262744,
-          "variant": 3
+          "variant": 3,
+          "generator_sha256": "0618a82a2cba699e3ee03bbf05634b9d36321f52863ad14d5ca17115c4ef896a",
+          "level_target_lufs": -21
         }
       ],
       "command": "python -m aircraft_spacecraft_generator pack terminal-lander",
@@ -57,32 +63,38 @@
         {
           "channels": 1,
           "duration_seconds": 0.75,
-          "final_sha256": "1c55d9196ed24765d4e566aa6ea4169f049513ef6b8c85d77d7e9ed1a6b18158",
+          "final_sha256": "81b6bbed83a4147e500768bf4022f4c7b3ad573a26a63132745f8106a4214f0f",
           "renderer": "procedural",
           "runtime_file": "assets/sfx/thrust_side.wav",
           "sample_rate": 44100,
           "seed": 20263753,
-          "variant": 1
+          "variant": 1,
+          "generator_sha256": "1c55d9196ed24765d4e566aa6ea4169f049513ef6b8c85d77d7e9ed1a6b18158",
+          "level_target_lufs": -24
         },
         {
           "channels": 1,
           "duration_seconds": 0.75,
-          "final_sha256": "5b466f4e2933f5df90388d5bf6fdd31908805fff37e4164b7086dbc3cebf84ea",
+          "final_sha256": "1b7d3c7038012b57dcb6619be49b8a222fe43acde32f0bcf97192e9e583a1e93",
           "renderer": "procedural",
           "runtime_file": "assets/sfx/thrust_side_v02.wav",
           "sample_rate": 44100,
           "seed": 20264762,
-          "variant": 2
+          "variant": 2,
+          "generator_sha256": "5b466f4e2933f5df90388d5bf6fdd31908805fff37e4164b7086dbc3cebf84ea",
+          "level_target_lufs": -24
         },
         {
           "channels": 1,
           "duration_seconds": 0.75,
-          "final_sha256": "7b9cbab8f200c91d48c8fbe925935d0b4ec5155571f61df9cb184ae06bd731cb",
+          "final_sha256": "95d4f3b8b110a2ec5054446311ce7109f16ddf261e2ea82c896df75d0cf542c2",
           "renderer": "procedural",
           "runtime_file": "assets/sfx/thrust_side_v03.wav",
           "sample_rate": 44100,
           "seed": 20265771,
-          "variant": 3
+          "variant": 3,
+          "generator_sha256": "7b9cbab8f200c91d48c8fbe925935d0b4ec5155571f61df9cb184ae06bd731cb",
+          "level_target_lufs": -24
         }
       ],
       "command": "python -m aircraft_spacecraft_generator pack terminal-lander",
@@ -112,28 +124,36 @@
           "sample_rate": 44100,
           "channels": 1,
           "duration_seconds": 1.05,
-          "final_sha256": "e0b39088ce26224ed1323f2f82c12ad2037c890dbf9c1fa416c87ddb3a969ca7"
+          "final_sha256": "d38c1414b29d09884e388c3cf5fe20376c3113523a7cec5a2ea85ce302d657a4",
+          "generator_sha256": "e0b39088ce26224ed1323f2f82c12ad2037c890dbf9c1fa416c87ddb3a969ca7",
+          "level_target_lufs": -16
         },
         {
           "runtime_file": "assets/sfx/crash_v02.wav",
           "sample_rate": 44100,
           "channels": 1,
           "duration_seconds": 1.05,
-          "final_sha256": "05465e45989348776f7261fab194e52cd66d2824ea8da9672d4231be93b59285"
+          "final_sha256": "05465e45989348776f7261fab194e52cd66d2824ea8da9672d4231be93b59285",
+          "generator_sha256": "05465e45989348776f7261fab194e52cd66d2824ea8da9672d4231be93b59285",
+          "level_target_lufs": -16
         },
         {
           "runtime_file": "assets/sfx/crash_v03.wav",
           "sample_rate": 44100,
           "channels": 1,
           "duration_seconds": 1.05,
-          "final_sha256": "8710a2cee6d620c38dc16fcba42fac8e0d14caa2825ea619463c750ef06b2dd7"
+          "final_sha256": "809eee4314f567d18d8f16ea476b0af2bdbcd5e5f1e02ad895e31b20c025c216",
+          "generator_sha256": "8710a2cee6d620c38dc16fcba42fac8e0d14caa2825ea619463c750ef06b2dd7",
+          "level_target_lufs": -16
         },
         {
           "runtime_file": "assets/sfx/crash_v04.wav",
           "sample_rate": 44100,
           "channels": 1,
           "duration_seconds": 1.05,
-          "final_sha256": "98a67200bd286721e1b306feffd3127de68e7877908421de7c09b03fc65e5ef7"
+          "final_sha256": "8eb8f89e05ce716834b6e99df23ff1091fa80116de762934cd1ca0a9eed3c02c",
+          "generator_sha256": "98a67200bd286721e1b306feffd3127de68e7877908421de7c09b03fc65e5ef7",
+          "level_target_lufs": -16
         }
       ]
     },
@@ -147,21 +167,27 @@
           "sample_rate": 44100,
           "channels": 1,
           "duration_seconds": 0.65,
-          "final_sha256": "c39b1cdbb69221552b895566505b0c8e7460df9858e41c6de5323c5f90017b94"
+          "final_sha256": "164b8de470448ff2c6eb8dd7d74f824bf7003cbae6300b2bad428c0f5402eb4b",
+          "generator_sha256": "c39b1cdbb69221552b895566505b0c8e7460df9858e41c6de5323c5f90017b94",
+          "level_target_lufs": -16
         },
         {
           "runtime_file": "assets/sfx/landing_v02.wav",
           "sample_rate": 44100,
           "channels": 1,
           "duration_seconds": 0.65,
-          "final_sha256": "4b556dc83f3f198c07798c63aa9a124bc93c8b0320c2b4081fe8149e4569bef8"
+          "final_sha256": "2e9e1e6021ded9a7503e713b74b4ff74b26d4bc533476ecab42e40177d333621",
+          "generator_sha256": "4b556dc83f3f198c07798c63aa9a124bc93c8b0320c2b4081fe8149e4569bef8",
+          "level_target_lufs": -16
         },
         {
           "runtime_file": "assets/sfx/landing_v03.wav",
           "sample_rate": 44100,
           "channels": 1,
           "duration_seconds": 0.65,
-          "final_sha256": "0a7222a899055a20e03433c1773eb5827e577715c51a7b50d1ab70bf181ba084"
+          "final_sha256": "c03f7d041802d798d82812cf6161848d9f7cc3efd5f72c053125575d9cb7fd1e",
+          "generator_sha256": "0a7222a899055a20e03433c1773eb5827e577715c51a7b50d1ab70bf181ba084",
+          "level_target_lufs": -16
         }
       ]
     },
@@ -170,32 +196,38 @@
         {
           "channels": 1,
           "duration_seconds": 0.075011,
-          "final_sha256": "4bb384cca6a0d12f1a73e032866e1cfaa48f928b3027a3f7341e069bffeac4ab",
+          "final_sha256": "bf8fd270b2cfd808eea64aad41664f41d16b2f0dfa6c5ae9dc168617d886f0c2",
           "renderer": "procedural",
           "runtime_file": "assets/sfx/beep.wav",
           "sample_rate": 44100,
           "seed": 20260715,
-          "variant": 1
+          "variant": 1,
+          "generator_sha256": "4bb384cca6a0d12f1a73e032866e1cfaa48f928b3027a3f7341e069bffeac4ab",
+          "level_target_lufs": -24
         },
         {
           "channels": 1,
           "duration_seconds": 0.075011,
-          "final_sha256": "26762efa2e26f537e95ef18738a70e3e92d612497df7bb6b6e603a889da153e4",
+          "final_sha256": "204015f13b63ec3de1767cbee2ff2fa133754b919b5832b821a4f08508c59cdd",
           "renderer": "procedural",
           "runtime_file": "assets/sfx/beep_v02.wav",
           "sample_rate": 44100,
           "seed": 20260716,
-          "variant": 2
+          "variant": 2,
+          "generator_sha256": "26762efa2e26f537e95ef18738a70e3e92d612497df7bb6b6e603a889da153e4",
+          "level_target_lufs": -24
         },
         {
           "channels": 1,
           "duration_seconds": 0.075011,
-          "final_sha256": "b816dd9a5e70776f9e16c6a87d5845dcb312b5133e156c938fd3229f4f437d76",
+          "final_sha256": "576f4ba8a190c43f247fa168be74c812dd2be363385cf1436f9688fa6d9b423c",
           "renderer": "procedural",
           "runtime_file": "assets/sfx/beep_v03.wav",
           "sample_rate": 44100,
           "seed": 20260717,
-          "variant": 3
+          "variant": 3,
+          "generator_sha256": "b816dd9a5e70776f9e16c6a87d5845dcb312b5133e156c938fd3229f4f437d76",
+          "level_target_lufs": -24
         }
       ],
       "command": "python -m ui_game_state_generator pack terminal-lander",
@@ -217,22 +249,26 @@
         {
           "channels": 1,
           "duration_seconds": 0.500998,
-          "final_sha256": "1704c68832cc1f6a379fc983f00c36043d0600ad493081b3ab87e89ec5d08b5e",
+          "final_sha256": "42fb177f71eb88ab2a21fb13a14049e1b63129fdf9fdc40181b95981c90be425",
           "renderer": "procedural",
           "runtime_file": "assets/sfx/warning.wav",
           "sample_rate": 44100,
           "seed": 20260715,
-          "variant": 1
+          "variant": 1,
+          "generator_sha256": "1704c68832cc1f6a379fc983f00c36043d0600ad493081b3ab87e89ec5d08b5e",
+          "level_target_lufs": -19
         },
         {
           "channels": 1,
           "duration_seconds": 0.500998,
-          "final_sha256": "71af372dacfa403d336470f77819b4b66c71dedd9dc9e8c65d7a576ee354c545",
+          "final_sha256": "4504b248592473e8ab99d3acd8b93f27b2648fa18dfda312b07d0dbd0f17e401",
           "renderer": "procedural",
           "runtime_file": "assets/sfx/warning_v02.wav",
           "sample_rate": 44100,
           "seed": 20260716,
-          "variant": 2
+          "variant": 2,
+          "generator_sha256": "71af372dacfa403d336470f77819b4b66c71dedd9dc9e8c65d7a576ee354c545",
+          "level_target_lufs": -19
         }
       ],
       "command": "python -m ui_game_state_generator pack terminal-lander",
@@ -254,32 +290,38 @@
         {
           "channels": 1,
           "duration_seconds": 0.031995,
-          "final_sha256": "2751e6f11adc5256ba05031e3c7811e1fa23dc76771f584a2be95c7ae241178d",
+          "final_sha256": "3d79b7b5c8238d3c8cd68e4206cd8c0fee398753230bd3a2be9a170fee6486e1",
           "renderer": "procedural",
           "runtime_file": "assets/sfx/menu.wav",
           "sample_rate": 44100,
           "seed": 20260715,
-          "variant": 1
+          "variant": 1,
+          "generator_sha256": "2751e6f11adc5256ba05031e3c7811e1fa23dc76771f584a2be95c7ae241178d",
+          "level_target_lufs": -21
         },
         {
           "channels": 1,
           "duration_seconds": 0.031995,
-          "final_sha256": "bdafb88c4fbbb0f62a5853a53757e2f70c272da14de7f13c4bd85f8422c3e639",
+          "final_sha256": "5ecdff4d2e72c51f508557aa04c211733a877a8a80410216ba49c5ee304e2433",
           "renderer": "procedural",
           "runtime_file": "assets/sfx/menu_v02.wav",
           "sample_rate": 44100,
           "seed": 20260716,
-          "variant": 2
+          "variant": 2,
+          "generator_sha256": "bdafb88c4fbbb0f62a5853a53757e2f70c272da14de7f13c4bd85f8422c3e639",
+          "level_target_lufs": -21
         },
         {
           "channels": 1,
           "duration_seconds": 0.031995,
-          "final_sha256": "e5e3541ac8aa9c4f86ba6a050d55acb3629be37f29a7a5f71a00346a28953aea",
+          "final_sha256": "fd884be18024e6c993209670f7a8780c5fe7f9f7e391707f0986ca140bb42819",
           "renderer": "procedural",
           "runtime_file": "assets/sfx/menu_v03.wav",
           "sample_rate": 44100,
           "seed": 20260717,
-          "variant": 3
+          "variant": 3,
+          "generator_sha256": "e5e3541ac8aa9c4f86ba6a050d55acb3629be37f29a7a5f71a00346a28953aea",
+          "level_target_lufs": -21
         }
       ],
       "command": "python -m ui_game_state_generator pack terminal-lander",

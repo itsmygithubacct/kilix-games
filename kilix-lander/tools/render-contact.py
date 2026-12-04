@@ -39,3 +39,9 @@ for cue, count in (("landing", 3), ("crash", 4)):
             if sys.byteorder != "little":
                 samples.byteswap()
             wav.writeframes(samples.tobytes())
+
+# Level the rebuilt cues to their loudness plan (docs/audio-levels.json) and
+# record the new hashes, exactly as the committed files were levelled.
+import subprocess
+subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "audio-levels.py"), "apply"],
+               check=True, stdout=subprocess.DEVNULL)

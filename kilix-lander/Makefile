@@ -18,7 +18,12 @@ SRC = src/logbook.c src/main.c src/game.c src/pilot.c src/render.c src/term.c sr
 OBJ = $(SRC:.c=.o)
 BIN = terminal-lander
 SFX_ASSETS := $(sort $(wildcard assets/sfx/*.wav))
+ATLAS_ASSETS := $(sort $(wildcard assets/atlas/*.gz))
 EXPECTED_SFX = 21
+PREFIX  ?= /usr/local
+# The game looks for its assets beside the executable, then in
+# ../share/terminal-lander/assets (see asset_root() in src/sound.c).
+ASSET_DEST = $(DESTDIR)$(PREFIX)/share/terminal-lander/assets
 
 all: $(BIN)
 
@@ -53,6 +58,13 @@ validate-audio:
 		[ "$$(dd if="$$sound" bs=1 count=4 2>/dev/null)" = RIFF ]; \
 		[ "$$(dd if="$$sound" bs=1 skip=8 count=4 2>/dev/null)" = WAVE ]; \
 	done
+	@PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/audio-levels.py check
+
+install: $(BIN) validate-audio
+	install -Dm755 $(BIN) "$(DESTDIR)$(PREFIX)/bin/$(BIN)"
+	install -d -m755 "$(ASSET_DEST)/atlas" "$(ASSET_DEST)/sfx"
+	install -m644 $(ATLAS_ASSETS) "$(ASSET_DEST)/atlas/"
+	install -m644 $(SFX_ASSETS) "$(ASSET_DEST)/sfx/"
 
 check-policy:
 	@PYTHONDONTWRITEBYTECODE=1 python3 tools/neural/check-policy.py
@@ -128,4 +140,4 @@ sanitize:
 clean:
 	rm -f $(OBJ) $(BIN) $(LAB) render_*.ppm render_*.png
 
-.PHONY: all lab check-policy sanitize test validate-audio clean test-cli
+.PHONY: all lab check-policy sanitize test validate-audio clean test-cli install

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Added
+
+- `make install` (honours `PREFIX` and `DESTDIR`): the binary plus its
+  plates and sound banks under `share/terminal-lander/assets`.
+
+### Changed
+
+- Sound levels follow a loudness plan (`docs/audio-levels.json`, checked
+  by `make test`). The main engine was the loudest sound in the game and
+  now sits below touchdowns and crashes; menu clicks and the altitude beep,
+  which were close to inaudible, are clearly heard; every variant of a cue
+  matches.
+
 ### Fixed
 
 - Starting in a terminal that is still opening its tab no longer fails:
