@@ -560,7 +560,9 @@ static void collect(Entity *e)
     }
 }
 
-static void lift_step(Entity *e, float dt)
+/* Lifts ping-pong at a fixed speed: a pure function of time, so the demo
+ * bot can predict them. */
+void ents_lift_step(Entity *e, float dt)
 {
     if (e->kind == E_PLAT_H) {
         e->x += e->vx * dt;
@@ -581,7 +583,7 @@ void ents_step(float dt)
         Entity *e = &G.ents[i];
         if (!e->active || (e->kind != E_PLAT_H && e->kind != E_PLAT_V)) continue;
         float ox = e->x, oy = e->y;
-        lift_step(e, dt);
+        ents_lift_step(e, dt);
         if (G.mover_count < 64) {
             Mover *m = &G.movers[G.mover_count++];
             m->x = e->x; m->y = e->y; m->w = e->w; m->h = e->h;

@@ -433,6 +433,7 @@ void game_force_clear(void);
 /* entities.c */
 void ents_spawn_all(void);
 void ents_step(float dt);
+void ents_lift_step(Entity *e, float dt);
 void ents_damage(Entity *e, int amount, float from_x);
 bool ents_stompable(const Entity *e);
 void shots_step(float dt);
@@ -460,6 +461,9 @@ void bot_reset(void);
 void bot_prepare(int level_index, double budget_ms);
 void bot_shutdown(void);
 void bot_think(Input *in);
+void bot_measure(bool on);
+bool bot_ready(void);
+int bot_min_window(float *x, float *y);
 typedef struct {
     bool exit_reachable;
     int relics_reachable, relics_total;
