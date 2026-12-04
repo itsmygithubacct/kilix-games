@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- saves work when ~/.local/share is a symlink.
 - New Game and Continue no longer freeze the picture. In a window whose
   width is not a multiple of 32 pixels (most real terminal tabs), a change
   that reached the right edge was never sent, and the next frames compared

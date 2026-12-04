@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- saves work when ~/.local/share is a symlink.
 - At 640x400 the YOUR TURN banner no longer covers the turn chip: it sits
   between the chip and the wind panel, or below the standings when the
   name is too long for that gap. The power gauge keeps its POWER label

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- saves work when ~/.local/share is a symlink.
+
 ## 0.2.1 (tictactoe-tui) / 1.1.0 (tictactoe-gfx) - 2026-12-03
 
 ### Added

@@ -4,6 +4,11 @@ All notable user-facing changes are recorded here.
 
 ## Unreleased
 
+
+### Fixed
+
+- saves work when ~/.local/share is a symlink.
+
 ## 0.3.0 - 2026-12-03
 
 The Kilix 0.2.4 games release.
