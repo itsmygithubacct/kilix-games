@@ -104,7 +104,7 @@ static bool ensure_path(const char *path)
     return ensure_directory(copy);
 }
 
-static double frame_cpu_seconds;
+static double frame_cpu_seconds, frame_cpu_max, frame_cpu_min = 1e9;
 static int frame_count;
 
 static double cpu_now(void)
@@ -121,7 +121,10 @@ static bool dump_named(const char *directory, const char *name)
     render_frame();                 /* warm caches, as in live play */
     double t0 = cpu_now();
     render_frame();
-    frame_cpu_seconds += cpu_now() - t0;
+    double spent = cpu_now() - t0;
+    frame_cpu_seconds += spent;
+    if (spent > frame_cpu_max) frame_cpu_max = spent;
+    if (spent < frame_cpu_min) frame_cpu_min = spent;
     frame_count++;
     if (!render_dump_ppm(path)) {
         fprintf(stderr, "render-test: could not write %s\n", path);
@@ -464,8 +467,10 @@ static int render_test(const char *directory, unsigned seed)
         fprintf(stderr, "render-test: %d snapshot(s) failed\n", failures);
         return 1;
     }
-    printf("PASS: wrote %d visual snapshots to %s (mean frame %.1f ms CPU)\n", shots,
-           directory, frame_count ? frame_cpu_seconds * 1000.0 / frame_count : 0.0);
+    printf("PASS: wrote %d visual snapshots to %s (frame CPU mean %.1f ms, "
+           "min %.1f, max %.1f)\n", shots, directory,
+           frame_count ? frame_cpu_seconds * 1000.0 / frame_count : 0.0,
+           frame_count ? frame_cpu_min * 1000.0 : 0.0, frame_cpu_max * 1000.0);
     return 0;
 }
 

@@ -14,6 +14,8 @@ All notable user-facing changes are recorded here.
 - `KILIX_RANCHER_TRACE=/path` logs screens, their pointer hotspots and mouse
   presses; `make test` now includes a live mouse check that clicks through
   the title and ranch over a pseudo-terminal (`tests/pty_mouse_check.py`).
+- `--render-test` reports the minimum and maximum frame CPU time beside the
+  mean.
 - `--validate-assets` now checks every sound file's format and loads the whole
   sound bank, and the selftest proves each new cue fires (182 checks).
 
