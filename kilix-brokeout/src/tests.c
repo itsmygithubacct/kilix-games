@@ -8,9 +8,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
-#ifdef __linux__
-#include <linux/joystick.h>
-#endif
 
 static int failures;
 
@@ -35,9 +32,15 @@ static void ticks(int n)
 /* ---------- gamepad ---------- */
 
 #ifdef __linux__
+/* The Linux joystick record (linux/joystick.h's struct js_event), declared
+   here because that header pulls in linux/input.h, whose KEY_* macros would
+   replace the game's own KEY_* codes in this file. */
+struct test_js_event { uint32_t time; int16_t value; uint8_t type, number; };
+enum { JS_EVENT_BUTTON = 0x01, JS_EVENT_AXIS = 0x02, JS_EVENT_INIT = 0x80 };
+
 static void js_write(int fd, unsigned type, unsigned number, int value)
 {
-    struct js_event e = { 0u, (int16_t)value, (uint8_t)type, (uint8_t)number };
+    struct test_js_event e = { 0u, (int16_t)value, (uint8_t)type, (uint8_t)number };
     if (write(fd, &e, sizeof e) != (ssize_t)sizeof e) failures++;
 }
 #endif
