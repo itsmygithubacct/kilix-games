@@ -186,6 +186,27 @@ which a larger model stays loaded and answers in about a second; nothing in
 the executor would need to change. No per-model handicap was added to fake
 the difference.
 
+**Re-measured 2026-12-03 with the GPU otherwise idle** (same Quadro RTX 3000
+6 GB, nothing else loaded; `probe_models.py d3:2b d3:4b d3:9b --n 20`, then
+the tournament below). d3:4b now stays loaded and d3:9b runs partly
+offloaded (about 4 GB in VRAM), so both answer within a shot:
+
+| Model | Probe median / p90 | In play: mean / max (warm) | Right fifth | Aim away |
+|---|---|---|---:|---:|
+| d3:2b | 0.18 / 0.22 s | — (not re-run) | 60% | 55% |
+| d3:4b | 1.29 / 1.62 s | 1.4-1.8 s / 1.9-2.4 s | 65% | 65% |
+| d3:9b | 3.07 / 3.86 s | 2.7-3.4 s / 3.9-4.3 s | 45% | 85% |
+
+The answers are used now (44/45 to 83/84 per match), but the size-strength
+progression still does not appear: in play both larger models scored
+*fewer* points against CPU NORMAL than when their answers came too late
+(see Tournament). A 1.5-3 s answer to a shot that takes 1-3 s moves the
+paddle to a 60%-right fifth late in the shot, where following the ball
+would have done as well; and only one question per ball event is in flight,
+so an answer for an earlier bounce can hold the paddle off the final line.
+A faster GPU (all three models under about 0.5 s) or asking earlier with a
+fresher state would be needed to see the larger models' better reads pay off.
+
 ## Fallback: D3 OFFLINE
 
 * A connection error (refused, unreachable, timed out after 30 s), a non-200
@@ -250,6 +271,13 @@ off this machine (the default and the remembered setup are loopback-only).
 | d3:9b | 0/4 | 6-20 | 3-5, 1-5, 1-5, 1-5 | 48/52 answered, ~none in time | 15.8 s |
 | d3:27b | — | — | not run: 27-46 s per answer | — | — |
 
+Re-run 2026-12-03 with the GPU otherwise idle (same seeds and settings):
+
+| Model | Matches won | Points (D3-CPU) | Per match | Answers used / asked | Mean latency |
+|---|---:|---:|---|---:|---:|
+| d3:4b | 0/4 | 2-20 | 2-5, 0-5, 0-5, 0-5 | 240/244 answered, in time | 1.5 s |
+| d3:9b | 0/4 | 4-20 | 1-5, 1-5, 1-5, 1-5 | 233/237 answered, in time | 2.8 s |
+
 For reference, on the same seeds and settings:
 
 | Right paddle | Left paddle | Points (right-left) | Per match |
@@ -268,10 +296,12 @@ here.
 
 ## Known limits
 
-* On this machine only d3:2b answers in time; 4b and 9b answer after the
-  ball has gone and play on the no-answer behaviour, and 27b takes longer
-  than a shot (and can exceed the 30 s timeout). The size-strength
-  progression is not visible here (see Model sizes).
+* On this machine, shared with other work, only d3:2b answers in time; 4b
+  and 9b answer after the ball has gone and play on the no-answer behaviour,
+  and 27b takes longer than a shot (and can exceed the 30 s timeout). With
+  the GPU idle, 4b (1.5 s) and 9b (2.8 s) answer in time but score fewer
+  points than without answers. The size-strength progression is not visible
+  here either way (see Model sizes).
 * The fallback (CPU NORMAL) is stronger than the model players measured
   here, so an unreachable model makes the paddle harder to beat, not easier.
   That is the brief's choice and it is labelled on screen.

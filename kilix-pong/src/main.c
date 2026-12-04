@@ -16,7 +16,7 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 
-#define VERSION "0.2.0"
+#define VERSION "0.3.0"
 
 static char asset_root[512] = "assets";
 

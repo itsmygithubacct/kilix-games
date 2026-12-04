@@ -8,7 +8,7 @@ terminal—no SDL, X11, ncurses, or desktop window.
 
 Either paddle can be a human, a CPU opponent at EASY, NORMAL or HARD, a
 trained neural player, a d3 decision model running in Ollama, or one of the
-small local models Needle 2, Needle 3 and LFM2. Two humans get true local two-player controls through
+small local models Needle 2, Needle 3, LFM2 and Qwen 3.5 0.8B. Two humans get true local two-player controls through
 the Kitty keyboard protocol's press/repeat/release events. Every paddle hit
 speeds the ball up to a hard-capped top speed (an on-screen readout shows how
 fast it is going), paddle contact adds directional english, and the first
@@ -23,7 +23,8 @@ side to the chosen score wins.
 - A D3 player: a local d3 decision model reads each shot off the game thread
   (see [`docs/d3-player.md`](docs/d3-player.md))
 - Needle 2, Needle 3 and LFM2 players: kilix-needle's small command models
-  in a helper process (see [`docs/model-players.md`](docs/model-players.md))
+  in a helper process, and a QWEN player: Qwen 3.5 0.8B on llama.cpp's
+  `llama-server` (see [`docs/model-players.md`](docs/model-players.md))
 - A 5,123-parameter neural player trained from the game's own simulation
   (see [`tools/neural/`](tools/neural/README.md)), compiled in and verified
 - A main menu for controllers, CPU level, speed-up per hit, serve speed,
@@ -68,7 +69,7 @@ means normal builds and gameplay do not invoke Python.
 | M | toggle sound |
 | Ctrl+C | emergency exit |
 
-The main menu has PLAY, both paddles (HUMAN / CPU / NEURAL / D3 / NEEDLE2 / NEEDLE3 / LFM2), CPU LEVEL,
+The main menu has PLAY, both paddles (HUMAN / CPU / NEURAL / D3 / NEEDLE2 / NEEDLE3 / LFM2 / QWEN), CPU LEVEL,
 D3 MODEL (2B / 4B / 9B / 27B), SPEED-UP (OFF / CLASSIC +8 / FAST +18 / WILD +32 per hit, capped at 420),
 SERVE SPEED, POINTS TO WIN (5 / 7 / 11 / 15 / 21), PADDLE SIZE, SOUND and
 QUIT GAME. The pause menu offers RESUME, RESTART MATCH, MAIN MENU and QUIT
@@ -87,6 +88,8 @@ kilix-pong --left neural --right cpu --level hard   # watch the neural player
 kilix-pong --left human --right d3 --d3-model d3:2b # play a d3 model
 kilix-pong --right d3 --d3-url http://192.168.1.20:11434   # a server elsewhere
 kilix-pong --left human --right needle3             # play Needle 3 (or needle2, lfm2)
+kilix-pong --left human --right qwen                # play Qwen 3.5 0.8B (llama.cpp, CPU)
+KILIX_PONG_QWEN_GGUF=/path/to/qwen.gguf kilix-pong --right qwen   # a GGUF of your choosing
 ```
 
 `--d3-url` defaults to `http://127.0.0.1:11434`; only an address you pass
@@ -140,7 +143,10 @@ time on a 6 GB GPU shared with other work:
 | d3:27b | 27-46 s | not playable on that GPU |
 
 The bigger models read the ball better when asked at leisure, but on a 6 GB
-GPU only d3:2b answers while the ball is still on its way. A paddle with no
+GPU only d3:2b answers while the ball is still on its way. With that GPU
+otherwise idle, d3:4b (1.5 s) and d3:9b (2.8 s) do answer in time, yet
+scored 2-20 and 4-20: their reads come late in the shot and are right about
+the fifth only 45-65% of the time. A paddle with no
 answer yet follows the ball and then tracks it itself in the last 0.2 s.
 
 Design, questions, timings and measurements:
@@ -160,8 +166,17 @@ the right fifth of the edge 93% of the time, in about 0.3 s (Needle 2),
 1.6 s (Needle 3) and 2.9 s (LFM2). In matches to 5 against CPU NORMAL,
 Needle 2 won 4 of 4 (20-11): it is quick enough to be in place for nearly
 every shot. Needle 3 (8-20) and LFM2 (6-20) answer too late for fast
-returns. Details, measurements and a tournament:
-[`docs/model-players.md`](docs/model-players.md).
+returns.
+
+The QWEN player runs the stock Qwen 3.5 0.8B GGUF on llama.cpp's
+`llama-server`, on the CPU, through the same helper, tool and executor. The
+GGUF comes from `KILIX_PONG_QWEN_GGUF`, else the file behind Ollama's
+`qwen3.5:0.8b`; the server is LFM2's bundled `llama-server`, else Ollama's,
+else one on `PATH`. Without either it is `QWEN OFFLINE` and plays as CPU
+NORMAL. It answered usably 100% of the time, with the right fifth 93% of the
+time, in about 2.6 s, and won 1 of 4 matches to 5 against CPU NORMAL
+(12-17): like LFM2 it is too slow for fast returns. Details, measurements
+and a tournament: [`docs/model-players.md`](docs/model-players.md).
 
 Local 2P is best in Kilix or Kitty, where the extended keyboard protocol
 reports independent key releases. A terminal that only sends legacy keypresses
@@ -207,7 +222,8 @@ make sanitize
 make test-d3                                # D3 against fake servers only
 ./kilix-pong --model-test
 make test-models                            # model players against a fake helper
-python3 tools/models/probe_models.py needle2 needle3 lfm2   # real models
+python3 tools/models/probe_models.py needle2 needle3 lfm2 qwen   # real models
+make test-quit                              # 10 pause-menu quits on a pty
 ./kilix-pong --selftest 1337 12000
 ./kilix-pong --render-test 7 /tmp/kilix-pong-renders
 ./kilix-pong --sound-test
@@ -219,19 +235,21 @@ runs the CPU-level and neural tournaments, checks the D3 answer parser, URL
 rules and that no tick waits on a silent model, plays headless D3 matches
 against a fake `/v1/systemone` server (good, flat, garbage, error, slow,
 hanging and absent; `tools/d3/`) without needing Ollama, plays the
-Needle 2/3 and LFM2 controllers against a fake helper (good, garbage, bad,
+Needle 2/3, LFM2 and Qwen controllers against a fake helper (good, garbage, bad,
 slow, hanging, failing to load, crashing and missing; `tools/models/`) and
 checks no helper process is left, verifies the neural policy blob
 against its header and manifest, validates all 21 regenerated WAVs, inspects
-seven deterministic PPM scenes in a temporary directory, and tests the
-installed asset layout. It leaves no test output in the repository.
+seven deterministic PPM scenes in a temporary directory, quits five times
+through the pause menu on a pseudo-terminal with inline frames and checks the
+keyboard flags, cursor and screen are restored each time
+(`tools/pty_quit_test.py`), and tests the installed asset layout. It leaves no test output in the repository.
 
 ## Architecture
 
 | File | Responsibility |
 |---|---|
 | `src/game.c` | deterministic rules, CPU levels, neural controller, D3 executor, held input, collisions, particles |
-| `src/d3.c` | model client: worker threads, HTTP over POSIX sockets for D3, helper processes for Needle 2/3 and LFM2, answer parsing |
+| `src/d3.c` | model client: worker threads, HTTP over POSIX sockets for D3, helper processes for Needle 2/3, LFM2 and Qwen, answer parsing |
 | `src/render.c` | software rasterizer, arena, HUD, menus, render fixtures |
 | `src/term.c` | Kitty keyboard parsing and resize around vendored `kitty-framebuffer` |
 | `src/sound.c` | WAV banks routed through vendored `pcm-mixer` |
@@ -239,7 +257,8 @@ installed asset layout. It leaves no test output in the repository.
 | `tools/gen_sfx.py` | canonical deterministic Python audio source |
 | `tools/neural/` | training lab, planner, trainer and policy gate for the neural player |
 | `tools/d3/` | fake `/v1/systemone` server, D3 match tests, model latency/accuracy probe |
-| `tools/models/` | the Needle 2/3 and LFM2 helper, its fake, match tests and probe |
+| `tools/models/` | the Needle 2/3, LFM2 and Qwen helper, its fake, match tests and probe |
+| `tools/pty_quit_test.py` | quits on a pseudo-terminal and checks the terminal modes are restored |
 | `src/neural_policy_blob.h` | generated from `assets/policy/pong-neural.kxpol`; do not edit |
 
 The shared runtime sources are kept under `third_party/`, so builds do not

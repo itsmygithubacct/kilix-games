@@ -4,8 +4,18 @@ All notable user-facing changes are recorded here.
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-03
+
+The Kilix 0.2.4 games release.
+
 ### Fixed
 
+- Quitting no longer leaves the terminal in the Kitty keyboard mode when
+  frames go inline (WSL, tmux, remote): the frame presenter is joined and
+  any half-sent frame closed before the keyboard flags are popped, so the
+  pop is not swallowed by a graphics payload. `tools/pty_quit_test.py`
+  checks five pause-menu quits on a pseudo-terminal in `make test`
+  (`make test-quit` runs ten).
 - Starting in a terminal that is still opening its tab no longer fails:
   the graphics probe waits three seconds and runs once more when the
   reply comes late, so `kilix games play` reaches the title screen.
@@ -45,3 +55,10 @@ All notable user-facing changes are recorded here.
   and reports the model's answers and latency
 - `--d3-test`, `make test-d3` and a fake `/v1/systemone` server in `tools/d3/`
   so the D3 player is tested without Ollama
+
+### Changed
+
+- Kilix Pong now lives in the kilix-games monorepo (`kilix-pong/`) and builds
+  against the shared game SDK; `kilix games play kilix-pong` installs it from
+  there. `--version` reports 0.3.0 (0.2.0 was the last standalone version).
+- The README lists the QWEN player with the other model players.

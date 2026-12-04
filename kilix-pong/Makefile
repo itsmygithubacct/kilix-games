@@ -65,6 +65,11 @@ test-d3: $(BIN)
 	./$(BIN) --d3-test
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/d3/test_d3.py ./$(BIN)
 
+# Quit through the pause menu on a pty with inline frames; the terminal
+# modes must be restored every time.
+test-quit: $(BIN)
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/pty_quit_test.py ./$(BIN) 10
+
 # Headless helper-model matches against the fake helper only.
 test-models: $(BIN)
 	./$(BIN) --model-test
@@ -85,6 +90,7 @@ test: $(BIN) check-sfx check-policy check-release-tree
 	./$(BIN) --model-test
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/d3/test_d3.py ./$(BIN)
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/models/test_models.py ./$(BIN)
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/pty_quit_test.py ./$(BIN) 5
 	@set -eu; \
 	first=$$(mktemp); second=$$(mktemp); \
 	trap 'rm -f "$$first" "$$second"' EXIT HUP INT TERM; \
@@ -152,4 +158,4 @@ uninstall:
 clean:
 	rm -f $(OBJ) $(BIN) $(LAB)
 
-.PHONY: all lab sfx check-sfx check-policy check-release-tree test test-d3 test-models sanitize install uninstall clean
+.PHONY: all lab sfx check-sfx check-policy check-release-tree test test-d3 test-quit test-models sanitize install uninstall clean
