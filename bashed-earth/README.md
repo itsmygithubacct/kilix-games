@@ -150,10 +150,11 @@ its training and the evaluation are in
 ```sh
 make test                          # every check below, plus the neural lab and policy checks
 ./bashed-earth --unit-test         # rules, economy, every weapon and world, campaign, profile
+make test-slow                     # every campaign battle played to the end (--campaign-test)
 ./bashed-earth --menu-test         # the front end, the shop, pause, game over, mouse, gamepad, demo
 ./bashed-earth --neural-test       # the gunner loads, plays and replays; fixed duels
 ./bashed-earth --selftest 42 3     # three headless CPU matches from seed 42
-./bashed-earth --render-test 7 out # every screen as out/render_*.ppm
+./bashed-earth --render-test 7 out # every screen as out/render_*.ppm; also fails if a turn change dims the field
 BASHED_EARTH_RENDER_SIZE=640x400 ./bashed-earth --render-test 7 out   # at another size
 make pty-smoke                     # the real game on a pseudo-terminal: keys, mouse, resize, quit
 make sanitize                      # the checks under ASan and UBSan

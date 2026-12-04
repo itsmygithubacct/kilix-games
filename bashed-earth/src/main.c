@@ -961,6 +961,7 @@ static bool parse_matches_arg(const char *text, int *value)
 }
 
 int unit_test(void);
+int campaign_test(void);
 
 static void usage(void)
 {
@@ -973,7 +974,8 @@ static void usage(void)
            "  --render-test [seed [dir]]  write every screen as render_*.ppm\n"
            "  --menu-test              drive the menus headless\n"
            "  --neural-test            check the neural gunner\n"
-           "  --unit-test              rules, economy, campaign and profile checks\n\n"
+           "  --unit-test              rules, economy, campaign and profile checks\n"
+           "  --campaign-test          play all 12 campaign battles to the end (slow)\n\n"
            "Environment: BASHED_EARTH_ASSETS (asset folder), BASHED_EARTH_SKIP_PROBE,\n"
            "BASHED_EARTH_RENDER_SIZE=WxH (render test), BASHED_EARTH_TRACE=file (a line\n"
            "of state per frame). Progress is kept under\n"
@@ -987,6 +989,7 @@ int main(int argc, char **argv)
     if (argc == 2 && !strcmp(argv[1], "--neural-test")) return neural_test();
     if (argc == 2 && !strcmp(argv[1], "--menu-test")) return menu_test();
     if (argc == 2 && !strcmp(argv[1], "--unit-test")) return unit_test();
+    if (argc == 2 && !strcmp(argv[1], "--campaign-test")) return campaign_test();
     if (argc == 2 && !strcmp(argv[1], "--help")) { usage(); return 0; }
     if (argc > 1 && !strcmp(argv[1], "--selftest")) {
         unsigned seed = 1337;

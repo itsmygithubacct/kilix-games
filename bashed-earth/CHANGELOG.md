@@ -6,6 +6,9 @@
 
 - The README builds from the kilix-games repository (`cd
   kilix-games/bashed-earth`) instead of the retired standalone repository.
+- `--unit-test` no longer plays all 12 campaign battles to the end; that
+  sweep is `--campaign-test` (`make test-slow`), so `make test` is quicker.
+  Each battle now reports on its own line.
 - Ctrl+C also quits on non-Latin keyboard layouts (matched through the
   key's base-layout spelling, as the other kilix-games do).
   `docs/sdk-proposal-interrupt.md` proposes the check as an SDK helper.

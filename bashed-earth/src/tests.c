@@ -360,15 +360,30 @@ static void test_campaign(void)
     EXPECT(G.upgrades[0][UPG_GYRO] == 2 && (G.ammo[0][W_MISSILE] >= 4 || G.purchases[0][W_MISSILE] >= 4 ||
                                             G.carry[0][W_MISSILE] == 4),
            "the next battle starts with them");
-    /* the whole campaign, played headless by CPUs in both chairs, ends */
-    bool ends = true;
+}
+
+/* the whole campaign, played headless by CPUs in both chairs, ends. It
+ * was about 40% of --unit-test's time, so it is its own mode
+ * (--campaign-test, run by make test-slow) and make test skips it */
+static void test_campaign_sweep(void)
+{
+    char label[96];
     for (int b = 0; b < CAMPAIGN_BATTLES; b++) {
         fresh(700 + (unsigned)b);
         campaign_new();
         campaign_start_battle(b);
-        ends &= finish_match(60L * 60 * 40);
+        bool ends = finish_match(60L * 60 * 40);
+        snprintf(label, sizeof label, "campaign battle %d (%s) plays to the end", b + 1, BATTLES[b].name);
+        EXPECT(ends, label);
     }
-    EXPECT(ends, "every campaign battle plays to the end");
+}
+
+int campaign_test(void)
+{
+    setvbuf(stdout, NULL, _IONBF, 0);
+    test_campaign_sweep();
+    printf("%s: %d passed, %d failed\n", failures ? "FAIL" : "PASS", passes, failures);
+    return failures ? 1 : 0;
 }
 
 static void test_profile(void)

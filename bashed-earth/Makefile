@@ -81,6 +81,12 @@ test: $(BIN) $(LAB) check-policy test-cli
 	fi; echo "PASS: no test mode touched HOME, XDG_CONFIG_HOME or XDG_DATA_HOME"
 	@$(MAKE) --no-print-directory pty-smoke
 
+# The slow checks, kept out of `make test`: every campaign battle played to
+# the end by CPUs (minutes on a loaded machine).
+test-slow: $(BIN)
+	@sentinel=$$(mktemp -d); trap 'rm -rf "$$sentinel"' EXIT HUP INT TERM; \
+	HOME="$$sentinel" XDG_CONFIG_HOME="$$sentinel" XDG_DATA_HOME="$$sentinel" ./$(BIN) --campaign-test
+
 # The real game on a pseudo-terminal, driven by keys, mouse and a resize.
 pty-smoke: $(BIN)
 	@PYTHONDONTWRITEBYTECODE=1 timeout 300 $(PYTHON) tests/pty_smoke.py ./$(BIN)
@@ -125,6 +131,7 @@ test-cli: $(BIN)
 	check --unit-test extra; \
 	check --menu-test extra; \
 	check --neural-test extra; \
+	check --campaign-test extra; \
 	accept --help; \
 	accept --version; \
 	check --version extra; \
@@ -148,4 +155,4 @@ sanitize:
 clean:
 	rm -f $(OBJ) $(BIN) $(LAB)
 
-.PHONY: all test clean lab check-policy sanitize test-cli pty-smoke
+.PHONY: all test test-slow clean lab check-policy sanitize test-cli pty-smoke
