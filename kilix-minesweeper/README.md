@@ -13,7 +13,7 @@ make -C kilix-minesweeper
 ./kilix-minesweeper/kilix-minesweeper
 ```
 
-Requires a POSIX system, a Kitty-graphics terminal, a C11 compiler, GNU make, pkg-config, Cairo with PNG support, Python 3 at build time, zlib, libm and pthreads. On Debian or Ubuntu, install `build-essential pkg-config libcairo2-dev zlib1g-dev python3`. The artwork is embedded in the executable. Audio uses the SDK's available PCM sink. Set `KILIX_MINESWEEPER_SILENT=1` to skip audio initialization.
+Requires a POSIX system, a Kitty-graphics terminal, a C11 compiler, GNU make, pkg-config, Cairo with PNG support, Python 3 at build time, zlib, libm and pthreads. On Debian or Ubuntu, install `build-essential pkg-config libcairo2-dev zlib1g-dev python3`. The artwork is embedded in the executable and the four sound cues are synthesized at start-up (`src/cues.c`), so the binary is the whole install: `make -C kilix-minesweeper install PREFIX="$HOME/.local"` (honours `DESTDIR`). Audio uses the SDK's available PCM sink. Set `KILIX_MINESWEEPER_SILENT=1` to skip audio initialization.
 
 The first title-menu item starts a survey or resumes your unfinished one. Choose **Survey settings** for difficulty, no-guess generation, volume and Kitty transport. Auto lets the SDK pick the transport. Inline takes effect on the next launch. Starting a new chart replaces the previous unfinished survey.
 
@@ -59,6 +59,6 @@ cd kilix-minesweeper
 ./kilix-minesweeper --seed 811
 ```
 
-`--selftest` runs the headless rules, solver and interaction checks. `--render-test DIR` writes five PNGs without opening a terminal. `--seed N` sets the sequence of ordinary surveys for reproducible play. The daily passage always uses its UTC seed.
+`--selftest` runs the headless rules, solver, interaction and sound-cue checks. `--render-test DIR` writes five PNGs without opening a terminal. `--sound-render DIR` writes the cues as WAV files; `make test` measures them against the loudness plan in `docs/audio-levels.json` (a found mine and a finished chart at -16 LUFS, a sounding at -23, a marker at -25, at the default 50% volume) and checks that bad arguments exit with status 2. `--seed N` sets the sequence of ordinary surveys for reproducible play. The daily passage always uses its UTC seed.
 
 [Small-terminal expert chart](docs/strait.png) · [Completed survey](docs/complete.png) · [Mine strike](docs/strike.png) · [Asset provenance](assets/PROVENANCE.md) · [License](LICENSE)

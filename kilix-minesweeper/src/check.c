@@ -135,8 +135,22 @@ int selftest(void) {
     CHECK(a.screen == DEMO);
     key(&a, ' ');
     CHECK(a.screen == TITLE);
+    /* cues: deterministic, bounded, silent at both ends; volume steps */
+    static int16_t one[CUE_MAX], two[CUE_MAX];
+    for (int cue = 1; cue <= CUE_COUNT; cue++) {
+        int n = cue_render(cue, one, CUE_MAX);
+        CHECK(n > CUE_RATE / 10 && n <= CUE_MAX && cue_render(cue, two, CUE_MAX) == n);
+        CHECK(!memcmp(one, two, (size_t)n * sizeof *one));
+        int peak = 0;
+        for (int i = 0; i < n; i++)
+            peak = one[i] < -peak ? -one[i] : one[i] > peak ? one[i] : peak;
+        CHECK(peak > 1000 && peak < 29205); /* audible, under -1 dBFS */
+        CHECK(one[0] == 0 && one[n - 1] > -16 && one[n - 1] < 16);
+    }
+    CHECK(!cue_render(0, one, CUE_MAX) && !cue_render(CUE_COUNT + 1, one, CUE_MAX));
+    CHECK(volume_gain(0) == 0 && volume_gain(2) == 1 && volume_gain(4) == 2);
     printf("Selftest passed: %d certified layouts, daily, marks, flood, chords, loss, timer, "
-           "records, bounds, controller and demo.\n",
+           "records, bounds, controller, demo and cues.\n",
            certified);
     return 0;
 }
