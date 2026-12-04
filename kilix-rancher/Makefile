@@ -37,7 +37,7 @@ IMAGE_ASSETS = assets/kilix.ppm assets/kilix_atlas.ppm assets/font.ppm \
 	$(wildcard assets/opponents/*.ppm) $(wildcard assets/rivals/*.png) \
 	$(wildcard assets/trophies/*.png)
 SFX_ASSETS := $(sort $(wildcard assets/sfx/*.wav))
-EXPECTED_SFX = 23
+EXPECTED_SFX = 29
 EXPECTED_RENDERS = 47
 RUNTIME_ASSETS = $(IMAGE_ASSETS) $(SFX_ASSETS)
 
@@ -130,6 +130,10 @@ test-cli: $(BIN)
 audio:
 	./tools/generate_audio.sh
 
+# The parry, stagger, cup and Hall cues (Python 3 standard library only).
+audio-cues:
+	python3 tools/generate_cues.py
+
 install: $(BIN) validate-assets
 	install -Dm755 $(BIN) "$(DESTDIR)$(PREFIX)/bin/$(BIN)"
 	install -d -m755 "$(ASSET_DEST)" "$(ASSET_DEST)/backgrounds" \
@@ -156,4 +160,4 @@ clean:
 	rm -f $(OBJ) $(DEP) $(BIN)
 	rm -rf .render-test build
 
-.PHONY: all validate-assets test audio install uninstall clean test-cli
+.PHONY: all validate-assets test audio audio-cues install uninstall clean test-cli

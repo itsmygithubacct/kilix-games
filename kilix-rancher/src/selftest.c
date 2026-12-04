@@ -396,6 +396,7 @@ static void test_battle_mechanics(unsigned seed)
     /* Parry: a fresh brace turns the blow and staggers the rival. */
     float mid = (close->min_range + close->max_range) * 0.005f;
     bool parried = false;
+    int parry_cues = game_sound_count(SFX_PARRY);
     for (int t = 0; t < 40 && !parried; t++) {
         arm_strike(0, 0, mid);
         hp = G.battle.player_hp;
@@ -408,6 +409,7 @@ static void test_battle_mechanics(unsigned seed)
         break;
     }
     CHECK(parried, "no parry happened in 40 tries");
+    CHECK(game_sound_count(SFX_PARRY) == parry_cues + 1, "a parry must ring its own cue");
 
     /* A late brace still cuts the damage well below an open hit. */
     int open_damage = -1, braced_damage = -1;
@@ -430,6 +432,7 @@ static void test_battle_mechanics(unsigned seed)
 
     /* Counter: a heavy hit during the wind-up breaks it. */
     bool countered = false;
+    int stagger_cues = game_sound_count(SFX_STAGGER);
     for (int t = 0; t < 40 && !countered; t++) {
         arm_strike(0, 0, 0.20f);
         G.battle.enemy_windup = 0.4f;
@@ -440,6 +443,8 @@ static void test_battle_mechanics(unsigned seed)
         CHECK(countered && G.battle.enemy_pending == -1, "a heavy hit must break a wind-up");
     }
     CHECK(countered, "no counter happened in 40 tries");
+    CHECK(game_sound_count(SFX_STAGGER) == stagger_cues + 1,
+          "a broken wind-up must play the stagger cue");
 
     /* Hearth Roar powers the next landed hit; Cinder Feint drains Will. */
     G.screen = SCREEN_ARENA;
@@ -604,6 +609,7 @@ static void test_cups(unsigned seed)
     }
     CHECK(G.screen == SCREEN_EVENT && G.event.kind == EVENT_CUP_RESULT && G.event.success,
           "a swept cup must end in a cup result");
+    CHECK(game_sound_count(SFX_CUP_WIN) == 1, "a swept cup must play the cup fanfare once");
     CHECK(G.total_weeks == weeks + 1, "a cup must cost exactly one week");
     CHECK(G.trophies[SEASON_BLOOM] == 1 && G.kilix.cups_won == 1 && G.money > money,
           "a swept cup awards a trophy, a cup and a purse");
@@ -618,6 +624,7 @@ static void test_cups(unsigned seed)
     settle_battle();
     CHECK(G.event.kind == EVENT_CUP_RESULT && !G.event.success && G.trophies[SEASON_SUN] == 0,
           "an early cup loss gives no trophy");
+    CHECK(game_sound_count(SFX_CUP_WIN) == 1, "a lost cup must not play the cup fanfare");
     CHECK(G.total_weeks == weeks + 1, "a lost cup still costs one week");
 }
 
@@ -662,6 +669,7 @@ static void test_life(unsigned seed)
     CHECK(G.screen == SCREEN_EVENT && G.event.kind == EVENT_RETIREMENT, "retirement event missing");
     CHECK(G.hall.count == 1 && G.last_hall_rank == 0 && strcmp(G.hall.entries[0].name, "Elder") == 0,
           "a retiree must enter the Hall of Embers");
+    CHECK(game_sound_count(SFX_HALL_ENTRY) == 1, "entering the Hall must play its chime");
     dismiss();
     CHECK(G.screen == SCREEN_NAMING && G.legacy_naming, "retirement must lead to naming the heir");
     game_handle_key(KEY_ESC);
@@ -1080,6 +1088,8 @@ static void test_demo(unsigned seed)
     G.screen = SCREEN_TITLE;
     uint32_t before = persistent_digest();
     int hall = G.hall.count;
+    int cues = 0;
+    for (int i = 0; i < SFX_COUNT; i++) cues += game_sound_count((SoundId)i);
     for (int f = 0; f < 60 * 30 && !G.demo_active; f++)
         game_tick(TICK_DT);
     CHECK(G.demo_active && G.screen == SCREEN_BATTLE && G.battle.demo,
@@ -1090,6 +1100,9 @@ static void test_demo(unsigned seed)
     CHECK(!G.demo_active && G.screen == SCREEN_TITLE, "the exhibition must end by itself");
     CHECK(persistent_digest() == before && G.hall.count == hall && !game_save_exists(),
           "the exhibition must leave no trace");
+    int after = 0;
+    for (int i = 0; i < SFX_COUNT; i++) after += game_sound_count((SoundId)i);
+    CHECK(after == cues, "the exhibition must stay silent");
     for (int f = 0; f < 60 * 30 && !G.demo_active; f++)
         game_tick(TICK_DT);
     game_handle_key('x');

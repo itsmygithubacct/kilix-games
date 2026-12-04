@@ -706,11 +706,12 @@ int main(int argc, char **argv)
     }
     if (argc > 1 && !strcmp(argv[1], "--validate-assets")) {
         char error[256];
-        if (!render_validate_assets(error, sizeof error)) {
+        if (!render_validate_assets(error, sizeof error) ||
+            !sound_validate_assets(error, sizeof error)) {
             fprintf(stderr, "FAIL: %s\n", error);
             return 1;
         }
-        printf("PASS: all runtime image assets are present and valid\n");
+        printf("PASS: all runtime image and sound assets are present and valid\n");
         return 0;
     }
     if (argc > 1 && !strcmp(argv[1], "--selftest")) {

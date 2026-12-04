@@ -348,9 +348,11 @@ static void player_strike(int index)
         battle_fx(FX_COUNTER, 1, dealt);
         snprintf(text, sizeof text, "COUNTER! %s's wind-up is broken!", rival()->name);
         callout(text);
+        play_sound(SFX_STAGGER);
     } else if (staggers) {
         b->enemy_stagger = 0.6f;
         battle_fx(FX_STAGGER, 1, 0);
+        play_sound(SFX_STAGGER);
     }
     check_knockout();
 }
@@ -470,7 +472,7 @@ static void enemy_strike(int index)
         battle_fx(FX_PARRY, 0, 0);
         snprintf(text, sizeof text, "PARRY! %s is thrown off balance!", rival()->name);
         callout(text);
-        play_sound(SFX_HIT);
+        play_sound(SFX_PARRY);
         return;
     }
     float damage = (float)battle_damage(false, index, variance);
@@ -507,6 +509,7 @@ static void enemy_strike(int index)
         b->player_stagger = 0.55f;
         b->move_timer = 0.0f;
         battle_fx(FX_STAGGER, 0, 0);
+        play_sound(SFX_STAGGER);
     }
     check_knockout();
 }
@@ -875,7 +878,7 @@ static void cup_end(bool won, const char *text)
     G.event.success = won;
     G.event.great = won;
     G.event.money_delta = purse;
-    play_sound(won ? SFX_WIN : SFX_LOSE);
+    play_sound(won ? SFX_CUP_WIN : SFX_LOSE);
 }
 
 static void cup_after_bout(void)

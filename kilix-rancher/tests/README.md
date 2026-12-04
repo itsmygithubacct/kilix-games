@@ -4,8 +4,8 @@ Kilix Rancher's tests are built into the game binary and driven by `make test`:
 
 | Command | What it checks |
 |---|---|
-| `./kilix-rancher --validate-assets` | Every bundled image (PPM sprites, the 18 rival plates, trophies, title art) and the 23 sound effects exist and have the expected sizes |
-| `./kilix-rancher --selftest [seed] [weeks]` | 176 deterministic rule checks in 14 sections (below), then a long scripted run of `weeks` weeks checking state invariants every week |
+| `./kilix-rancher --validate-assets` | Every bundled image (PPM sprites, the 18 rival plates, trophies, title art) and the 29 sound effects exist as mono 44.1 kHz 16-bit WAVs that load into the game's sound bank |
+| `./kilix-rancher --selftest [seed] [weeks]` | 182 deterministic rule checks in 14 sections (below), then a long scripted run of `weeks` weeks checking state invariants every week |
 | `./kilix-rancher --render-test [dir] [seed]` | Renders 47 headless snapshots, from the title through every screen and drill to the large title, at 960×540, 640×360 and 1440×900, and fails if a frame cannot be staged or written |
 | `make test-cli` | Malformed seeds, week counts and unknown flags exit with status 2; valid ones are accepted |
 
@@ -19,7 +19,8 @@ The selftest sections, in `src/selftest.c`:
 - **leagues**: unlock order, free back-out from the ready card, promotion
   after beating all three rivals, half-purse rematches.
 - **battle mechanics**: range bands, dodges, parries, late guards, counters
-  that break a wind-up, power-ups, drains, sulk rates by bond, and timeouts.
+  that break a wind-up, power-ups, drains, sulk rates by bond, and timeouts;
+  a parry and a broken wind-up each play their own cue.
 - **AI**:
   - A strong Kilix beats all 18 rivals.
   - A fresh kit loses to the Crown warden.
@@ -27,9 +28,10 @@ The selftest sections, in `src/selftest.c`:
   - AI battles are deterministic.
   - Difficulty scaling works.
 - **cups**: entry week, three bouts with no healing between them, trophy and
-  purse.
+  purse; the cup fanfare plays for a sweep and not for a loss.
 - **life**: stages, lifespan care, then the retirement chain: hall entry,
-  legacy naming and a second-generation heir with 15% inheritance. Also hall
+  legacy naming and a second-generation heir with 15% inheritance; joining
+  the Hall plays its chime. Also hall
   ordering and capacity, and hall and settings round-trips.
 - **happenings**: spacing, eligibility and choices.
 - **drills**: mastery levels, skill versus sloppy play, inspired moves, and
@@ -43,7 +45,7 @@ The selftest sections, in `src/selftest.c`:
   the battle clock, help over a battle, mouse hover and click, and locked
   arena rows.
 - **demo**: the idle attract match starts, ends by itself, leaves no trace in
-  the save and stops on any key.
+  the save, makes no sound and stops on any key.
 
 Run everything:
 

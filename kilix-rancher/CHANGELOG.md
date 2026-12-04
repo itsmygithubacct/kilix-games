@@ -4,6 +4,16 @@ All notable user-facing changes are recorded here.
 
 ## Unreleased
 
+### Added
+
+- Four events have their own sound: a parry rings, a stagger or broken
+  wind-up wobbles, sweeping a seasonal cup plays a festival fanfare, and a
+  retiree joining the Hall of Embers gets a warm chime. The six new WAVs are
+  synthesized from scratch (`tools/generate_cues.py`, `make audio-cues`) and
+  mastered to the level of the existing cues.
+- `--validate-assets` now checks every sound file's format and loads the whole
+  sound bank, and the selftest proves each new cue fires (182 checks).
+
 ### Fixed
 
 - Starting in a terminal that is still opening its tab no longer fails:

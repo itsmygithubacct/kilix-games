@@ -14,6 +14,9 @@ mkdir -p "$OUT_DIR"
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/kilix-audio.XXXXXX")
 trap 'rm -rf "$TMP_DIR"' EXIT
 
+# The parry, stagger, cup-win and Hall-entry cues come from the separate
+# tools/generate_cues.py (Python standard library, no SoX needed).
+
 # Disable dithering so every run produces byte-for-byte identical PCM.  All
 # tones are synthesized here; the game ships no sampled or third-party audio.
 SOX=(sox -D)

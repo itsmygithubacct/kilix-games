@@ -159,4 +159,5 @@ records how each asset was made, with exact prompts in
 The code and visual assets are MIT licensed (see [LICENSE](LICENSE)). The
 generated sound effects carry a separate bundled-game exception described in
 the provenance record: they ship as part of the game, not as a standalone
-sample library.
+sample library. The six procedural event cues (parry, stagger, cup win, Hall
+entry) are synthesized by `tools/generate_cues.py` and are MIT like the code.
