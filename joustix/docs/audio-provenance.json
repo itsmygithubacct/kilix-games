@@ -5,7 +5,7 @@
  "licence_basis": "Every runtime SFX is rendered locally by the python_sound_assets generators. Procedural cues are pure DSP (CC0 by construction); hybrid cues layer only CC0 or public-domain source recordings, each traced in source_recordings. No ElevenLabs or other restricted assets remain in the runtime bank.",
  "pack": "joustix",
  "promoted": true,
- "reproducibility": "Deterministic: re-running each cue's recorded command at its recorded seed reproduces the bytes hashed in final_sha256. Files are rendered by each generator then written to the game's exact filenames (base + _vNN) as mono 44100 Hz 16-bit PCM.",
+ "reproducibility": "Deterministic: re-running each cue's recorded command at its recorded seed reproduces the bytes hashed in generator_sha256. Files are rendered by each generator then written to the game's exact filenames (base + _vNN) as mono 44100 Hz 16-bit PCM. tools/audio-levels.py apply then rescales each file (one linear gain, peak ceiling -1 dBFS) to its loudness target in docs/audio-levels.json (level_target_lufs), giving the bytes hashed in final_sha256.",
  "standalone_distribution": "intended only as bundled joustix game assets, not a standalone SFX library.",
  "generated_at": "2026-07-16",
  "mastering": {
@@ -75,52 +75,62 @@
     {
      "runtime_file": "assets/sfx/flap.wav",
      "variant": 1,
-     "final_sha256": "6d02e533792f107f153ff1438da50925eda1f73e4441ebaab07fe60698838e8f",
+     "final_sha256": "6aeefb7efd675e616eb670b39cf38cc3934f603ff6cf8336ff48c6872723902a",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 1.028,
      "seed": 20260716,
-     "renderer": "hybrid"
+     "renderer": "hybrid",
+     "generator_sha256": "6d02e533792f107f153ff1438da50925eda1f73e4441ebaab07fe60698838e8f",
+     "level_target_lufs": -22
     },
     {
      "runtime_file": "assets/sfx/flap_v02.wav",
      "variant": 2,
-     "final_sha256": "3be5bacd88132380be42b703381b70928b70b2e547972a5d15ea7e7f037aae23",
+     "final_sha256": "bc6487aad765f90440673ac493620401bc9e760913fff8673eab1c81778b22c4",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 1.028,
      "seed": 20260716,
-     "renderer": "hybrid"
+     "renderer": "hybrid",
+     "generator_sha256": "3be5bacd88132380be42b703381b70928b70b2e547972a5d15ea7e7f037aae23",
+     "level_target_lufs": -22
     },
     {
      "runtime_file": "assets/sfx/flap_v03.wav",
      "variant": 3,
-     "final_sha256": "83674956ee3a63f9cd12f021f3c2b78624565e778617be85ae977e5aabe6dd6a",
+     "final_sha256": "75fa26bab7dbde9d5d88bb3a3c69a1d6d76eb0b7f1a4681197237ecbbe792b0f",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 1.028,
      "seed": 20260716,
-     "renderer": "hybrid"
+     "renderer": "hybrid",
+     "generator_sha256": "83674956ee3a63f9cd12f021f3c2b78624565e778617be85ae977e5aabe6dd6a",
+     "level_target_lufs": -22
     },
     {
      "runtime_file": "assets/sfx/flap_v04.wav",
      "variant": 4,
-     "final_sha256": "706e1297ba1fead30ce6b6c426112695db83a06a2aa18d7d866f8ebf7f4c4735",
+     "final_sha256": "e88a65e237ee58219a10983d7d7ce0b796c8a92e180143c63edcd14a40f8bdf1",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 1.028,
      "seed": 20260716,
-     "renderer": "hybrid"
+     "renderer": "hybrid",
+     "generator_sha256": "706e1297ba1fead30ce6b6c426112695db83a06a2aa18d7d866f8ebf7f4c4735",
+     "level_target_lufs": -22
     },
     {
      "runtime_file": "assets/sfx/flap_v05.wav",
      "variant": 5,
-     "final_sha256": "5442018bf5e30ad5bbc896913fb3e7ef1e0929c85b8bc93abdf249dc6f784823",
+     "final_sha256": "d0ce1169ddbd8190338a6dba51a890a1b65ceedf6aad7fe8926b07217cb84e4e",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 1.028,
      "seed": 20260716,
-     "renderer": "hybrid"
+     "renderer": "hybrid",
+     "generator_sha256": "5442018bf5e30ad5bbc896913fb3e7ef1e0929c85b8bc93abdf249dc6f784823",
+     "level_target_lufs": -22
     }
    ]
   },
@@ -151,42 +161,50 @@
     {
      "runtime_file": "assets/sfx/hurt.wav",
      "variant": 1,
-     "final_sha256": "a7ff23458d9f76edac9b954dfba658c4520df150c39551d942ba44f6931f672b",
+     "final_sha256": "280698ed481e359c8354238dff604d49ce6e4b0f7ba6e72e8dd28b818ed9bc06",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.608,
      "seed": 20260716,
-     "renderer": "hybrid"
+     "renderer": "hybrid",
+     "generator_sha256": "a7ff23458d9f76edac9b954dfba658c4520df150c39551d942ba44f6931f672b",
+     "level_target_lufs": -16
     },
     {
      "runtime_file": "assets/sfx/hurt_v02.wav",
      "variant": 2,
-     "final_sha256": "c2d72cd50d228db9a7435aefe306a321aad238279b00eb696e1cf1ba1c33f7e7",
+     "final_sha256": "ddd8f192608a8411aa29e0df7ac841a720f13bbda71fce95dca6ba5a07d43d65",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.608,
      "seed": 20260716,
-     "renderer": "hybrid"
+     "renderer": "hybrid",
+     "generator_sha256": "c2d72cd50d228db9a7435aefe306a321aad238279b00eb696e1cf1ba1c33f7e7",
+     "level_target_lufs": -16
     },
     {
      "runtime_file": "assets/sfx/hurt_v03.wav",
      "variant": 3,
-     "final_sha256": "8b0bd4f9f54ddf5d2bce8597810402b3d0bf1c12c7f30e5dcbc6495b11655a55",
+     "final_sha256": "2cea45be6e0598c6bb2f252c648a696f4f48f73d86b5e89b5fed7c6d9f3cc031",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.608,
      "seed": 20260716,
-     "renderer": "hybrid"
+     "renderer": "hybrid",
+     "generator_sha256": "8b0bd4f9f54ddf5d2bce8597810402b3d0bf1c12c7f30e5dcbc6495b11655a55",
+     "level_target_lufs": -16
     },
     {
      "runtime_file": "assets/sfx/hurt_v04.wav",
      "variant": 4,
-     "final_sha256": "34d9b552f047774236664bf234085a6be340b9aa9130baf4cc948cc8ad3a870e",
+     "final_sha256": "d766f13ce5fa057c597e3cb7e53ea20a78fddb7e792030ecb0c7c9eeb304cdb9",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.608,
      "seed": 20260716,
-     "renderer": "hybrid"
+     "renderer": "hybrid",
+     "generator_sha256": "34d9b552f047774236664bf234085a6be340b9aa9130baf4cc948cc8ad3a870e",
+     "level_target_lufs": -16
     }
    ]
   },
@@ -219,42 +237,50 @@
     {
      "runtime_file": "assets/sfx/egg.wav",
      "variant": 1,
-     "final_sha256": "46ef8e8af2d899d8a8abf7d5a1039cc7d2ce4622d20feec879fca22984264459",
+     "final_sha256": "a61407cfa80fae7555ff94ce8cdc4cca481d7f664b3feccf6bdd52be4694df42",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.684,
      "seed": 20260716,
-     "renderer": "hybrid"
+     "renderer": "hybrid",
+     "generator_sha256": "46ef8e8af2d899d8a8abf7d5a1039cc7d2ce4622d20feec879fca22984264459",
+     "level_target_lufs": -19
     },
     {
      "runtime_file": "assets/sfx/egg_v02.wav",
      "variant": 2,
-     "final_sha256": "1b24a20afd3f7a1148ea506c5d0388f13974a9f1f4b643d509c869a7d62eb01b",
+     "final_sha256": "36abee6822d013f774788a06b5c379a632e389b61d3b877b769880e6589cfdc9",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.684,
      "seed": 20260716,
-     "renderer": "hybrid"
+     "renderer": "hybrid",
+     "generator_sha256": "1b24a20afd3f7a1148ea506c5d0388f13974a9f1f4b643d509c869a7d62eb01b",
+     "level_target_lufs": -19
     },
     {
      "runtime_file": "assets/sfx/egg_v03.wav",
      "variant": 3,
-     "final_sha256": "8398b9d2eaa4222753f2b1949a08ee1db089ef77359520edb64b19b0604bdb40",
+     "final_sha256": "7a877332fdd968f61a7dd950c82f457b9d615486a82fa75e7f89e8d7b8b62949",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.684,
      "seed": 20260716,
-     "renderer": "hybrid"
+     "renderer": "hybrid",
+     "generator_sha256": "8398b9d2eaa4222753f2b1949a08ee1db089ef77359520edb64b19b0604bdb40",
+     "level_target_lufs": -19
     },
     {
      "runtime_file": "assets/sfx/egg_v04.wav",
      "variant": 4,
-     "final_sha256": "2f61b1a6c780dee86d489f7bb7e3e9edc8f39f830d95cc2cbb8527cf31a3b42d",
+     "final_sha256": "9caaf480ffa46f88652a2afcd80b751e9682a8dfa99feb378e2bccbb86ee3bfa",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.684,
      "seed": 20260716,
-     "renderer": "hybrid"
+     "renderer": "hybrid",
+     "generator_sha256": "2f61b1a6c780dee86d489f7bb7e3e9edc8f39f830d95cc2cbb8527cf31a3b42d",
+     "level_target_lufs": -19
     }
    ]
   },
@@ -295,42 +321,50 @@
     {
      "runtime_file": "assets/sfx/hatch.wav",
      "variant": 1,
-     "final_sha256": "8219edbd25060376f6803ec1c73cdd7a2d957310eedc318356a2fe3adcca45a3",
+     "final_sha256": "29fed40695d18ff26e340fc88627ad7e74446a0bc2fe85fdafa5302feaa1f787",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 1.52,
      "seed": 20260716,
-     "renderer": "hybrid"
+     "renderer": "hybrid",
+     "generator_sha256": "8219edbd25060376f6803ec1c73cdd7a2d957310eedc318356a2fe3adcca45a3",
+     "level_target_lufs": -19
     },
     {
      "runtime_file": "assets/sfx/hatch_v02.wav",
      "variant": 2,
-     "final_sha256": "513cd6a4e15ea05639ebccae83197213ae36cc8befcc12dac1f87be2f80294d6",
+     "final_sha256": "c7742ac6e928f165ec7c16dfbac3447e801a9b039523b13057d3ca82c5ce6eb5",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 1.52,
      "seed": 20260716,
-     "renderer": "hybrid"
+     "renderer": "hybrid",
+     "generator_sha256": "513cd6a4e15ea05639ebccae83197213ae36cc8befcc12dac1f87be2f80294d6",
+     "level_target_lufs": -19
     },
     {
      "runtime_file": "assets/sfx/hatch_v03.wav",
      "variant": 3,
-     "final_sha256": "400e1d68e824e2b9754b249fdcd661e96c50bbd20cc1004823a885104c2060a8",
+     "final_sha256": "6766a2fb5856c50437185ebe85d72635a9b40b6781ad5a12618a1f9b9fe9eb18",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 1.52,
      "seed": 20260716,
-     "renderer": "hybrid"
+     "renderer": "hybrid",
+     "generator_sha256": "400e1d68e824e2b9754b249fdcd661e96c50bbd20cc1004823a885104c2060a8",
+     "level_target_lufs": -19
     },
     {
      "runtime_file": "assets/sfx/hatch_v04.wav",
      "variant": 4,
-     "final_sha256": "ac8a86430652fedf59dd67c2f9b5bec9223664047711a2bb7c517415db73eb2e",
+     "final_sha256": "f417f191f697a1eb2f975c63d8ec239d3d7deb946acb783d8264191c2ec76088",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 1.52,
      "seed": 20260716,
-     "renderer": "hybrid"
+     "renderer": "hybrid",
+     "generator_sha256": "ac8a86430652fedf59dd67c2f9b5bec9223664047711a2bb7c517415db73eb2e",
+     "level_target_lufs": -19
     }
    ]
   },
@@ -355,52 +389,62 @@
     {
      "runtime_file": "assets/sfx/step.wav",
      "variant": 1,
-     "final_sha256": "12efaf86bc7b721aded362fdd7ca9e0c35457922751b35e218d3c4a06bb8aaae",
+     "final_sha256": "ad23e1f2b73fe93002f956f8c7145904029f971a071aa6fa1acd432b2df32d2e",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.26,
      "seed": 20260716,
-     "renderer": "procedural"
+     "renderer": "procedural",
+     "generator_sha256": "12efaf86bc7b721aded362fdd7ca9e0c35457922751b35e218d3c4a06bb8aaae",
+     "level_target_lufs": -27
     },
     {
      "runtime_file": "assets/sfx/step_v02.wav",
      "variant": 2,
-     "final_sha256": "7c5f3accaadd99af979fb99179ca7ad083a026d0e9376893925ff954b54c2ebb",
+     "final_sha256": "571ae7c106f52b454dbc3dfc2d3003813d25946a3c7784828d8f962d4c82ea48",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.26,
      "seed": 20260716,
-     "renderer": "procedural"
+     "renderer": "procedural",
+     "generator_sha256": "7c5f3accaadd99af979fb99179ca7ad083a026d0e9376893925ff954b54c2ebb",
+     "level_target_lufs": -27
     },
     {
      "runtime_file": "assets/sfx/step_v03.wav",
      "variant": 3,
-     "final_sha256": "77c5cff1d34f3f4efd7d48a4ac839327c9ed16f4fe915f9d7934f69d67475e28",
+     "final_sha256": "01f04a788926bf480b6813c18a62cc74acd04c27a2e7b0e3f2f016cd39306c8d",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.26,
      "seed": 20260716,
-     "renderer": "procedural"
+     "renderer": "procedural",
+     "generator_sha256": "77c5cff1d34f3f4efd7d48a4ac839327c9ed16f4fe915f9d7934f69d67475e28",
+     "level_target_lufs": -27
     },
     {
      "runtime_file": "assets/sfx/step_v04.wav",
      "variant": 4,
-     "final_sha256": "14f984e78edf29b4c673099c053b66ee298659db781c4e0dec1dbbb3e2d4de7a",
+     "final_sha256": "2c60a247aa6302f52591303c0cea7b2ce9c287efc865b288a4e8ad6480a6e962",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.26,
      "seed": 20260716,
-     "renderer": "procedural"
+     "renderer": "procedural",
+     "generator_sha256": "14f984e78edf29b4c673099c053b66ee298659db781c4e0dec1dbbb3e2d4de7a",
+     "level_target_lufs": -27
     },
     {
      "runtime_file": "assets/sfx/step_v05.wav",
      "variant": 5,
-     "final_sha256": "79ebeffb2d11aa36c302cd861b2ee6fe0cc37a81cbb8fb8e7fbcff1b06333ce2",
+     "final_sha256": "447510198fc6b53ab7f7ff00fc4668944d847a018323729fbce03f94be6a8b6f",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.26,
      "seed": 20260716,
-     "renderer": "procedural"
+     "renderer": "procedural",
+     "generator_sha256": "79ebeffb2d11aa36c302cd861b2ee6fe0cc37a81cbb8fb8e7fbcff1b06333ce2",
+     "level_target_lufs": -27
     }
    ]
   },
@@ -423,52 +467,62 @@
     {
      "runtime_file": "assets/sfx/joust.wav",
      "variant": 1,
-     "final_sha256": "e5897ace6184097f4b43f2d9375cdc2b14937409be807e326cae4242f42a7d37",
+     "final_sha256": "55bfbc053e40ba7eda7eaaaa81bd4692abddd5a54aa68843623a632e634a8135",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.44,
      "seed": 20260716,
-     "renderer": "procedural"
+     "renderer": "procedural",
+     "generator_sha256": "e5897ace6184097f4b43f2d9375cdc2b14937409be807e326cae4242f42a7d37",
+     "level_target_lufs": -16
     },
     {
      "runtime_file": "assets/sfx/joust_v02.wav",
      "variant": 2,
-     "final_sha256": "0c6aef443edbbdc6dcce117e3393d555015c2396e095a6a9fefe6cde68a60c4e",
+     "final_sha256": "270e9c480a609241e02dc22ba7009bdf3939b5a2b731cdde1f7a6f3253aa03a6",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.44,
      "seed": 20260716,
-     "renderer": "procedural"
+     "renderer": "procedural",
+     "generator_sha256": "0c6aef443edbbdc6dcce117e3393d555015c2396e095a6a9fefe6cde68a60c4e",
+     "level_target_lufs": -16
     },
     {
      "runtime_file": "assets/sfx/joust_v03.wav",
      "variant": 3,
-     "final_sha256": "d592ea7661d00275e8359b6b0c2bff2dc274c0fab38afecd10f66ea7c09f23f4",
+     "final_sha256": "fbad790f5e855482b40a2d12e37582c2921e1ffe39e1f0e660b5c2a93aacadce",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.44,
      "seed": 20260716,
-     "renderer": "procedural"
+     "renderer": "procedural",
+     "generator_sha256": "d592ea7661d00275e8359b6b0c2bff2dc274c0fab38afecd10f66ea7c09f23f4",
+     "level_target_lufs": -16
     },
     {
      "runtime_file": "assets/sfx/joust_v04.wav",
      "variant": 4,
-     "final_sha256": "b91ac22d9fceb7dd14255d910e7bc40781c2fcb50add8be721371b643e97c3b9",
+     "final_sha256": "d8c5d034738051ed409fdbb194a262cb0fbd743c5f5c594847eedd2e273c5c09",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.44,
      "seed": 20260716,
-     "renderer": "procedural"
+     "renderer": "procedural",
+     "generator_sha256": "b91ac22d9fceb7dd14255d910e7bc40781c2fcb50add8be721371b643e97c3b9",
+     "level_target_lufs": -16
     },
     {
      "runtime_file": "assets/sfx/joust_v05.wav",
      "variant": 5,
-     "final_sha256": "354a5928737f435bf4acc45adb6edbd5085be0e0c9f7e73df11794a85c34f993",
+     "final_sha256": "4138dbad2647a4671084b8f470da031230232342b7176bf06d9a56a76d2116e4",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.44,
      "seed": 20260716,
-     "renderer": "procedural"
+     "renderer": "procedural",
+     "generator_sha256": "354a5928737f435bf4acc45adb6edbd5085be0e0c9f7e73df11794a85c34f993",
+     "level_target_lufs": -16
     }
    ]
   },
@@ -494,42 +548,50 @@
     {
      "runtime_file": "assets/sfx/land.wav",
      "variant": 1,
-     "final_sha256": "4aeee24ec2261d689ecafefd9595e5d85ae98d011a1e07009757e484a373844f",
+     "final_sha256": "08d3c751daf7443fd16fbc2798a76ada1ebdf3e08e825a65b335452a1a63756c",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.59,
      "seed": 20260716,
-     "renderer": "procedural"
+     "renderer": "procedural",
+     "generator_sha256": "4aeee24ec2261d689ecafefd9595e5d85ae98d011a1e07009757e484a373844f",
+     "level_target_lufs": -22
     },
     {
      "runtime_file": "assets/sfx/land_v02.wav",
      "variant": 2,
-     "final_sha256": "0bb9115a912ca32fec43d2844d425775bab0c9da2582def9c62ed2dd1a91bf0a",
+     "final_sha256": "116e4cdf3ee0aea13b857c7468d526f808cb8bad95f7ea74c08f90a4aa02783c",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.59,
      "seed": 20260716,
-     "renderer": "procedural"
+     "renderer": "procedural",
+     "generator_sha256": "0bb9115a912ca32fec43d2844d425775bab0c9da2582def9c62ed2dd1a91bf0a",
+     "level_target_lufs": -22
     },
     {
      "runtime_file": "assets/sfx/land_v03.wav",
      "variant": 3,
-     "final_sha256": "659a202458674b4db6a39425bf8a7823092a839f01ec1915e224a542ec52fb1d",
+     "final_sha256": "979b7a6fe9d1ccfba19059f3661e26893b9b74af08c9ff99b89dff86d9a70984",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.59,
      "seed": 20260716,
-     "renderer": "procedural"
+     "renderer": "procedural",
+     "generator_sha256": "659a202458674b4db6a39425bf8a7823092a839f01ec1915e224a542ec52fb1d",
+     "level_target_lufs": -22
     },
     {
      "runtime_file": "assets/sfx/land_v04.wav",
      "variant": 4,
-     "final_sha256": "68725b2a5b2b86506da99db42ae1fbd67a30462db63dc1539e3843475b282367",
+     "final_sha256": "179ea2fe40f70b864f266d9909ac8e6cde6d542f80c25f7d2f13fc4d27e09927",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.59,
      "seed": 20260716,
-     "renderer": "procedural"
+     "renderer": "procedural",
+     "generator_sha256": "68725b2a5b2b86506da99db42ae1fbd67a30462db63dc1539e3843475b282367",
+     "level_target_lufs": -22
     }
    ]
   },
@@ -552,22 +614,26 @@
     {
      "runtime_file": "assets/sfx/wave.wav",
      "variant": 1,
-     "final_sha256": "875fc8ddc8b515ae23fab01f8f1346c96f3aa1fa0a6d4a798beb188f13f3db8b",
+     "final_sha256": "196eee85873a1dd909e30e4b1e97a2d0f9a6484537854e90acb1ed4a54f710c5",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.238,
      "seed": 20260716,
-     "renderer": "procedural"
+     "renderer": "procedural",
+     "generator_sha256": "875fc8ddc8b515ae23fab01f8f1346c96f3aa1fa0a6d4a798beb188f13f3db8b",
+     "level_target_lufs": -16
     },
     {
      "runtime_file": "assets/sfx/wave_v02.wav",
      "variant": 2,
-     "final_sha256": "3d35a3258eb34a8190ec55553ba4684ee847d77b44644db7a4ad449cacc90860",
+     "final_sha256": "a6bb1bc641236fb75ee0838d3643966321d47f70329b84a224644a4858c709c8",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.239,
      "seed": 20260716,
-     "renderer": "procedural"
+     "renderer": "procedural",
+     "generator_sha256": "3d35a3258eb34a8190ec55553ba4684ee847d77b44644db7a4ad449cacc90860",
+     "level_target_lufs": -16
     }
    ]
   },
@@ -590,32 +656,38 @@
     {
      "runtime_file": "assets/sfx/menu.wav",
      "variant": 1,
-     "final_sha256": "74a6b66a2f637ddcb515d535968fc35373348377b2c894d4bbcab827e36af3cc",
+     "final_sha256": "c561af3c5bb004bdd4db018b500e332c1f710c59202312ba8caa077b71a6b3a5",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.088,
      "seed": 20260716,
-     "renderer": "procedural"
+     "renderer": "procedural",
+     "generator_sha256": "74a6b66a2f637ddcb515d535968fc35373348377b2c894d4bbcab827e36af3cc",
+     "level_target_lufs": -21
     },
     {
      "runtime_file": "assets/sfx/menu_v02.wav",
      "variant": 2,
-     "final_sha256": "1d925924a5f5edf73870baaa36e1bc1dcdc1081be61060c3dcf7a2de42f89b20",
+     "final_sha256": "e263275d846ac87ab8183f142b04fa01c23666dcb797badfdc26ce53b828ba2a",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.09,
      "seed": 20260716,
-     "renderer": "procedural"
+     "renderer": "procedural",
+     "generator_sha256": "1d925924a5f5edf73870baaa36e1bc1dcdc1081be61060c3dcf7a2de42f89b20",
+     "level_target_lufs": -21
     },
     {
      "runtime_file": "assets/sfx/menu_v03.wav",
      "variant": 3,
-     "final_sha256": "51915945e9cfdd157f9e6c485a7a85968fb63913e5f1818059e59be2cc6c23ef",
+     "final_sha256": "1700bbf0b09689db2fea6775f36fa7c1da90b88047c534a93a20d5f22246899b",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.09,
      "seed": 20260716,
-     "renderer": "procedural"
+     "renderer": "procedural",
+     "generator_sha256": "51915945e9cfdd157f9e6c485a7a85968fb63913e5f1818059e59be2cc6c23ef",
+     "level_target_lufs": -21
     }
    ]
   },
@@ -634,42 +706,50 @@
     {
      "runtime_file": "assets/sfx/lava.wav",
      "variant": 1,
-     "final_sha256": "498806c37433b1f5fa9a634ab0268b98f4ee6439b2d6c08aedb59232bc6cc93e",
+     "final_sha256": "5eaf42beefba0978a0f282e44b3041c4b016b13b7e41bc4bc6f23f0a4999c13b",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.85,
      "seed": 20260720,
-     "renderer": "hybrid"
+     "renderer": "hybrid",
+     "generator_sha256": "498806c37433b1f5fa9a634ab0268b98f4ee6439b2d6c08aedb59232bc6cc93e",
+     "level_target_lufs": -19
     },
     {
      "runtime_file": "assets/sfx/lava_v02.wav",
      "variant": 2,
-     "final_sha256": "fbe248b60b023e679d4baceb32dcd1ed4873670a02aeee5eeecfd2917198c5cc",
+     "final_sha256": "a5170886cb2a07e6f1a9c820ab8ff21fb41f7a6551848225bf98d9585f1e3060",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.85,
      "seed": 20260720,
-     "renderer": "hybrid"
+     "renderer": "hybrid",
+     "generator_sha256": "fbe248b60b023e679d4baceb32dcd1ed4873670a02aeee5eeecfd2917198c5cc",
+     "level_target_lufs": -19
     },
     {
      "runtime_file": "assets/sfx/lava_v03.wav",
      "variant": 3,
-     "final_sha256": "1edf6fbed7dc4caf167f0d0e29cedd73a1ae5d906b6a3aac04c5eb30134406f8",
+     "final_sha256": "96e293f979b7c9b2ffd5bff64bfc551c0719281f438954770dd38dc4e69af30c",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.85,
      "seed": 20260720,
-     "renderer": "hybrid"
+     "renderer": "hybrid",
+     "generator_sha256": "1edf6fbed7dc4caf167f0d0e29cedd73a1ae5d906b6a3aac04c5eb30134406f8",
+     "level_target_lufs": -19
     },
     {
      "runtime_file": "assets/sfx/lava_v04.wav",
      "variant": 4,
-     "final_sha256": "0086f4c02674b112b4fd40bdb426f7d184eca1f72c013624aa51313c2d541709",
+     "final_sha256": "f496bfd75a905bb49ad734a9aa612e5b0f58b93c3ba0434e8244e9d6c540347b",
      "channels": 1,
      "sample_rate": 44100,
      "duration_seconds": 0.85,
      "seed": 20260720,
-     "renderer": "hybrid"
+     "renderer": "hybrid",
+     "generator_sha256": "0086f4c02674b112b4fd40bdb426f7d184eca1f72c013624aa51313c2d541709",
+     "level_target_lufs": -19
     }
    ]
   }
@@ -678,442 +758,522 @@
   {
    "runtime_file": "assets/sfx/flap.wav",
    "variant": 1,
-   "final_sha256": "6d02e533792f107f153ff1438da50925eda1f73e4441ebaab07fe60698838e8f",
+   "final_sha256": "6aeefb7efd675e616eb670b39cf38cc3934f603ff6cf8336ff48c6872723902a",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 1.028,
    "seed": 20260716,
    "renderer": "hybrid",
-   "game_asset": "assets/sfx/flap.wav"
+   "game_asset": "assets/sfx/flap.wav",
+   "generator_sha256": "6d02e533792f107f153ff1438da50925eda1f73e4441ebaab07fe60698838e8f",
+   "level_target_lufs": -22
   },
   {
    "runtime_file": "assets/sfx/flap_v02.wav",
    "variant": 2,
-   "final_sha256": "3be5bacd88132380be42b703381b70928b70b2e547972a5d15ea7e7f037aae23",
+   "final_sha256": "bc6487aad765f90440673ac493620401bc9e760913fff8673eab1c81778b22c4",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 1.028,
    "seed": 20260716,
    "renderer": "hybrid",
-   "game_asset": "assets/sfx/flap_v02.wav"
+   "game_asset": "assets/sfx/flap_v02.wav",
+   "generator_sha256": "3be5bacd88132380be42b703381b70928b70b2e547972a5d15ea7e7f037aae23",
+   "level_target_lufs": -22
   },
   {
    "runtime_file": "assets/sfx/flap_v03.wav",
    "variant": 3,
-   "final_sha256": "83674956ee3a63f9cd12f021f3c2b78624565e778617be85ae977e5aabe6dd6a",
+   "final_sha256": "75fa26bab7dbde9d5d88bb3a3c69a1d6d76eb0b7f1a4681197237ecbbe792b0f",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 1.028,
    "seed": 20260716,
    "renderer": "hybrid",
-   "game_asset": "assets/sfx/flap_v03.wav"
+   "game_asset": "assets/sfx/flap_v03.wav",
+   "generator_sha256": "83674956ee3a63f9cd12f021f3c2b78624565e778617be85ae977e5aabe6dd6a",
+   "level_target_lufs": -22
   },
   {
    "runtime_file": "assets/sfx/flap_v04.wav",
    "variant": 4,
-   "final_sha256": "706e1297ba1fead30ce6b6c426112695db83a06a2aa18d7d866f8ebf7f4c4735",
+   "final_sha256": "e88a65e237ee58219a10983d7d7ce0b796c8a92e180143c63edcd14a40f8bdf1",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 1.028,
    "seed": 20260716,
    "renderer": "hybrid",
-   "game_asset": "assets/sfx/flap_v04.wav"
+   "game_asset": "assets/sfx/flap_v04.wav",
+   "generator_sha256": "706e1297ba1fead30ce6b6c426112695db83a06a2aa18d7d866f8ebf7f4c4735",
+   "level_target_lufs": -22
   },
   {
    "runtime_file": "assets/sfx/flap_v05.wav",
    "variant": 5,
-   "final_sha256": "5442018bf5e30ad5bbc896913fb3e7ef1e0929c85b8bc93abdf249dc6f784823",
+   "final_sha256": "d0ce1169ddbd8190338a6dba51a890a1b65ceedf6aad7fe8926b07217cb84e4e",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 1.028,
    "seed": 20260716,
    "renderer": "hybrid",
-   "game_asset": "assets/sfx/flap_v05.wav"
+   "game_asset": "assets/sfx/flap_v05.wav",
+   "generator_sha256": "5442018bf5e30ad5bbc896913fb3e7ef1e0929c85b8bc93abdf249dc6f784823",
+   "level_target_lufs": -22
   },
   {
    "runtime_file": "assets/sfx/hurt.wav",
    "variant": 1,
-   "final_sha256": "a7ff23458d9f76edac9b954dfba658c4520df150c39551d942ba44f6931f672b",
+   "final_sha256": "280698ed481e359c8354238dff604d49ce6e4b0f7ba6e72e8dd28b818ed9bc06",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.608,
    "seed": 20260716,
    "renderer": "hybrid",
-   "game_asset": "assets/sfx/hurt.wav"
+   "game_asset": "assets/sfx/hurt.wav",
+   "generator_sha256": "a7ff23458d9f76edac9b954dfba658c4520df150c39551d942ba44f6931f672b",
+   "level_target_lufs": -16
   },
   {
    "runtime_file": "assets/sfx/hurt_v02.wav",
    "variant": 2,
-   "final_sha256": "c2d72cd50d228db9a7435aefe306a321aad238279b00eb696e1cf1ba1c33f7e7",
+   "final_sha256": "ddd8f192608a8411aa29e0df7ac841a720f13bbda71fce95dca6ba5a07d43d65",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.608,
    "seed": 20260716,
    "renderer": "hybrid",
-   "game_asset": "assets/sfx/hurt_v02.wav"
+   "game_asset": "assets/sfx/hurt_v02.wav",
+   "generator_sha256": "c2d72cd50d228db9a7435aefe306a321aad238279b00eb696e1cf1ba1c33f7e7",
+   "level_target_lufs": -16
   },
   {
    "runtime_file": "assets/sfx/hurt_v03.wav",
    "variant": 3,
-   "final_sha256": "8b0bd4f9f54ddf5d2bce8597810402b3d0bf1c12c7f30e5dcbc6495b11655a55",
+   "final_sha256": "2cea45be6e0598c6bb2f252c648a696f4f48f73d86b5e89b5fed7c6d9f3cc031",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.608,
    "seed": 20260716,
    "renderer": "hybrid",
-   "game_asset": "assets/sfx/hurt_v03.wav"
+   "game_asset": "assets/sfx/hurt_v03.wav",
+   "generator_sha256": "8b0bd4f9f54ddf5d2bce8597810402b3d0bf1c12c7f30e5dcbc6495b11655a55",
+   "level_target_lufs": -16
   },
   {
    "runtime_file": "assets/sfx/hurt_v04.wav",
    "variant": 4,
-   "final_sha256": "34d9b552f047774236664bf234085a6be340b9aa9130baf4cc948cc8ad3a870e",
+   "final_sha256": "d766f13ce5fa057c597e3cb7e53ea20a78fddb7e792030ecb0c7c9eeb304cdb9",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.608,
    "seed": 20260716,
    "renderer": "hybrid",
-   "game_asset": "assets/sfx/hurt_v04.wav"
+   "game_asset": "assets/sfx/hurt_v04.wav",
+   "generator_sha256": "34d9b552f047774236664bf234085a6be340b9aa9130baf4cc948cc8ad3a870e",
+   "level_target_lufs": -16
   },
   {
    "runtime_file": "assets/sfx/egg.wav",
    "variant": 1,
-   "final_sha256": "46ef8e8af2d899d8a8abf7d5a1039cc7d2ce4622d20feec879fca22984264459",
+   "final_sha256": "a61407cfa80fae7555ff94ce8cdc4cca481d7f664b3feccf6bdd52be4694df42",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.684,
    "seed": 20260716,
    "renderer": "hybrid",
-   "game_asset": "assets/sfx/egg.wav"
+   "game_asset": "assets/sfx/egg.wav",
+   "generator_sha256": "46ef8e8af2d899d8a8abf7d5a1039cc7d2ce4622d20feec879fca22984264459",
+   "level_target_lufs": -19
   },
   {
    "runtime_file": "assets/sfx/egg_v02.wav",
    "variant": 2,
-   "final_sha256": "1b24a20afd3f7a1148ea506c5d0388f13974a9f1f4b643d509c869a7d62eb01b",
+   "final_sha256": "36abee6822d013f774788a06b5c379a632e389b61d3b877b769880e6589cfdc9",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.684,
    "seed": 20260716,
    "renderer": "hybrid",
-   "game_asset": "assets/sfx/egg_v02.wav"
+   "game_asset": "assets/sfx/egg_v02.wav",
+   "generator_sha256": "1b24a20afd3f7a1148ea506c5d0388f13974a9f1f4b643d509c869a7d62eb01b",
+   "level_target_lufs": -19
   },
   {
    "runtime_file": "assets/sfx/egg_v03.wav",
    "variant": 3,
-   "final_sha256": "8398b9d2eaa4222753f2b1949a08ee1db089ef77359520edb64b19b0604bdb40",
+   "final_sha256": "7a877332fdd968f61a7dd950c82f457b9d615486a82fa75e7f89e8d7b8b62949",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.684,
    "seed": 20260716,
    "renderer": "hybrid",
-   "game_asset": "assets/sfx/egg_v03.wav"
+   "game_asset": "assets/sfx/egg_v03.wav",
+   "generator_sha256": "8398b9d2eaa4222753f2b1949a08ee1db089ef77359520edb64b19b0604bdb40",
+   "level_target_lufs": -19
   },
   {
    "runtime_file": "assets/sfx/egg_v04.wav",
    "variant": 4,
-   "final_sha256": "2f61b1a6c780dee86d489f7bb7e3e9edc8f39f830d95cc2cbb8527cf31a3b42d",
+   "final_sha256": "9caaf480ffa46f88652a2afcd80b751e9682a8dfa99feb378e2bccbb86ee3bfa",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.684,
    "seed": 20260716,
    "renderer": "hybrid",
-   "game_asset": "assets/sfx/egg_v04.wav"
+   "game_asset": "assets/sfx/egg_v04.wav",
+   "generator_sha256": "2f61b1a6c780dee86d489f7bb7e3e9edc8f39f830d95cc2cbb8527cf31a3b42d",
+   "level_target_lufs": -19
   },
   {
    "runtime_file": "assets/sfx/hatch.wav",
    "variant": 1,
-   "final_sha256": "8219edbd25060376f6803ec1c73cdd7a2d957310eedc318356a2fe3adcca45a3",
+   "final_sha256": "29fed40695d18ff26e340fc88627ad7e74446a0bc2fe85fdafa5302feaa1f787",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 1.52,
    "seed": 20260716,
    "renderer": "hybrid",
-   "game_asset": "assets/sfx/hatch.wav"
+   "game_asset": "assets/sfx/hatch.wav",
+   "generator_sha256": "8219edbd25060376f6803ec1c73cdd7a2d957310eedc318356a2fe3adcca45a3",
+   "level_target_lufs": -19
   },
   {
    "runtime_file": "assets/sfx/hatch_v02.wav",
    "variant": 2,
-   "final_sha256": "513cd6a4e15ea05639ebccae83197213ae36cc8befcc12dac1f87be2f80294d6",
+   "final_sha256": "c7742ac6e928f165ec7c16dfbac3447e801a9b039523b13057d3ca82c5ce6eb5",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 1.52,
    "seed": 20260716,
    "renderer": "hybrid",
-   "game_asset": "assets/sfx/hatch_v02.wav"
+   "game_asset": "assets/sfx/hatch_v02.wav",
+   "generator_sha256": "513cd6a4e15ea05639ebccae83197213ae36cc8befcc12dac1f87be2f80294d6",
+   "level_target_lufs": -19
   },
   {
    "runtime_file": "assets/sfx/hatch_v03.wav",
    "variant": 3,
-   "final_sha256": "400e1d68e824e2b9754b249fdcd661e96c50bbd20cc1004823a885104c2060a8",
+   "final_sha256": "6766a2fb5856c50437185ebe85d72635a9b40b6781ad5a12618a1f9b9fe9eb18",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 1.52,
    "seed": 20260716,
    "renderer": "hybrid",
-   "game_asset": "assets/sfx/hatch_v03.wav"
+   "game_asset": "assets/sfx/hatch_v03.wav",
+   "generator_sha256": "400e1d68e824e2b9754b249fdcd661e96c50bbd20cc1004823a885104c2060a8",
+   "level_target_lufs": -19
   },
   {
    "runtime_file": "assets/sfx/hatch_v04.wav",
    "variant": 4,
-   "final_sha256": "ac8a86430652fedf59dd67c2f9b5bec9223664047711a2bb7c517415db73eb2e",
+   "final_sha256": "f417f191f697a1eb2f975c63d8ec239d3d7deb946acb783d8264191c2ec76088",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 1.52,
    "seed": 20260716,
    "renderer": "hybrid",
-   "game_asset": "assets/sfx/hatch_v04.wav"
+   "game_asset": "assets/sfx/hatch_v04.wav",
+   "generator_sha256": "ac8a86430652fedf59dd67c2f9b5bec9223664047711a2bb7c517415db73eb2e",
+   "level_target_lufs": -19
   },
   {
    "runtime_file": "assets/sfx/step.wav",
    "variant": 1,
-   "final_sha256": "12efaf86bc7b721aded362fdd7ca9e0c35457922751b35e218d3c4a06bb8aaae",
+   "final_sha256": "ad23e1f2b73fe93002f956f8c7145904029f971a071aa6fa1acd432b2df32d2e",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.26,
    "seed": 20260716,
    "renderer": "procedural",
-   "game_asset": "assets/sfx/step.wav"
+   "game_asset": "assets/sfx/step.wav",
+   "generator_sha256": "12efaf86bc7b721aded362fdd7ca9e0c35457922751b35e218d3c4a06bb8aaae",
+   "level_target_lufs": -27
   },
   {
    "runtime_file": "assets/sfx/step_v02.wav",
    "variant": 2,
-   "final_sha256": "7c5f3accaadd99af979fb99179ca7ad083a026d0e9376893925ff954b54c2ebb",
+   "final_sha256": "571ae7c106f52b454dbc3dfc2d3003813d25946a3c7784828d8f962d4c82ea48",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.26,
    "seed": 20260716,
    "renderer": "procedural",
-   "game_asset": "assets/sfx/step_v02.wav"
+   "game_asset": "assets/sfx/step_v02.wav",
+   "generator_sha256": "7c5f3accaadd99af979fb99179ca7ad083a026d0e9376893925ff954b54c2ebb",
+   "level_target_lufs": -27
   },
   {
    "runtime_file": "assets/sfx/step_v03.wav",
    "variant": 3,
-   "final_sha256": "77c5cff1d34f3f4efd7d48a4ac839327c9ed16f4fe915f9d7934f69d67475e28",
+   "final_sha256": "01f04a788926bf480b6813c18a62cc74acd04c27a2e7b0e3f2f016cd39306c8d",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.26,
    "seed": 20260716,
    "renderer": "procedural",
-   "game_asset": "assets/sfx/step_v03.wav"
+   "game_asset": "assets/sfx/step_v03.wav",
+   "generator_sha256": "77c5cff1d34f3f4efd7d48a4ac839327c9ed16f4fe915f9d7934f69d67475e28",
+   "level_target_lufs": -27
   },
   {
    "runtime_file": "assets/sfx/step_v04.wav",
    "variant": 4,
-   "final_sha256": "14f984e78edf29b4c673099c053b66ee298659db781c4e0dec1dbbb3e2d4de7a",
+   "final_sha256": "2c60a247aa6302f52591303c0cea7b2ce9c287efc865b288a4e8ad6480a6e962",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.26,
    "seed": 20260716,
    "renderer": "procedural",
-   "game_asset": "assets/sfx/step_v04.wav"
+   "game_asset": "assets/sfx/step_v04.wav",
+   "generator_sha256": "14f984e78edf29b4c673099c053b66ee298659db781c4e0dec1dbbb3e2d4de7a",
+   "level_target_lufs": -27
   },
   {
    "runtime_file": "assets/sfx/step_v05.wav",
    "variant": 5,
-   "final_sha256": "79ebeffb2d11aa36c302cd861b2ee6fe0cc37a81cbb8fb8e7fbcff1b06333ce2",
+   "final_sha256": "447510198fc6b53ab7f7ff00fc4668944d847a018323729fbce03f94be6a8b6f",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.26,
    "seed": 20260716,
    "renderer": "procedural",
-   "game_asset": "assets/sfx/step_v05.wav"
+   "game_asset": "assets/sfx/step_v05.wav",
+   "generator_sha256": "79ebeffb2d11aa36c302cd861b2ee6fe0cc37a81cbb8fb8e7fbcff1b06333ce2",
+   "level_target_lufs": -27
   },
   {
    "runtime_file": "assets/sfx/joust.wav",
    "variant": 1,
-   "final_sha256": "e5897ace6184097f4b43f2d9375cdc2b14937409be807e326cae4242f42a7d37",
+   "final_sha256": "55bfbc053e40ba7eda7eaaaa81bd4692abddd5a54aa68843623a632e634a8135",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.44,
    "seed": 20260716,
    "renderer": "procedural",
-   "game_asset": "assets/sfx/joust.wav"
+   "game_asset": "assets/sfx/joust.wav",
+   "generator_sha256": "e5897ace6184097f4b43f2d9375cdc2b14937409be807e326cae4242f42a7d37",
+   "level_target_lufs": -16
   },
   {
    "runtime_file": "assets/sfx/joust_v02.wav",
    "variant": 2,
-   "final_sha256": "0c6aef443edbbdc6dcce117e3393d555015c2396e095a6a9fefe6cde68a60c4e",
+   "final_sha256": "270e9c480a609241e02dc22ba7009bdf3939b5a2b731cdde1f7a6f3253aa03a6",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.44,
    "seed": 20260716,
    "renderer": "procedural",
-   "game_asset": "assets/sfx/joust_v02.wav"
+   "game_asset": "assets/sfx/joust_v02.wav",
+   "generator_sha256": "0c6aef443edbbdc6dcce117e3393d555015c2396e095a6a9fefe6cde68a60c4e",
+   "level_target_lufs": -16
   },
   {
    "runtime_file": "assets/sfx/joust_v03.wav",
    "variant": 3,
-   "final_sha256": "d592ea7661d00275e8359b6b0c2bff2dc274c0fab38afecd10f66ea7c09f23f4",
+   "final_sha256": "fbad790f5e855482b40a2d12e37582c2921e1ffe39e1f0e660b5c2a93aacadce",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.44,
    "seed": 20260716,
    "renderer": "procedural",
-   "game_asset": "assets/sfx/joust_v03.wav"
+   "game_asset": "assets/sfx/joust_v03.wav",
+   "generator_sha256": "d592ea7661d00275e8359b6b0c2bff2dc274c0fab38afecd10f66ea7c09f23f4",
+   "level_target_lufs": -16
   },
   {
    "runtime_file": "assets/sfx/joust_v04.wav",
    "variant": 4,
-   "final_sha256": "b91ac22d9fceb7dd14255d910e7bc40781c2fcb50add8be721371b643e97c3b9",
+   "final_sha256": "d8c5d034738051ed409fdbb194a262cb0fbd743c5f5c594847eedd2e273c5c09",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.44,
    "seed": 20260716,
    "renderer": "procedural",
-   "game_asset": "assets/sfx/joust_v04.wav"
+   "game_asset": "assets/sfx/joust_v04.wav",
+   "generator_sha256": "b91ac22d9fceb7dd14255d910e7bc40781c2fcb50add8be721371b643e97c3b9",
+   "level_target_lufs": -16
   },
   {
    "runtime_file": "assets/sfx/joust_v05.wav",
    "variant": 5,
-   "final_sha256": "354a5928737f435bf4acc45adb6edbd5085be0e0c9f7e73df11794a85c34f993",
+   "final_sha256": "4138dbad2647a4671084b8f470da031230232342b7176bf06d9a56a76d2116e4",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.44,
    "seed": 20260716,
    "renderer": "procedural",
-   "game_asset": "assets/sfx/joust_v05.wav"
+   "game_asset": "assets/sfx/joust_v05.wav",
+   "generator_sha256": "354a5928737f435bf4acc45adb6edbd5085be0e0c9f7e73df11794a85c34f993",
+   "level_target_lufs": -16
   },
   {
    "runtime_file": "assets/sfx/land.wav",
    "variant": 1,
-   "final_sha256": "4aeee24ec2261d689ecafefd9595e5d85ae98d011a1e07009757e484a373844f",
+   "final_sha256": "08d3c751daf7443fd16fbc2798a76ada1ebdf3e08e825a65b335452a1a63756c",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.59,
    "seed": 20260716,
    "renderer": "procedural",
-   "game_asset": "assets/sfx/land.wav"
+   "game_asset": "assets/sfx/land.wav",
+   "generator_sha256": "4aeee24ec2261d689ecafefd9595e5d85ae98d011a1e07009757e484a373844f",
+   "level_target_lufs": -22
   },
   {
    "runtime_file": "assets/sfx/land_v02.wav",
    "variant": 2,
-   "final_sha256": "0bb9115a912ca32fec43d2844d425775bab0c9da2582def9c62ed2dd1a91bf0a",
+   "final_sha256": "116e4cdf3ee0aea13b857c7468d526f808cb8bad95f7ea74c08f90a4aa02783c",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.59,
    "seed": 20260716,
    "renderer": "procedural",
-   "game_asset": "assets/sfx/land_v02.wav"
+   "game_asset": "assets/sfx/land_v02.wav",
+   "generator_sha256": "0bb9115a912ca32fec43d2844d425775bab0c9da2582def9c62ed2dd1a91bf0a",
+   "level_target_lufs": -22
   },
   {
    "runtime_file": "assets/sfx/land_v03.wav",
    "variant": 3,
-   "final_sha256": "659a202458674b4db6a39425bf8a7823092a839f01ec1915e224a542ec52fb1d",
+   "final_sha256": "979b7a6fe9d1ccfba19059f3661e26893b9b74af08c9ff99b89dff86d9a70984",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.59,
    "seed": 20260716,
    "renderer": "procedural",
-   "game_asset": "assets/sfx/land_v03.wav"
+   "game_asset": "assets/sfx/land_v03.wav",
+   "generator_sha256": "659a202458674b4db6a39425bf8a7823092a839f01ec1915e224a542ec52fb1d",
+   "level_target_lufs": -22
   },
   {
    "runtime_file": "assets/sfx/land_v04.wav",
    "variant": 4,
-   "final_sha256": "68725b2a5b2b86506da99db42ae1fbd67a30462db63dc1539e3843475b282367",
+   "final_sha256": "179ea2fe40f70b864f266d9909ac8e6cde6d542f80c25f7d2f13fc4d27e09927",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.59,
    "seed": 20260716,
    "renderer": "procedural",
-   "game_asset": "assets/sfx/land_v04.wav"
+   "game_asset": "assets/sfx/land_v04.wav",
+   "generator_sha256": "68725b2a5b2b86506da99db42ae1fbd67a30462db63dc1539e3843475b282367",
+   "level_target_lufs": -22
   },
   {
    "runtime_file": "assets/sfx/wave.wav",
    "variant": 1,
-   "final_sha256": "875fc8ddc8b515ae23fab01f8f1346c96f3aa1fa0a6d4a798beb188f13f3db8b",
+   "final_sha256": "196eee85873a1dd909e30e4b1e97a2d0f9a6484537854e90acb1ed4a54f710c5",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.238,
    "seed": 20260716,
    "renderer": "procedural",
-   "game_asset": "assets/sfx/wave.wav"
+   "game_asset": "assets/sfx/wave.wav",
+   "generator_sha256": "875fc8ddc8b515ae23fab01f8f1346c96f3aa1fa0a6d4a798beb188f13f3db8b",
+   "level_target_lufs": -16
   },
   {
    "runtime_file": "assets/sfx/wave_v02.wav",
    "variant": 2,
-   "final_sha256": "3d35a3258eb34a8190ec55553ba4684ee847d77b44644db7a4ad449cacc90860",
+   "final_sha256": "a6bb1bc641236fb75ee0838d3643966321d47f70329b84a224644a4858c709c8",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.239,
    "seed": 20260716,
    "renderer": "procedural",
-   "game_asset": "assets/sfx/wave_v02.wav"
+   "game_asset": "assets/sfx/wave_v02.wav",
+   "generator_sha256": "3d35a3258eb34a8190ec55553ba4684ee847d77b44644db7a4ad449cacc90860",
+   "level_target_lufs": -16
   },
   {
    "runtime_file": "assets/sfx/menu.wav",
    "variant": 1,
-   "final_sha256": "74a6b66a2f637ddcb515d535968fc35373348377b2c894d4bbcab827e36af3cc",
+   "final_sha256": "c561af3c5bb004bdd4db018b500e332c1f710c59202312ba8caa077b71a6b3a5",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.088,
    "seed": 20260716,
    "renderer": "procedural",
-   "game_asset": "assets/sfx/menu.wav"
+   "game_asset": "assets/sfx/menu.wav",
+   "generator_sha256": "74a6b66a2f637ddcb515d535968fc35373348377b2c894d4bbcab827e36af3cc",
+   "level_target_lufs": -21
   },
   {
    "runtime_file": "assets/sfx/menu_v02.wav",
    "variant": 2,
-   "final_sha256": "1d925924a5f5edf73870baaa36e1bc1dcdc1081be61060c3dcf7a2de42f89b20",
+   "final_sha256": "e263275d846ac87ab8183f142b04fa01c23666dcb797badfdc26ce53b828ba2a",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.09,
    "seed": 20260716,
    "renderer": "procedural",
-   "game_asset": "assets/sfx/menu_v02.wav"
+   "game_asset": "assets/sfx/menu_v02.wav",
+   "generator_sha256": "1d925924a5f5edf73870baaa36e1bc1dcdc1081be61060c3dcf7a2de42f89b20",
+   "level_target_lufs": -21
   },
   {
    "runtime_file": "assets/sfx/menu_v03.wav",
    "variant": 3,
-   "final_sha256": "51915945e9cfdd157f9e6c485a7a85968fb63913e5f1818059e59be2cc6c23ef",
+   "final_sha256": "1700bbf0b09689db2fea6775f36fa7c1da90b88047c534a93a20d5f22246899b",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.09,
    "seed": 20260716,
    "renderer": "procedural",
-   "game_asset": "assets/sfx/menu_v03.wav"
+   "game_asset": "assets/sfx/menu_v03.wav",
+   "generator_sha256": "51915945e9cfdd157f9e6c485a7a85968fb63913e5f1818059e59be2cc6c23ef",
+   "level_target_lufs": -21
   },
   {
    "runtime_file": "assets/sfx/lava.wav",
    "variant": 1,
-   "final_sha256": "498806c37433b1f5fa9a634ab0268b98f4ee6439b2d6c08aedb59232bc6cc93e",
+   "final_sha256": "5eaf42beefba0978a0f282e44b3041c4b016b13b7e41bc4bc6f23f0a4999c13b",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.85,
    "seed": 20260720,
    "renderer": "hybrid",
-   "game_asset": "assets/sfx/lava.wav"
+   "game_asset": "assets/sfx/lava.wav",
+   "generator_sha256": "498806c37433b1f5fa9a634ab0268b98f4ee6439b2d6c08aedb59232bc6cc93e",
+   "level_target_lufs": -19
   },
   {
    "runtime_file": "assets/sfx/lava_v02.wav",
    "variant": 2,
-   "final_sha256": "fbe248b60b023e679d4baceb32dcd1ed4873670a02aeee5eeecfd2917198c5cc",
+   "final_sha256": "a5170886cb2a07e6f1a9c820ab8ff21fb41f7a6551848225bf98d9585f1e3060",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.85,
    "seed": 20260720,
    "renderer": "hybrid",
-   "game_asset": "assets/sfx/lava_v02.wav"
+   "game_asset": "assets/sfx/lava_v02.wav",
+   "generator_sha256": "fbe248b60b023e679d4baceb32dcd1ed4873670a02aeee5eeecfd2917198c5cc",
+   "level_target_lufs": -19
   },
   {
    "runtime_file": "assets/sfx/lava_v03.wav",
    "variant": 3,
-   "final_sha256": "1edf6fbed7dc4caf167f0d0e29cedd73a1ae5d906b6a3aac04c5eb30134406f8",
+   "final_sha256": "96e293f979b7c9b2ffd5bff64bfc551c0719281f438954770dd38dc4e69af30c",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.85,
    "seed": 20260720,
    "renderer": "hybrid",
-   "game_asset": "assets/sfx/lava_v03.wav"
+   "game_asset": "assets/sfx/lava_v03.wav",
+   "generator_sha256": "1edf6fbed7dc4caf167f0d0e29cedd73a1ae5d906b6a3aac04c5eb30134406f8",
+   "level_target_lufs": -19
   },
   {
    "runtime_file": "assets/sfx/lava_v04.wav",
    "variant": 4,
-   "final_sha256": "0086f4c02674b112b4fd40bdb426f7d184eca1f72c013624aa51313c2d541709",
+   "final_sha256": "f496bfd75a905bb49ad734a9aa612e5b0f58b93c3ba0434e8244e9d6c540347b",
    "channels": 1,
    "sample_rate": 44100,
    "duration_seconds": 0.85,
    "seed": 20260720,
    "renderer": "hybrid",
-   "game_asset": "assets/sfx/lava_v04.wav"
+   "game_asset": "assets/sfx/lava_v04.wav",
+   "generator_sha256": "0086f4c02674b112b4fd40bdb426f7d184eca1f72c013624aa51313c2d541709",
+   "level_target_lufs": -19
   }
  ],
  "supersedes": "ElevenLabs Text-to-Sound-Effects v2 bank (removed 2026-07-16); prior blobs remain in git history."

@@ -1,0 +1,20 @@
+{
+  "about": "Loudness plan for tools/audio-levels.py. target_lufs is what the player hears at the default volume (BS.1770 maximum momentary loudness for one-shots); play_gain is the typical sound_play() volume in src/game.c. Primary events sit at -16 LUFS like the other kilix-games level passes, secondary events at -19, menu clicks at -21, per-action flaps and landings at -22 and footsteps at -27.",
+  "root": "assets",
+  "master_gain": 1.0,
+  "peak_ceiling_dbfs": -1.0,
+  "tolerance_db": 1.0,
+  "manifests": ["docs/audio-provenance.json"],
+  "cues": [
+    {"bank": "sfx/joust", "role": "joust clash", "play_gain": 0.9, "target_lufs": -16},
+    {"bank": "sfx/hurt", "role": "rider unseated", "play_gain": 0.9, "target_lufs": -16},
+    {"bank": "sfx/wave", "role": "wave start and sweep", "play_gain": 0.8, "target_lufs": -16},
+    {"bank": "sfx/egg", "role": "egg dropped", "play_gain": 0.8, "target_lufs": -19},
+    {"bank": "sfx/hatch", "role": "egg hatches", "play_gain": 0.8, "target_lufs": -19},
+    {"bank": "sfx/lava", "role": "lava hand and lava fall", "play_gain": 0.55, "target_lufs": -19},
+    {"bank": "sfx/land", "role": "touchdown on a ledge", "play_gain": 0.74, "target_lufs": -22},
+    {"bank": "sfx/flap", "role": "wing flap (repeats while held)", "play_gain": 0.42, "target_lufs": -22},
+    {"bank": "sfx/step", "role": "moth footsteps", "play_gain": 0.5, "target_lufs": -27},
+    {"bank": "sfx/menu", "role": "menu move and select", "play_gain": 0.55, "target_lufs": -21}
+  ]
+}

@@ -425,7 +425,7 @@ static void update_player(bool second)
     bool hit_lava = update_rider_physics(p);
     if (!was_on_platform && p->on_platform && landing_speed > 16.0f) {
         landing_dust(p->x + RIDER_W * .5f, p->y + RIDER_H, landing_speed);
-        sound_play(SFX_LAND, clampf(.20f + landing_speed * .004f, .26f, .48f),
+        sound_play(SFX_LAND, clampf(.40f + landing_speed * .008f, .52f, .96f),
                    clampf(1.08f - landing_speed * .003f, .82f, 1.02f));
         if (landing_speed > 52.0f) G.shake = fmaxf(G.shake, .035f);
     }
@@ -433,7 +433,7 @@ static void update_player(bool second)
         p->step_sound_timer -= TICK_DT;
         if (p->step_sound_timer <= 0) {
             p->step_sound_side ^= 1;
-            sound_play(SFX_STEP, 0.20f, p->step_sound_side ? 0.94f : 1.04f);
+            sound_play(SFX_STEP, 0.50f, p->step_sound_side ? 0.94f : 1.04f);
             p->step_sound_timer = clampf(.34f - fabsf(p->vx) * .0024f, .17f, .30f);
         }
     } else {

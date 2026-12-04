@@ -147,6 +147,7 @@ validate-audio:
 		[ "$$(dd if="$$sound" bs=1 count=4 2>/dev/null)" = RIFF ]; \
 		[ "$$(dd if="$$sound" bs=1 skip=8 count=4 2>/dev/null)" = WAVE ]; \
 	done
+	@PYTHONDONTWRITEBYTECODE=1 python3 tools/audio-levels.py check
 
 install: $(BIN) validate-assets validate-audio
 	install -Dm755 $(BIN) "$(DESTDIR)$(PREFIX)/bin/$(BIN)"
