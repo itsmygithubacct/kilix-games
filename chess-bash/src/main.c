@@ -699,6 +699,16 @@ static int render_test(unsigned seed)
     DUMP_RENDER("render_blue_side.ppm");
     G.human_white = true;
 
+    /* captured trays with a midgame's worth of prisoners at 1000x640 */
+    game_start(MODE_HUMAN_HUMAN);
+    memcpy(G.captured[SIDE_WHITE], "ppppnbrq", 8);
+    G.captured_count[SIDE_WHITE] = 8;
+    memcpy(G.captured[SIDE_BLACK], "PPPNBR", 6);
+    G.captured_count[SIDE_BLACK] = 6;
+    G.fade_t = 0;
+    render_frame();
+    DUMP_RENDER("render_trays.ppm");
+
     /* fool's mate for the finale */
     game_start(MODE_HUMAN_HUMAN);
     const char *fools[] = { "f2f3", "e7e5", "g2g4", "d8h4" };
@@ -890,7 +900,8 @@ static int sound_test(void)
         sound_shutdown();
         return 0;
     }
-    printf("sound-test: playing select, move, capture, fall, start trumpet, win trumpet, check\n");
+    printf("sound-test: playing select, move, capture, fall, start trumpet, win trumpet, check,\n"
+           "            puzzle solved, campaign unlock, clock warning, clock ticks\n");
     sound_play(SND_SELECT, 0.7f, 1.0f);
     sleep_ms(220);
     sound_play(SND_MOVE, 0.8f, 1.0f);
@@ -905,6 +916,16 @@ static int sound_test(void)
     sleep_ms(2600);
     sound_play(SND_CHECK, 0.8f, 1.0f);
     sleep_ms(600);
+    sound_play(SND_PUZZLE_SOLVED, 0.8f, 1.0f);
+    sleep_ms(1300);
+    sound_play(SND_UNLOCK, 0.8f, 1.0f);
+    sleep_ms(1500);
+    sound_play(SND_CLOCK_WARN, 0.7f, 1.0f);
+    sleep_ms(800);
+    for (int i = 0; i < 4; i++) {
+        sound_play(SND_CLOCK_TICK, i < 2 ? 0.55f : 0.70f, i < 2 ? 1.0f : 1.12f);
+        sleep_ms(1000);
+    }
     sound_shutdown();
     return 0;
 }
@@ -1275,6 +1296,24 @@ static int ui_test(void)
     UI_EXPECT(G.clock[SIDE_WHITE] == before, "the clock stops while paused");
     game_handle_key(KEY_ESC);
     UI_EXPECT(G.overlay == OV_NONE, "Esc resumes");
+    {
+        unsigned warn0 = sound_cue_count(SND_CLOCK_WARN);
+        unsigned tick0 = sound_cue_count(SND_CLOCK_TICK);
+        G.clock[SIDE_WHITE] = 20.2f;
+        for (int i = 0; i < 30; i++) game_tick();
+        UI_EXPECT(sound_cue_count(SND_CLOCK_WARN) == warn0 + 1 &&
+                  sound_cue_count(SND_CLOCK_TICK) == tick0,
+                  "crossing 20 s sounds the low-clock warning once");
+        G.clock[SIDE_WHITE] = 20.2f;
+        for (int i = 0; i < 30; i++) game_tick();
+        UI_EXPECT(sound_cue_count(SND_CLOCK_WARN) == warn0 + 1,
+                  "the low-clock warning sounds once per side per game");
+        G.clock[SIDE_WHITE] = 9.5f;
+        for (int i = 0; i < 100; i++) game_tick();
+        UI_EXPECT(sound_cue_count(SND_CLOCK_TICK) == tick0 + 2,
+                  "the clock ticks once a second under 10 s (%u ticks)",
+                  sound_cue_count(SND_CLOCK_TICK) - tick0);
+    }
     G.clock[SIDE_WHITE] = 0.05f;
     for (int i = 0; i < 10; i++) game_tick();
     UI_EXPECT(G.state == GS_GAMEOVER && G.result_kind == RESULT_TIMEOUT &&
@@ -1315,11 +1354,16 @@ static int ui_test(void)
         anim_run_out();
         for (int i = 0; i < 120 && G.ply_count > 0; i++) game_tick();
         UI_EXPECT(G.ply_count == 0 && G.puzzle_fails == 1, "a wrong puzzle move is undone");
+        unsigned solved0 = sound_cue_count(SND_PUZZLE_SOLVED);
+        unsigned trumpet0 = sound_cue_count(SND_WIN_TRUMPET);
         game_apply_uci_move(sol[0]);
         anim_run_out();
         for (int i = 0; i < 10; i++) game_tick();
         UI_EXPECT(G.state == GS_GAMEOVER && (G.profile.puzzles_solved & 1u),
                   "the key move solves the puzzle and records it");
+        UI_EXPECT(sound_cue_count(SND_PUZZLE_SOLVED) == solved0 + 1 &&
+                  sound_cue_count(SND_WIN_TRUMPET) == trumpet0,
+                  "a solved puzzle rings its own cue instead of the battle fanfare");
     }
 
     /* every puzzle hands the player the side to move, Blue ones turned round */
@@ -1363,11 +1407,17 @@ static int ui_test(void)
     game_load_fen("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1");
     G.kind = KIND_CAMPAIGN;
     G.state = GS_PLAYING;
+    unsigned unlock0 = sound_cue_count(SND_UNLOCK);
     game_apply_uci_move("a1a8");
     anim_run_out();
     for (int i = 0; i < 5; i++) game_tick();
     UI_EXPECT(G.state == GS_GAMEOVER && G.profile.campaign_unlocked == 2 &&
               (G.profile.campaign_cleared & 1u), "victory unlocks the second general");
+    UI_EXPECT(sound_cue_count(SND_UNLOCK) == unlock0,
+              "the unlock cue waits for the victory fanfare");
+    for (int i = 0; i < 80; i++) game_tick();
+    UI_EXPECT(sound_cue_count(SND_UNLOCK) == unlock0 + 1,
+              "unlocking the next general sounds its cue once");
 
     render_shutdown();
     game_shutdown();
@@ -1565,6 +1615,9 @@ static void print_usage(void)
            "  --render-test [seed]        dump screenshots of every screen\n"
            "  --frame-test                check a board frame fits the frame budget\n"
            "  --sound-test                play every sound cue and exit\n"
+           "  --sound-check               check every cue and track's loudness\n"
+           "  --sound-export DIR          write every cue and music track as WAV\n"
+           "                              files under DIR/sfx and DIR/music\n"
            "  --version                   print version\n"
            "  --help                      this text\n\n"
            "environment:\n"
@@ -1836,6 +1889,27 @@ int main(int argc, char **argv)
     }
     if (argc == 2 && !strcmp(argv[1], "--sound-test")) {
         return sound_test();
+    }
+    if (argc == 2 && !strcmp(argv[1], "--sound-check")) {
+        asset_paths_init();
+        int bad = sound_check();
+        if (bad) {
+            printf("FAIL: %d cue bank(s) or track(s) off the loudness target\n", bad);
+            return 1;
+        }
+        printf("PASS: every cue bank and music track on its loudness target\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "--sound-export")) {
+        if (argc != 3 || !*argv[2]) {
+            fprintf(stderr, "chess-bash: usage: --sound-export DIR\n");
+            return 2;
+        }
+        asset_paths_init();
+        int n = sound_export(argv[2]);
+        if (n < 0) return 1;
+        printf("sound-export: %d files written\n", n);
+        return 0;
     }
     if (argc == 2 && !strcmp(argv[1], "--version")) {
         printf("chess-bash 0.3.0\n");
