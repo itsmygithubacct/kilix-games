@@ -9,10 +9,10 @@ mismatch, a non-finite value.
 
 The network scores one move at a time: its input is
 `features.move_features(state, move)`, its output a single number. The
-player scores each of `planner.candidate_moves` -- the same sensible,
-non-revisiting moves its teacher chose from in training -- and plays the
-best. The network is tiny (tens of inputs, one output), so a move costs well
-under a millisecond.
+player takes `planner.candidate_moves` -- the same sensible, non-revisiting
+moves its teacher chose from in training -- keeps those of the highest
+`priority` tier, and plays the one the network scores best. The network is
+tiny (tens of inputs, one output), so a move costs well under a millisecond.
 """
 from __future__ import annotations
 
@@ -22,7 +22,8 @@ from pathlib import Path
 from typing import Optional, Sequence
 
 from . import features
-from .engine import Move, State
+from .agents import GreedyAgent
+from .engine import TAB_TAB, Move, State
 from .planner import candidate_moves
 
 MAGIC = b"KXPOLICY"
@@ -99,7 +100,8 @@ class Policy:
 
 
 class NeuralAgent:
-    """Plays with the network. Draw one only: that is what it learned."""
+    """Plays with the network. It learned from deal-one games; its move
+    priority carries it in deal three as well (see the README)."""
     name = "neural"
 
     def __init__(self, policy: Optional[Policy] = None):
@@ -113,11 +115,43 @@ class NeuralAgent:
         return best_move(self.policy, state, legal, self.history)
 
 
+_GREEDY = GreedyAgent()
+
+
+def priority(state: State, move: Move) -> float:
+    """A candidate's tier; the network chooses only within the top tier.
+
+    Greedy's order (home, turn up a face-down card, waste to tableau, deal)
+    with three changes, chosen on development deals (see
+    data/solitaire-policy.json):
+    - every move that turns up a face-down card is one tier, and the network
+      picks which (greedy took the column with the most face-down cards);
+    - a card whose trip home is not yet safe (an opposite-colour card one
+      rank down is still out) waits behind turn-ups and waste plays: it may
+      still be needed to build on;
+    - a tableau move that frees a card for home, or empties a column for a
+      waiting king, comes before dealing (greedy only made it when it could
+      not deal).
+    """
+    score = _GREEDY.score(state, move)
+    if 80.0 <= score < 100.0:
+        return 80.0
+    if score == 100.0 and not features._safe_home(features._moved_card(state, move), state):
+        return 45.0
+    if score == 0.0 and move.kind == TAB_TAB:
+        return 2.0
+    return score
+
+
 def best_move(policy: Policy, state: State, legal: Sequence[Move],
               history: "features.History") -> Optional[Move]:
-    """The network's choice among the candidates. `history` must have seen
-    every position of this game, the current one included."""
+    """The network's choice among the top-priority candidates. `history`
+    must have seen every position of this game, the current one included."""
     pool = candidate_moves(state, legal, history.visited)
+    if len(pool) > 1:
+        tiers = [priority(state, m) for m in pool]
+        top = max(tiers)
+        pool = [m for m, t in zip(pool, tiers) if t == top]
     if len(pool) <= 1:
         return pool[0] if pool else None
     scores = [policy.forward(features.move_features(state, m, history))[0] for m in pool]

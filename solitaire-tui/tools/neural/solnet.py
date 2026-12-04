@@ -20,7 +20,10 @@ with a single candidate teach nothing and are not stored.
 
 Agents: greedy, random, filtered:greedy, filtered:random (the move filter
 alone, as baselines), planner:SAMPLES:HORIZON[:f] (f: filtered rollouts),
-student:PATH.npz (weights written by `train`).
+student:PATH.npz (weights written by `train`), tiebreak:PATH.npz[@FLAGS]
+(a network choosing within move-priority tiers; see TiebreakAgent), and
+shipped (the game's own NeuralAgent with the shipped blob). `--draw3` plays
+deal three.
 
 Seed ranges are the protocol, fixed before any training (research PLAN):
 teacher tuning 1-999, training data from 10000 up, checkpoint selection
@@ -44,7 +47,7 @@ sys.path.insert(0, str(ROOT))
 
 from solitaire_tui import features                               # noqa: E402
 from solitaire_tui.agents import GreedyAgent, RandomAgent        # noqa: E402
-from solitaire_tui.engine import apply, deal, legal_moves        # noqa: E402
+from solitaire_tui.engine import TAB_TAB, apply, deal, legal_moves  # noqa: E402
 from solitaire_tui.planner import PlannerAgent, candidate_moves  # noqa: E402
 from solitaire_tui.sim import position_key                       # noqa: E402
 
@@ -127,6 +130,60 @@ class FilteredAgent(Tracked):
         return max(pool, key=lambda m: self.greedy.score(state, m))
 
 
+class TiebreakAgent(Tracked):
+    """Greedy's move priority first; the network chooses within a tier.
+
+    spec = PATH.npz[@FLAGS]. With no flags the tiers are greedy's scores.
+    Flags change them (the experiments that chose `policy.priority`):
+      r  every turn-up is one tier (greedy: most face-down cards first)
+      u  a home move that is not yet safe waits behind turn-ups
+      w  ... and behind waste plays as well
+      p  a tableau move greedy rates 0 (frees a home card, empties a column
+         for a king) comes before a deal;  P: before waste plays too
+      n  no network: the first candidate of the tier
+    The shipped player is `rwp` (policy.priority); `shipped` runs the game's
+    own code for it.
+    """
+
+    def __init__(self, spec: str):
+        super().__init__()
+        path, _, self.variant = spec.partition("@")
+        self.net = Scorer(path)
+        self.greedy = GreedyAgent()
+
+    def tier(self, state, m):
+        s = self.greedy.score(state, m)
+        v = self.variant
+        if "r" in v and 80 <= s < 100:
+            s = 80.0                       # reveals: one tier, network picks
+        if ("u" in v or "w" in v) and s == 100.0:
+            card = features._moved_card(state, m)
+            if not features._safe_home(card, state):
+                s = 60.0 if "u" in v else 45.0   # unsafe homes after reveals
+                                                 # (w: after waste plays too)
+        if ("p" in v or "P" in v) and s == 0.0 and m.kind == TAB_TAB:
+            # The tableau moves greedy rates 0: a partial run that frees a
+            # card for home, or a column emptied for a waiting king. p: before
+            # a deal; P: before waste plays too.
+            s = 2.0 if "p" in v else 55.0
+        return s
+
+    def choose(self, state, legal):
+        if not legal:
+            return None
+        pool = self.pool(state, legal)
+        if len(pool) <= 1:
+            return pool[0] if pool else None
+        tier = [self.tier(state, m) for m in pool]
+        top = max(tier)
+        pool = [m for m, t in zip(pool, tier) if t == top]
+        if len(pool) == 1 or "n" in self.variant:      # n: first in the tier, no network
+            return pool[0]
+        rows = np.array([features.move_features(state, m, self.history) for m in pool],
+                        dtype=np.float32)
+        return pool[int(np.argmax(self.net.scores(rows)))]
+
+
 def make_agent(spec: str):
     kind, _, rest = spec.partition(":")
     if kind == "greedy":
@@ -140,6 +197,11 @@ def make_agent(spec: str):
         return PlannerAgent(int(parts[0]), int(parts[1]), parts[2:] == ["f"])
     if kind == "student":
         return StudentAgent(rest)
+    if kind == "tiebreak":
+        return TiebreakAgent(rest)
+    if kind == "shipped":
+        from solitaire_tui.policy import NeuralAgent
+        return NeuralAgent()
     raise SystemExit(f"unknown agent {spec}")
 
 
@@ -153,18 +215,18 @@ def teacher_pool(agent, state, legal):
 
 
 def play_game(job):
-    """One game. job = (spec, seed, max_steps, record, label_spec).
+    """One game. job = (spec, seed, max_steps, record, label_spec, draw3).
 
     record: keep each decision with 2+ candidates as (feature rows, index of
     the label, the teacher's value for each candidate). label_spec: the label comes from that teacher while `spec`
     chooses the move played (DAgger); the teacher sees every position, so
     its revisit guard matches the game actually played.
     """
-    spec, seed, max_steps, record, label_spec = job
+    spec, seed, max_steps, record, label_spec, draw3 = job
     started = time.perf_counter()
     agent = make_agent(spec)
     teacher = make_agent(label_spec) if label_spec else None
-    state = deal(seed, False)
+    state = deal(seed, draw3)
     seen = {position_key(state): 1}
     history = features.History()          # the game as the teacher saw it
     decisions = []
@@ -223,7 +285,7 @@ def wilson(wins: int, n: int, z: float = 1.96):
 
 def run_games(args, record: bool, label_spec=None):
     seeds = seeds_from(args.seeds)
-    jobs = [(args.agent, s, args.max_steps, record, label_spec) for s in seeds]
+    jobs = [(args.agent, s, args.max_steps, record, label_spec, args.draw3) for s in seeds]
     out = open(args.out, "w") if args.out else None
     rows, decisions, wins, done = [], [], 0, 0
     started = time.time()
@@ -240,7 +302,8 @@ def run_games(args, record: bool, label_spec=None):
             if done % max(1, len(jobs) // 20) == 0 or done == len(jobs):
                 print(f"{done}/{len(jobs)} games, {wins} wins "
                       f"({wins / done:.1%}), {time.time() - started:.0f}s", flush=True)
-    summary = {"agent": args.agent, "label": label_spec, "games": done, "wins": wins,
+    summary = {"agent": args.agent, "label": label_spec, "draw3": args.draw3,
+               "games": done, "wins": wins,
                "win_rate": round(wins / max(1, done), 4), "wilson95": wilson(wins, done),
                "mean_cards_home": round(sum(r["cards_home"] for r in rows) / max(1, done), 2),
                "wall_seconds": round(time.time() - started, 1)}
@@ -379,6 +442,7 @@ def main():
         p.add_argument("--workers", type=int, default=os.cpu_count())
         p.add_argument("--max-steps", type=int, default=1000)
         p.add_argument("--out", help="write one JSON line per game here (truncates)")
+        p.add_argument("--draw3", action="store_true", help="deal three")
 
     for name, fn in (("bench", cmd_bench), ("eval", cmd_bench)):
         p = sub.add_parser(name)

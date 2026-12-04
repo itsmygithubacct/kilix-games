@@ -22,6 +22,19 @@
   the graphics probe waits three seconds and runs once more when the
   reply comes late, so `kilix games play` reaches the title screen.
 
+### solitaire-tui, the curses edition
+
+- The neural player wins more than twice as often: 46.6% of held-out deals
+  in deal one, up from 22.1% (greedy over the same candidates: 29.9%). The
+  network keeps its weights; it now chooses only among the moves of the
+  highest priority tier (`policy.priority`: greedy's order, with all
+  turn-ups as one tier, unsafe home moves after turn-ups and waste plays,
+  and home-freeing or column-emptying tableau moves before a deal). Most of
+  the gain is the move order; the README and the policy manifest say so.
+- Hint and Play use the neural player in deal three too (12.2% of held-out
+  deals, greedy 2.5%); Play used to refuse deal three and Hint fell back to
+  greedy there.
+
 ## kilix-solitaire 1.0.0 (2026-12-02)
 
 The curses edition keeps its own version (solitaire-tui 0.2.0).
