@@ -1,6 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 (tictactoe-tui) / 1.1.0 (tictactoe-gfx) - 2026-12-03
+
+### Added
+
+- tictactoe-gfx: SQUARES and FIVE cells can be entered as two digits, the
+  column and then the row counted from the top; both boards carry column
+  and row numbers on their edges, the picked column is lit, and Esc takes
+  the column back. Help page 1 explains it.
+- tictactoe-tui: Q quits from the main menu, the pause menu and the
+  game-over menu (it does nothing during play); the menu footers name it.
+- `make capture-frames` (`tests/capture_frames.py`): an optional harness
+  that drives the running graphical edition on a pseudo-terminal and saves
+  the frames it sends as PNGs. It skips without `/dev/shm` or Pillow.
+
+### Changed
+
+- The text edition's `--rules-test`, `--neural-test`, `--render-test` and
+  `tests/pty_check.py` end with a check count (33, 9, 8 and 7 checks);
+  the pty check also quits with q. The graphical `--rules-test` now runs
+  693 checks.
+- Built against the game SDK whose terminal session waits for an inline
+  frame to finish before restoring the keyboard and mouse on quit.
 
 ### Fixed
 
@@ -36,7 +57,7 @@
 - Original painted art and a synthesised sound bank with a reproducible
   generator (`tools/gen_sfx.py`, `make sfx`, `make check-sfx`); see
   `assets/PROVENANCE.md`.
-- Checks in `make test`: rules (677), AI strength and determinism, a
+- Checks in `make test`: rules (682), AI strength and determinism, a
   deterministic self-play digest, 23 rendered screens and a
   pseudo-terminal lifecycle check.
 

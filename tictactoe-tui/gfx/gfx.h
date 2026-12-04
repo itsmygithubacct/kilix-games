@@ -19,7 +19,7 @@
 
 #include "soft_raster.h"
 
-#define GFX_VERSION "1.0.0"
+#define GFX_VERSION "1.1.0"
 
 /* ---------- rules (rules.c) ---------- */
 
