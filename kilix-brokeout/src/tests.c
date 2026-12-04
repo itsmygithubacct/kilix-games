@@ -495,7 +495,7 @@ int tests_player(void)
     }
     printf("player-test: the neural player cleared %d of %d campaign levels (4 min each)\n",
            cleared, CAMPAIGN_LEVELS);
-    EXPECT(cleared >= CAMPAIGN_LEVELS / 2, "the neural player clears most campaign levels");
+    EXPECT(cleared >= 16, "the neural player clears at least 16 of the 24 campaign levels");
     return failures ? 1 : 0;
 }
 

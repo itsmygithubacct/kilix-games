@@ -126,23 +126,23 @@ paddle face, and the game moves the paddle to meet the ball there. It
 launches a resting ball by itself, and fires lasers when it has them.
 
 It was trained with evolution strategies, directly on clearing levels without
-losing the ball, in this game's simulation. Nothing third-party went into it.
+losing the ball, in this game's simulation, then fine-tuned with half its
+training levels taken from the campaign. Nothing third-party went into it.
 See [tools/neural/README.md](tools/neural/README.md) and
 [docs/neural-policy-provenance.json](docs/neural-policy-provenance.json).
 
-These are the held-out results from training: 4,000 levels, evaluated once,
-covering levels 1-20 and ten terminal sizes from 800x500 to 3840x2160, three
-minutes per level:
+These are the held-out results: 4,000 Endless levels covering levels 1-20 and
+ten terminal sizes from 800x500 to 3840x2160, three minutes per level:
 
 | | Neural | Autopilot |
 |---|---|---|
-| Level cleared without losing a ball | **14.9%** | 0.4% |
-| Ball lost | 7.1% | 7.0% |
-| Share of brick hit points removed, on average | **85%** | 25% |
+| Level cleared without losing a ball | **22.9%** | 0.4% |
+| Ball lost | 5.3% | 7.0% |
+| Share of brick hit points removed, on average | **86%** | 25% |
 
-Those numbers predate the new capsules, which help both players. On `make
-test`'s fixed sample of 400 levels, the network now clears 100 and the
-autopilot 7. The network also clears 16 of the 24 campaign levels.
+On `make test`'s fixed sample of 400 levels the network clears 101 and the
+autopilot 7, and it clears 19 of the 24 campaign levels (the test requires
+16).
 
 ## Development
 
