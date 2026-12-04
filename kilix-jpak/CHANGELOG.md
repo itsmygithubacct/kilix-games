@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Changed
+
+- Music: every track is now a 32-bar arrangement (52 to 80 seconds) in four
+  sections that loops seamlessly: the groove, a second chord progression and
+  motif over pads, the theme answered higher with fills, and a breakdown that
+  builds back in. The old tracks were 8-bar loops of 13 to 20 seconds.
+  Loudness stays in the same band (RMS -24 to -20 dBFS, peaks unchanged).
+  Tracks are synthesized on a worker thread the first time they are needed,
+  so starting a stage never waits for the music. `--sound-test` checks track
+  length, the loudness band and that the worker thread bakes the same bytes
+  as the synchronous path. Provenance: `docs/audio.md`.
+
 ### Fixed
 
 - Starting in a terminal that is still opening its tab no longer fails:

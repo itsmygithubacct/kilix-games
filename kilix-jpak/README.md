@@ -50,7 +50,8 @@ worlds of a derelict station:
 - **Juice**:
   - particles, screen shake, hit-stop, squash and stretch, jet flames and an
     iris transition
-  - 26 synthesized sound effects and seven procedural music loops
+  - 26 synthesized sound effects and seven procedural music tracks, each a
+    32-bar arrangement in four sections (about a minute) that loops
 - **Saved progress**: unlocks, best times, relics, secrets and records.
 - **Keyboard, mouse and gamepad.** The view scales to the terminal and
   follows live resizes.
@@ -151,6 +152,8 @@ Other environment variables:
 | `KILIX_JPAK_RENDER_DIR` | output directory of `--render-test` |
 | `KILIX_JPAK_TRACE` | file that receives a line of game state per frame |
 | `KILIX_JPAK_BOT_TRACE` | print the selftest bot's state to stderr |
+| `KILIX_JPAK_SOUND_STATS` | `--sound-test` prints each track's length and loudness |
+| `KILIX_JPAK_SOUND_DUMP` | `--sound-test` writes each music track as a WAV into this directory |
 
 ## Development
 
@@ -166,7 +169,7 @@ make sanitize      # the same under AddressSanitizer and UBSan
 | `--input-test` | menus, held and press-only keys, pause, gamepad and mouse hotspots |
 | `--selftest [seed] [ticks]` | the bot plays the campaign twice and both runs must match; invariants are checked every tick |
 | `--render-test [seed]` | 32 screenshots of every screen at three terminal sizes; drawing must not change the simulation |
-| `--sound-test` | every effect and music loop is synthesized and is not silent |
+| `--sound-test` | every effect and music track is synthesized, not silent, at least 45 s long and inside the loudness band; the worker thread bakes the same bytes |
 | `--dump-campaign` | a table of the stages and what the planner can reach |
 | `--dump-level N` | the map of stage N |
 | `tests/pty_smoke.py` | the real binary on a pseudo-terminal: keys, mouse, resize, saved settings and the demo |
@@ -213,5 +216,5 @@ is original and dedicated to the public domain under CC0 1.0. Its
 provenance and generation prompts are in
 [`assets/art/PROVENANCE.md`](assets/art/PROVENANCE.md) and
 `assets/art/prompts.json`. Sound and music are synthesized at runtime from
-code. Names, characters and levels are original to this game. The shared
+code; see [`docs/audio.md`](docs/audio.md). Names, characters and levels are original to this game. The shared
 libraries keep their own licenses.

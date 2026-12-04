@@ -116,6 +116,7 @@ sanitize:
 		LDFLAGS='-fsanitize=address,undefined'
 	./$(BIN) --rules-test
 	./$(BIN) --input-test
+	./$(BIN) --sound-test
 	./$(BIN) --selftest 9 2400
 	@render_dir=$$(mktemp -d); \
 	trap 'rm -r "$$render_dir"' EXIT HUP INT TERM; \

@@ -5,6 +5,8 @@
 #include "pcmmix_bank.h"
 
 #include <math.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -194,13 +196,21 @@ static void synth_all(void)
     synth_tone(SFX_SELECT, .12f, 520, 1040, .07f, .26f, 1);
 }
 
-/* ------------------------------------------------------------ music */
+/* ------------------------------------------------------------ music
+ *
+ * Each track is a 32-bar arrangement in four 8-bar sections that loops
+ * seamlessly: A (the groove), B (a second chord progression and motif over
+ * pads), A' (the theme answered higher, with fills) and a breakdown (pedal
+ * bass, pads and hats) that builds back into A.  Tracks are synthesized on
+ * a worker thread the first time they are wanted, so a stage starts
+ * without a hitch; the old track keeps playing until the new one is ready. */
 
 typedef struct {
     float bpm;
     int root;               /* MIDI note */
     int scale[7];
-    int chords[4];          /* scale degrees */
+    int chords[4];          /* scale degrees, two bars each: sections A, A' */
+    int chords_b[4];        /* sections B and the breakdown */
     int lead_wave, bass_wave;
     float swing;
     uint32_t seed;
@@ -209,20 +219,24 @@ typedef struct {
 
 static const Song SONGS[TRACKS] = {
     /* title: warm minor, laid back */
-    {100, 57, {0, 2, 3, 5, 7, 8, 10}, {0, 5, 2, 6}, 1, 1, 0, 11, true},
+    {100, 57, {0, 2, 3, 5, 7, 8, 10}, {0, 5, 2, 6}, {3, 4, 0, 4}, 1, 1, 0, 11, true},
     /* rust docks: driving */
-    {124, 57, {0, 2, 3, 5, 7, 8, 10}, {0, 0, 5, 6}, 2, 4, 0, 23, true},
+    {124, 57, {0, 2, 3, 5, 7, 8, 10}, {0, 0, 5, 6}, {3, 5, 4, 4}, 2, 4, 0, 23, true},
     /* glow mines: mysterious phrygian */
-    {96, 52, {0, 1, 3, 5, 7, 8, 10}, {0, 1, 0, 6}, 1, 1, .1f, 37, true},
+    {96, 52, {0, 1, 3, 5, 7, 8, 10}, {0, 1, 0, 6}, {5, 3, 1, 0}, 1, 1, .1f, 37, true},
     /* hydro gardens: bright lydian */
-    {112, 62, {0, 2, 4, 6, 7, 9, 11}, {0, 1, 4, 0}, 1, 1, .12f, 41, true},
+    {112, 62, {0, 2, 4, 6, 7, 9, 11}, {0, 1, 4, 0}, {5, 1, 3, 4}, 1, 1, .12f, 41, true},
     /* star core: tense */
-    {134, 54, {0, 2, 3, 5, 7, 8, 11}, {0, 5, 3, 4}, 2, 4, 0, 53, true},
+    {134, 54, {0, 2, 3, 5, 7, 8, 11}, {0, 5, 3, 4}, {3, 5, 0, 4}, 2, 4, 0, 53, true},
     /* boss */
-    {148, 49, {0, 1, 3, 5, 7, 8, 10}, {0, 6, 5, 1}, 4, 2, 0, 67, true},
+    {148, 49, {0, 1, 3, 5, 7, 8, 10}, {0, 6, 5, 1}, {5, 6, 0, 0}, 4, 2, 0, 67, true},
     /* victory: major */
-    {118, 60, {0, 2, 4, 5, 7, 9, 11}, {0, 4, 5, 3}, 1, 1, 0, 71, true},
+    {118, 60, {0, 2, 4, 5, 7, 9, 11}, {0, 4, 5, 3}, {3, 4, 1, 4}, 1, 1, 0, 71, true},
 };
+
+#define SECTION_BARS 8
+#define SECTIONS 4
+#define TRACK_BARS (SECTION_BARS * SECTIONS)
 
 static float midi_hz(float note)
 {
@@ -249,7 +263,36 @@ static void add_note(float *buf, size_t count, size_t start, float seconds,
     }
 }
 
-static void add_drum(float *buf, size_t count, size_t start, int kind, float amp)
+/* A soft sustained chord tone: slow attack, held, gentle release. */
+static void add_pad(float *buf, size_t count, size_t start, float seconds, float hz, float amp)
+{
+    size_t len = (size_t)(seconds * SAMPLE_RATE);
+    float phase = 0, phase2 = 0;
+    for (size_t i = 0; i < len && start + i < count; i++) {
+        float t = (float)i / SAMPLE_RATE;
+        float env = fminf(t / .35f, 1.0f) * fminf((seconds - t) / .5f, 1.0f);
+        phase += TAU * hz / SAMPLE_RATE;
+        phase2 += TAU * hz * 1.004f / SAMPLE_RATE;
+        buf[start + i] += (wave(1, phase) + wave(1, phase2)) * .5f * amp * env;
+    }
+}
+
+static float rng_noise(uint32_t *state)
+{
+    *state ^= *state << 13;
+    *state ^= *state >> 17;
+    *state ^= *state << 5;
+    return ((*state >> 8) * (1.0f / 8388608.0f)) - 1.0f;
+}
+
+static int rng_int(uint32_t *state, int n)
+{
+    *state ^= *state << 13; *state ^= *state >> 17; *state ^= *state << 5;
+    return (int)((*state >> 8) % (uint32_t)n);
+}
+
+static void add_drum(float *buf, size_t count, size_t start, int kind, float amp,
+                     uint32_t *noise)
 {
     size_t len = (size_t)((kind == 0 ? .22f : kind == 1 ? .16f : .04f) * SAMPLE_RATE);
     float phase = 0, low = 0;
@@ -260,11 +303,11 @@ static void add_drum(float *buf, size_t count, size_t start, int kind, float amp
             phase += TAU * (55 + 110 * expf(-t * 30)) / SAMPLE_RATE;
             v = sinf(phase) * expf(-t * 14);
         } else if (kind == 1) {   /* snare */
-            low += .5f * (noise_sample() - low);
+            low += .5f * (rng_noise(noise) - low);
             phase += TAU * 190 / SAMPLE_RATE;
             v = (low * .8f + sinf(phase) * .3f) * expf(-t * 22);
         } else {                  /* hat */
-            float n = noise_sample();
+            float n = rng_noise(noise);
             v = (n - low) * expf(-t * 90);
             low = n;
         }
@@ -272,58 +315,102 @@ static void add_drum(float *buf, size_t count, size_t start, int kind, float amp
     }
 }
 
-static uint32_t song_rng;
-static int song_rand(int n)
+/* Synthesizes track `t` into a new 16-bit buffer; no shared state, so it
+ * may run on any thread. */
+static int16_t *render_track(int t, size_t *frames)
 {
-    song_rng ^= song_rng << 13; song_rng ^= song_rng >> 17; song_rng ^= song_rng << 5;
-    return (int)((song_rng >> 8) % (uint32_t)n);
-}
-
-static void bake_track(int t)
-{
-    if (track_data[t]) return;
     const Song *s = &SONGS[t];
     float beat = 60.0f / s->bpm;
     float sixteenth = beat / 4;
-    int bars = 8;
-    size_t count = (size_t)(bars * 4 * beat * SAMPLE_RATE);
+    float bar_len = beat * 4;
+    size_t count = (size_t)(TRACK_BARS * bar_len * SAMPLE_RATE);
     float *buf = calloc(count, sizeof *buf);
-    if (!buf) return;
-    song_rng = s->seed * 2654435761u + 1u;
-    noise_state = s->seed * 7919u + 3u;
-    int motif[16];
-    for (int i = 0; i < 16; i++) motif[i] = song_rand(5) - 1;
-    for (int bar = 0; bar < bars; bar++) {
-        int chord = s->chords[(bar / 2) % 4];
+    if (!buf) return NULL;
+    uint32_t rng = s->seed * 2654435761u + 1u;
+    uint32_t noise = s->seed * 7919u + 3u;
+    int motif_a[16], motif_b[16];
+    for (int i = 0; i < 16; i++) motif_a[i] = rng_int(&rng, 5) - 1;
+    for (int i = 0; i < 16; i++) motif_b[i] = rng_int(&rng, 5) - 1;
+    static const int arp_up[4] = {0, 2, 4, 7}, arp_down[4] = {7, 4, 2, 0};
+    for (int gbar = 0; gbar < TRACK_BARS; gbar++) {
+        int sec = gbar / SECTION_BARS, bar = gbar % SECTION_BARS;
+        const int *prog = (sec == 1 || sec == 3) ? s->chords_b : s->chords;
+        int chord = prog[(bar / 2) % 4];
+        size_t bar_at = (size_t)(gbar * bar_len * SAMPLE_RATE);
+        /* pads under B and the breakdown, one chord per two bars */
+        if ((sec == 1 || sec == 3) && bar % 2 == 0) {
+            for (int k = 0; k < 3; k++)
+                add_pad(buf, count, bar_at, bar_len * 2, midi_hz((float)degree_note(s, chord + k * 2) - 12),
+                        sec == 3 ? .055f : .04f);
+        }
         for (int step = 0; step < 16; step++) {
             float sw = (step & 1) ? s->swing * sixteenth : 0;
-            size_t at = (size_t)(((bar * 16 + step) * sixteenth + sw) * SAMPLE_RATE);
-            /* bass on eighths */
-            if ((step & 1) == 0) {
-                int deg = chord + ((step % 8) == 6 ? 4 : 0);
+            size_t at = (size_t)(((gbar * 16 + step) * sixteenth + sw) * SAMPLE_RATE);
+            bool fill = (bar == 3 || bar == 7) && step >= 12 && sec != 3;
+            /* bass */
+            if (sec == 3) {
+                if (step == 0 || (bar >= 6 && step % 4 == 0))
+                    add_note(buf, count, at, step == 0 && bar < 6 ? bar_len * .95f : sixteenth * 3.5f,
+                             midi_hz((float)degree_note(s, chord) - 24), .30f, s->bass_wave, .01f,
+                             bar < 6 ? .9f : .14f);
+            } else if ((step & 1) == 0) {
+                int deg = chord + ((step % 8) == 6 ? 4 : 0) + (sec == 1 && step == 10 ? 7 : 0);
                 add_note(buf, count, at, sixteenth * 1.8f,
                          midi_hz((float)degree_note(s, deg) - 24), .30f, s->bass_wave, .005f, .12f);
             }
-            /* arpeggio on sixteenths, chord tones climbing */
-            static const int arp[4] = {0, 2, 4, 7};
-            int adeg = chord + arp[(step + bar) % 4];
-            add_note(buf, count, at, sixteenth * .9f,
-                     midi_hz((float)degree_note(s, adeg)), .07f, 1, .003f, .05f);
+            /* arpeggio */
+            if (sec == 0) {
+                add_note(buf, count, at, sixteenth * .9f,
+                         midi_hz((float)degree_note(s, chord + arp_up[(step + bar) % 4])), .07f, 1, .003f, .05f);
+            } else if (sec == 1) {
+                add_note(buf, count, at, sixteenth * .9f,
+                         midi_hz((float)degree_note(s, chord + arp_down[(step + bar) % 4])), .06f, 1, .003f, .05f);
+            } else if (sec == 2) {
+                add_note(buf, count, at, sixteenth * .9f,
+                         midi_hz((float)degree_note(s, chord + arp_up[(step + bar) % 4] + 7)), .055f, 1, .003f, .045f);
+            } else if ((step & 1) == 0) {
+                add_note(buf, count, at, sixteenth * 1.6f,
+                         midi_hz((float)degree_note(s, chord + arp_up[(step / 2 + bar) % 4])), .045f, 1, .004f, .08f);
+            }
             /* lead: a motif that answers itself every other bar */
-            if (step % 4 == 0 || (step % 4 == 3 && song_rand(3) == 0)) {
+            int roll = rng_int(&rng, 6);
+            if (sec == 3) {
+                if (step == 0 && bar % 2 == 1 && bar < 6) {
+                    int m = motif_a[(bar * 3) % 16];
+                    if (m < 0) m = 0;
+                    add_note(buf, count, at, sixteenth * 10, midi_hz((float)degree_note(s, chord + m * 2 + 7)),
+                             .09f, s->lead_wave, .04f, sixteenth * 6);
+                }
+            } else if (step % 4 == 0 || (step % 4 == 3 && roll < 2)) {
+                const int *motif = sec == 1 ? motif_b : motif_a;
                 int m = motif[(step + (bar & 1) * 5) % 16];
                 if (m >= 0 && !(bar % 4 == 3 && step > 8)) {
                     int ldeg = chord + m * 2 + 7;
+                    if (sec == 1) ldeg -= 2;                    /* B sits lower */
+                    if (sec == 2 && (bar & 1)) ldeg += 2;       /* A' answers a third up */
                     float len = sixteenth * (step % 8 == 0 ? 3.5f : 1.6f);
+                    if (sec == 1) len *= 1.4f;
                     add_note(buf, count, at, len, midi_hz((float)degree_note(s, ldeg)),
                              .11f, s->lead_wave, .01f, len * .6f);
+                    if (sec == 2)    /* doubled an octave below, quietly */
+                        add_note(buf, count, at, len, midi_hz((float)degree_note(s, ldeg - 7)),
+                                 .045f, 1, .01f, len * .6f);
                 }
             }
-            if (s->drums) {
-                if (step % 8 == 0 || (t == 5 && step % 4 == 0)) add_drum(buf, count, at, 0, .55f);
-                if (step % 8 == 4) add_drum(buf, count, at, 1, .32f);
-                if (step % 2 == 0) add_drum(buf, count, at, 2, .08f);
+            /* drums */
+            if (!s->drums) continue;
+            if (sec == 3) {
+                if (step % 2 == 0) add_drum(buf, count, at, 2, bar < 4 ? .05f : .08f, &noise);
+                if (bar == 6 && step % 4 == 0) add_drum(buf, count, at, 0, .45f, &noise);
+                if (bar == 7 && step % 2 == 0)
+                    add_drum(buf, count, at, 1, .12f + .02f * (float)step, &noise);
+                continue;
             }
+            if (step % 8 == 0 || (t == 5 && step % 4 == 0) || (sec == 1 && step == 10))
+                add_drum(buf, count, at, 0, .55f, &noise);
+            if (fill) add_drum(buf, count, at, 1, .22f + .03f * (float)(step - 12), &noise);
+            else if (step % 8 == 4) add_drum(buf, count, at, 1, .32f, &noise);
+            if (step % 2 == 0) add_drum(buf, count, at, 2, .08f, &noise);
         }
     }
     /* soft wrap so the loop seam does not click */
@@ -333,12 +420,85 @@ static void bake_track(int t)
         buf[i] *= k;
         buf[count - 1 - i] *= k;
     }
-    track_data[t] = to_pcm(buf, count, .55f, false);
+    int16_t *pcm = to_pcm(buf, count, .55f, false);
     free(buf);
-    if (track_data[t]) {
-        tracks[t].frames = track_data[t];
-        tracks[t].frame_count = count;
+    *frames = count;
+    return pcm;
+}
+
+/* Synchronous bake (the sound test, and the fallback if no thread). */
+static void bake_track(int t)
+{
+    if (track_data[t]) return;
+    size_t frames = 0;
+    int16_t *pcm = render_track(t, &frames);
+    if (!pcm) return;
+    track_data[t] = pcm;
+    tracks[t].frames = pcm;
+    tracks[t].frame_count = frames;
+}
+
+/* One background bake at a time. */
+static pthread_t bake_thread;
+static bool bake_running;
+static atomic_int bake_done;          /* 1 once the worker has finished */
+static int bake_track_id = -1;
+static int16_t *bake_result;
+static size_t bake_frames;
+static int wanted_track = -1;         /* waiting to be played once baked */
+
+static void *bake_worker(void *arg)
+{
+    (void)arg;
+    bake_result = render_track(bake_track_id, &bake_frames);
+    atomic_store(&bake_done, 1);
+    return NULL;
+}
+
+static void bake_collect(bool wait)
+{
+    if (!bake_running) return;
+    if (!wait && !atomic_load(&bake_done)) return;
+    pthread_join(bake_thread, NULL);
+    bake_running = false;
+    int t = bake_track_id;
+    if (bake_result && !track_data[t]) {
+        track_data[t] = bake_result;
+        tracks[t].frames = bake_result;
+        tracks[t].frame_count = bake_frames;
+    } else {
+        free(bake_result);
     }
+    bake_result = NULL;
+    bake_track_id = -1;
+}
+
+static void bake_start(int t)
+{
+    if (bake_running || track_data[t]) return;
+    bake_track_id = t;
+    bake_result = NULL;
+    atomic_store(&bake_done, 0);
+    if (pthread_create(&bake_thread, NULL, bake_worker, NULL) == 0) {
+        bake_running = true;
+    } else {
+        bake_track_id = -1;
+        bake_track(t);
+    }
+}
+
+static void music_service(void)
+{
+    bake_collect(false);
+    if (wanted_track < 0) return;
+    if (track_data[wanted_track]) {
+        int t = wanted_track;
+        wanted_track = -1;
+        if (started && music_on && t == current_track)
+            pcmmix_music_play(&mixer, &tracks[t], .42f * master, true);
+        return;
+    }
+    bake_start(wanted_track);
 }
 
 /* ------------------------------------------------------------ api */
@@ -364,6 +524,8 @@ void sound_shutdown(void)
 {
     if (started) pcmmix_stop(&mixer);
     started = false;
+    bake_collect(true);
+    wanted_track = -1;
     jet_voice = -1;
     current_track = -2;
     pcmmix_bank_clear(&sound_bank);
@@ -416,17 +578,18 @@ void sound_music(int track)
     current_track = track;
     if (!started) return;
     if (track < 0 || track >= TRACKS || !music_on) {
+        wanted_track = -1;
         pcmmix_music_stop(&mixer, .6f);
         return;
     }
-    bake_track(track);
-    if (!track_data[track]) return;
-    pcmmix_music_play(&mixer, &tracks[track], .42f * master, true);
+    wanted_track = track;
+    music_service();
 }
 
 void sound_tick(float dt)
 {
     (void)dt;
+    if (started) music_service();
 }
 
 bool sound_selftest(char *error, size_t len)
@@ -459,6 +622,57 @@ bool sound_selftest(char *error, size_t len)
             snprintf(error, len, "music track %d is silent", t);
             return false;
         }
+        double sum = 0;
+        for (size_t i = 0; i < tracks[t].frame_count; i++)
+            sum += (double)track_data[t][i] * track_data[t][i];
+        double rms_db = 20 * log10(sqrt(sum / (double)tracks[t].frame_count) / 32768.0 + 1e-12);
+        double seconds = (double)tracks[t].frame_count / SAMPLE_RATE;
+        if (getenv("KILIX_JPAK_SOUND_STATS"))
+            fprintf(stderr, "track %d: %.1f s, rms %.1f dBFS, peak %d\n", t, seconds, rms_db, peak);
+        const char *dump = getenv("KILIX_JPAK_SOUND_DUMP");    /* a directory */
+        if (dump) {
+            char path[512];
+            snprintf(path, sizeof path, "%s/track_%d.wav", dump, t);
+            FILE *f = fopen(path, "wb");
+            if (f) {
+                uint32_t bytes = (uint32_t)(tracks[t].frame_count * 2);
+                uint8_t h[44] = {'R','I','F','F',0,0,0,0,'W','A','V','E','f','m','t',' ',16,0,0,0,1,0,1,0,
+                                 0x44,0xac,0,0,0x88,0x58,1,0,2,0,16,0,'d','a','t','a'};
+                uint32_t riff = bytes + 36;
+                memcpy(h + 4, &riff, 4);
+                memcpy(h + 40, &bytes, 4);
+                fwrite(h, 1, 44, f);
+                fwrite(track_data[t], 2, tracks[t].frame_count, f);
+                fclose(f);
+            }
+        }
+        /* 32 bars at the fastest tempo is about 52 s */
+        if (seconds < 45.0) {
+            snprintf(error, len, "music track %d is only %.1f s long", t, seconds);
+            return false;
+        }
+        /* every track sits in the same loudness band (the old 8-bar loops
+         * measured -23.5 .. -19.3 dBFS) */
+        if (rms_db < -27.0 || rms_db > -17.0) {
+            snprintf(error, len, "music track %d loudness %.1f dBFS is out of band", t, rms_db);
+            return false;
+        }
+    }
+    /* the worker thread bakes exactly what the synchronous path does */
+    int16_t *sync_data = track_data[1];
+    size_t sync_frames = tracks[1].frame_count;
+    track_data[1] = NULL;
+    bake_start(1);
+    bake_collect(true);
+    bool same = track_data[1] && tracks[1].frame_count == sync_frames &&
+                memcmp(track_data[1], sync_data, sync_frames * sizeof *sync_data) == 0;
+    if (track_data[1]) free(track_data[1]);
+    track_data[1] = sync_data;
+    tracks[1].frames = sync_data;
+    tracks[1].frame_count = sync_frames;
+    if (!same) {
+        snprintf(error, len, "music baked on the worker thread differs");
+        return false;
     }
     return true;
 }
