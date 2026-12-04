@@ -91,6 +91,8 @@ test-cli: $(BIN)
 	check --rules-test extra; \
 	check --input-test extra; \
 	check --sound-test extra; \
+	check --bot-report 1 extra; \
+	check --bot-report bad; \
 	check --version extra; \
 	check --bogus-option; \
 	echo "PASS test-cli"

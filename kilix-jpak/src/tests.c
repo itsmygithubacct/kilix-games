@@ -12,6 +12,7 @@
 #include <time.h>
 
 static int failures, checks;
+static void timing_tests(void);
 
 #define CHECK(cond, ...) do { \
     checks++; \
@@ -311,6 +312,9 @@ static void bot_tests(void)
         {0, 60 * 60, "the bot clears 1-1 within a minute"},
         {3, 60 * 60, "the bot defeats the Crusher Crane within a minute"},
         {10, 60 * 90, "the bot clears 3-1 (water and fans) within 90 seconds"},
+        {6, 60 * 90, "the bot clears 2-2 (springs up a shaft) within 90 seconds"},
+        {9, 60 * 90, "the bot clears the 2-S spring vault within 90 seconds"},
+        {13, 60 * 60, "the bot defeats Thornback within a minute"},
     };
     for (size_t r = 0; r < sizeof runs / sizeof runs[0]; r++) {
         fresh(77);
@@ -416,6 +420,7 @@ int tests_rules(void)
     entity_tests();
     boss_tests();
     bot_tests();
+    timing_tests();
     progress_tests();
     if (failures) { fprintf(stderr, "FAIL rules-test %d/%d checks failed\n", failures, checks); return 1; }
     printf("PASS rules-test checks=%d\n", checks);
@@ -592,6 +597,128 @@ int tests_selftest(uint32_t seed, int total)
     }
     printf("PASS selftest seed=%u ticks=%d cleared=%d tumbles=%d hash=%016llx\n",
            seed, total, cleared, deaths, (unsigned long long)h1);
+    return 0;
+}
+
+/* One stage, bot alone, real lifts, lasers and enemies.  Returns true if
+ * it reached the exit within `limit` ticks; reports time and mishaps. */
+typedef struct { bool cleared; int ticks, tumbles, laser_hits, hurts, window; float wx, wy; double max_ms, total_ms; } BotRun;
+
+/* Lifts or laser gates: something on the stage runs on a timer. */
+static bool stage_has_timing(const Level *L)
+{
+    for (int i = 0; i < L->ent_count; i++)
+        if (L->ents[i].kind == E_PLAT_H || L->ents[i].kind == E_PLAT_V) return true;
+    for (int y = 0; y < L->h; y++)
+        for (int x = 0; x < L->w; x++)
+            if (L->t[y][x] == T_LASER) return true;
+    return false;
+}
+
+static BotRun bot_stage_run(int index, uint32_t seed, int limit, bool enemies)
+{
+    BotRun r = {0};
+    fresh(seed);
+    G.scripted = false;
+    G.demo = true;
+    G.settings.difficulty = DIFF_EASY;
+    G.lives = 99;
+    bot_reset();
+    bot_measure(true);
+    game_start_level(index);
+    if (!enemies)
+        for (int i = 0; i < G.ent_count; i++)
+            if (G.ents[i].kind >= E_CRAWLER && G.ents[i].kind <= E_DRIPPER) G.ents[i].active = false;
+    int hearts = G.hearts;
+    bool was_dead = false;
+    for (int t = 0; t < limit; t++) {
+        struct timespec c0, c1;
+        bool ready = bot_ready();      /* planning is not decision time */
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &c0);
+        game_tick();
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &c1);
+        double ms = (double)(c1.tv_sec - c0.tv_sec) * 1e3 + (double)(c1.tv_nsec - c0.tv_nsec) / 1e6;
+        if (ms > r.max_ms && ready) r.max_ms = ms;
+        r.total_ms += ms;
+        r.ticks = t + 1;
+        if (getenv("KILIX_JPAK_BOT_TRACE"))
+            fprintf(stderr, "t=%d st=%d x=%.1f y=%.1f vx=%.0f vy=%.0f g=%d in=%d%d%d ride=%d boss=%.0f/%d/hp%d fuel=%.2f\n", t, G.state,
+                    G.player.x, G.player.y, G.player.vx, G.player.vy, G.player.grounded,
+                    G.in.left, G.in.right, G.in.jump, G.player.riding, G.boss.x, G.boss.state, G.boss.hp, G.player.fuel);
+        if (G.state == GS_RESULTS) { r.cleared = true; break; }
+        if (G.state == GS_GAMEOVER || G.state == GS_TITLE || G.state == GS_VICTORY) break;
+        const Player *p = &G.player;
+        bool hurt_now = G.hearts < hearts || (G.dead && !was_dead);
+        if (hurt_now) {
+            r.hurts++;
+            if (getenv("KILIX_JPAK_BOT_TRACE"))
+                fprintf(stderr, "hurt t=%d at (%.0f,%.0f) vy=%.0f boss=(%.0f,%.0f) state=%d dir=%d\n", t, p->x, p->y,
+                        p->vy, G.boss.x, G.boss.y, G.boss.state, G.boss.dir);
+            if (phys_hazard(&G.level, &G.ts, p->x + 1, p->y + 1, PW - 2, PH - 2) &&
+                !phys_hazard(&G.level, NULL, p->x + 1, p->y + 1, PW - 2, PH - 2))
+                r.laser_hits++;
+        }
+        if (G.dead && !was_dead) r.tumbles++;
+        hearts = G.hearts;
+        was_dead = G.dead;
+    }
+    r.window = bot_min_window(&r.wx, &r.wy);
+    bot_measure(false);
+    return r;
+}
+
+/* Stages with lifts or laser gates: the planner assumes lifts wait and
+ * gates are off, so play each with real timing (no enemies, to isolate
+ * it).  The timing-aware bot must clear it without a laser burn or a fall,
+ * and no move on its route may need a start window under 0.1 s. */
+#define MIN_WINDOW_TICKS 6
+static void timing_tests(void)
+{
+    static Level L;
+    char err[160], code[8];
+    int stages = 0;
+    for (int i = 0; i < LEVEL_COUNT; i++) {
+        if (!level_parse(i, &L, err, sizeof err) || !stage_has_timing(&L)) continue;
+        stages++;
+        BotRun r = bot_stage_run(i, 7u + (uint32_t)i, 60 * 150, false);
+        level_code(i, code, sizeof code);
+        CHECK(r.cleared, "timing: %s cleared with real lifts and gates (%.1f s)", code, r.ticks / 60.0);
+        CHECK(r.laser_hits == 0 && r.tumbles == 0, "timing: %s laser burns %d, falls %d", code,
+              r.laser_hits, r.tumbles);
+        CHECK(r.window >= MIN_WINDOW_TICKS, "timing: %s tightest move has a %d-tick window at (%.0f,%.0f)",
+              code, r.window, r.wx, r.wy);
+    }
+    CHECK(stages >= 5, "timing: %d stages with lifts or lasers", stages);
+}
+
+/* --bot-report: how the demo bot fares on every stage on its own. */
+int tests_bot_report(uint32_t seed)
+{
+    headless();
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    int cleared = 0;
+    printf("%-4s %-18s %-7s %7s %7s %6s %6s %6s\n", "CODE", "NAME", "RESULT", "SECONDS",
+           "TUMBLES", "HURTS", "LASER", "WINDOW");
+    static Level L;
+    char err[160];
+    const char *only = getenv("KILIX_JPAK_BOT_STAGE");   /* 1-based, optional */
+    for (int i = 0; i < LEVEL_COUNT; i++) {
+        if (only && atoi(only) != i + 1) continue;
+        BotRun r = bot_stage_run(i, seed + (uint32_t)i, 60 * 150, !getenv("KILIX_JPAK_BOT_NO_ENEMIES"));
+        char code[8], window[16] = "-";
+        const LevelDef *d = level_def(i);
+        if (level_parse(i, &L, err, sizeof err) && stage_has_timing(&L))
+            snprintf(window, sizeof window, "%d", r.window);
+        printf("%-4s %-18s %-7s %7.1f %7d %6d %6d %6s\n", level_code(i, code, sizeof code),
+               d ? d->name : "?", r.cleared ? "clear" : "stuck", r.ticks / 60.0, r.tumbles,
+               r.hurts, r.laser_hits, window);
+        if (getenv("KILIX_JPAK_BOT_CPU"))
+            fprintf(stderr, "%s cpu: worst tick %.1f ms, mean %.3f ms\n", code, r.max_ms, r.total_ms / r.ticks);
+        if (getenv("KILIX_JPAK_BOT_TRACE") && strcmp(window, "-"))
+            fprintf(stderr, "%s tightest window %d ticks at (%.0f,%.0f)\n", code, r.window, r.wx, r.wy);
+        if (r.cleared) cleared++;
+    }
+    printf("cleared %d/%d\n", cleared, LEVEL_COUNT);
     return 0;
 }
 

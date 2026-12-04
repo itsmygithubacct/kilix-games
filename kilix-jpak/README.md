@@ -46,7 +46,8 @@ worlds of a derelict station:
     and mouse aim
   - pause, stage cards, results, game over and an ending
 - **Attract demo**: an idle title screen hands the controls to a bot. It
-  plays with the same planner that proves every stage can be finished.
+  plays with the same planner that proves every stage can be finished, and
+  times each move against the lifts and laser gates before it jumps.
 - **Juice**:
   - particles, screen shake, hit-stop, squash and stretch, jet flames and an
     iris transition
@@ -151,7 +152,9 @@ Other environment variables:
 | `KILIX_JPAK_SKIP_PROBE` | skip the terminal graphics probe |
 | `KILIX_JPAK_RENDER_DIR` | output directory of `--render-test` |
 | `KILIX_JPAK_TRACE` | file that receives a line of game state per frame |
-| `KILIX_JPAK_BOT_TRACE` | print the selftest bot's state to stderr |
+| `KILIX_JPAK_BOT_TRACE` | print the bot's state and every decision to stderr (`--selftest`, `--bot-report`) |
+| `KILIX_JPAK_BOT_STAGE` | `--bot-report` plays only stage N (1–20) |
+| `KILIX_JPAK_BOT_NO_ENEMIES` | `--bot-report` removes the enemies first |
 | `KILIX_JPAK_SOUND_STATS` | `--sound-test` prints each track's length and loudness |
 | `KILIX_JPAK_SOUND_DUMP` | `--sound-test` writes each music track as a WAV into this directory |
 
@@ -170,6 +173,7 @@ make sanitize      # the same under AddressSanitizer and UBSan
 | `--selftest [seed] [ticks]` | the bot plays the campaign twice and both runs must match; invariants are checked every tick |
 | `--render-test [seed]` | 32 screenshots of every screen at three terminal sizes; drawing must not change the simulation |
 | `--sound-test` | every effect and music track is synthesized, not silent, at least 45 s long and inside the loudness band; the worker thread bakes the same bytes |
+| `--bot-report [seed]` | the demo bot plays each stage alone: clear time, tumbles, hurts, laser burns, tightest timing window |
 | `--dump-campaign` | a table of the stages and what the planner can reach |
 | `--dump-level N` | the map of stage N |
 | `tests/pty_smoke.py` | the real binary on a pseudo-terminal: keys, mouse, resize, saved settings and the demo |
@@ -180,6 +184,11 @@ make sanitize      # the same under AddressSanitizer and UBSan
 - every enemy rule and all four guardians
 - scoring, unlocks and the profile format
 - a reachability proof for every exit, relic and beacon in all 20 stages
+- timing: every stage with lifts or laser gates is played with real timing
+  (no enemies) and must be cleared without a laser burn or a fall, with no
+  move on the route needing a start window under six ticks (0.1 s)
+- the bot clears 1-1, 3-1, the spring stages 2-2 and 2-S, and beats the
+  Crusher Crane and Thornback
 
 ### Level design
 
@@ -190,6 +199,11 @@ the maps and check them:
 python3 tools/paint_levels.py > src/levels_maps.h
 make && ./kilix-jpak --dump-campaign && ./kilix-jpak --rules-test
 ```
+
+The planner treats lifts as ledges and laser gates as off. `--rules-test`
+then replays the stages that have them with real timing, and
+`KILIX_JPAK_BOT_STAGE=N KILIX_JPAK_BOT_NO_ENEMIES=1 ./kilix-jpak --bot-report`
+shows the tightest window on one stage.
 
 The legend of map characters is at the top of `src/levels.c`.
 
@@ -202,7 +216,7 @@ The legend of map characters is at the top of `src/levels.c`.
 | `src/game.c` | game flow, menus, camera, scoring, checkpoints, input merging |
 | `src/entities.c` | pickups, lifts, enemy AI and the blaster |
 | `src/boss.c` | the four guardians |
-| `src/bot.c` | the reachability planner and the demo bot |
+| `src/bot.c` | the reachability planner and the timing-aware demo bot |
 | `src/profile.c` | saved settings and progress |
 | `src/render.c`, `src/ui.c`, `src/art.c` | world drawing, screens and HUD, PNG art |
 | `src/sound.c` | synthesized effects and procedural music |

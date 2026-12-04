@@ -13,6 +13,31 @@
   so starting a stage never waits for the music. `--sound-test` checks track
   length, the loudness band and that the worker thread bakes the same bytes
   as the synchronous path. Provenance: `docs/audio.md`.
+- The demo bot plays with timing. Before each move it replays the move
+  against the lifts and laser gates as they will move, from where Kilix
+  really stands, and takes it only if it lands safely closer to the exit;
+  otherwise it waits, shoots a cracked block the route needs, or shuffles a
+  few pixels. It aims at enemies in any direction, holds fire in the air
+  (recoil would bend the jump), drifts calm in water before the next
+  stroke, hides in the pool from Thornback's roll and drops on it when it
+  is stunned. Plan distances now count frames, not hops. It clears all 20
+  stages on its own (13 before; the spring stages 2-2 and 2-S and the
+  Thornback arena were among the failures). `--selftest 1337 60000` clears
+  44 stages with no tumble (before: 10 stages, 270 tumbles), and
+  `--selftest 42 60000` 47 with none (before: 7, 189).
+
+### Added
+
+- `--bot-report [seed]`: the demo bot plays each stage alone and reports
+  clear time, tumbles, hurts, laser burns and, on stages with lifts or laser
+  gates, the tightest start window its route needed.
+- `--rules-test` plays every stage with lifts or laser gates (1-2, 4-1, 4-2,
+  4-3, 4-S) with real lift and gate timing and no enemies: the bot must
+  clear it without a laser burn or a fall, and every move on its route must
+  have a start window of at least six ticks (0.1 s). No stage needs
+  frame-perfect timing; the tightest moves have windows of 13 to 19 ticks.
+- `--rules-test` also has the bot clear 2-2, the 2-S spring vault and
+  Thornback.
 
 ### Fixed
 
