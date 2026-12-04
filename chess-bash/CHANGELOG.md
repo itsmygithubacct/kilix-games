@@ -4,13 +4,38 @@ All notable user-facing changes are recorded here.
 
 ## Unreleased
 
+### Added
+
+- Sound cues of their own for a solved puzzle (a run of bells, in place of the
+  battle fanfare), a campaign win that unlocks the next general (a latch and a
+  brass call after the fanfare), and a low clock (a warning at 20 seconds,
+  then a wood-block tick each second under 10, sharper under 5) on a player's
+  clock; synthesized at start-up, original, listed in `docs/asset-sources.md`
+- `--sound-check` measures the loudness of every cue bank and music track and
+  is part of `make test`; `--sound-export DIR` writes them as WAV files
+- `tools/audio_loudness.py` (measure and normalise the WAV banks) and
+  `tools/puzzle_themes.py` (classify puzzles by the themes their main line shows)
+
+### Changed
+
+- Sound levels are consistent: every cue bank now sits at -20 LUFS and every
+  music track at -18 LUFS (they spanned 19 dB, with footsteps barely audible
+  under loud trumpets), in line with the other kilix-games titles; the
+  victory fanfare and win trumpet play a little softer
+- Puzzles are named after the theme their solution shows (back-rank mate,
+  smothered mate, queen sacrifice, quiet move and so on), checked by
+  `tools/puzzle_themes.py`, instead of after the key move's piece
+- Captured pieces stand larger in their trays at 1000x640 and up; the move
+  list in wide windows starts below them
+- The README CI badge points at the kilix-games workflow
+
 ### Fixed
 
 - Starting in a terminal that is still opening its tab no longer fails:
   the graphics probe waits three seconds and runs once more when the
   reply comes late, so `kilix games play` reaches the title screen.
 
-## 0.3.0 - Unreleased
+## 0.3.0 - 2026-12-01
 
 ### Added
 
