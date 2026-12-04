@@ -465,10 +465,10 @@ static int evaluate(const Pos *p)
 {
     int mg[2] = { 0, 0 }, eg[2] = { 0, 0 }, phase = 0;
     int pawns[2][8] = { { 0 } };
-    int pawn_lo[2][8], pawn_hi[2][8];   /* least / most advanced rank */
+    int pawn_lo[2][8];                  /* least advanced rank per file */
     int bishops[2] = { 0, 0 };
     for (int c = 0; c < 2; c++)
-        for (int f = 0; f < 8; f++) { pawn_lo[c][f] = 9; pawn_hi[c][f] = -1; }
+        for (int f = 0; f < 8; f++) pawn_lo[c][f] = 9;
 
     for (int s = 0; s < 128; s++) {
         if (OFF(s)) { s += 7; continue; }
@@ -478,7 +478,6 @@ static int evaluate(const Pos *p)
         int rr = c == WHITE ? RANK_OF(s) : 7 - RANK_OF(s);
         pawns[c][f]++;
         if (rr < pawn_lo[c][f]) pawn_lo[c][f] = rr;
-        if (rr > pawn_hi[c][f]) pawn_hi[c][f] = rr;
     }
 
     for (int s = 0; s < 128; s++) {
