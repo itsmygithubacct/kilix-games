@@ -82,6 +82,24 @@ void term_emergency_restore(void)
     if (sessionActive || sessionInit) kittyts_emergency_restore(&session);
 }
 
+/* Ctrl+C: as a kitty key event (on any layout: a Cyrillic or Greek
+ * keyboard reports the letter in its base-layout field), or the bare ETX
+ * byte of a legacy keyboard (the terminal is raw, so it is not a signal).
+ * docs/sdk-proposal-interrupt.md proposes this as kittyts_is_interrupt(). */
+static bool is_interrupt(const kittykb_event *ev)
+{
+    if (ev->key == 3u) return true;
+    if (!(ev->modifiers & KITTYKB_MOD_CTRL)) return false;
+    return kittykb_event_matches_key(ev, 'c') || kittykb_event_matches_key(ev, 'C');
+}
+
+bool term_interrupt_check(uint32_t key, uint32_t baseLayoutKey, bool ctrl)
+{
+    kittykb_event ev = { .key = key, .base_layout_key = baseLayoutKey,
+                         .modifiers = ctrl ? KITTYKB_MOD_CTRL : 0u };
+    return is_interrupt(&ev);
+}
+
 static int game_key(const kittykb_event *ev)
 {
     bool shift = (ev->modifiers & KITTYKB_MOD_SHIFT) != 0;
@@ -144,9 +162,7 @@ int term_poll_key(void)
              ev->key == KITTYKB_KEY_UP || ev->key == KITTYKB_KEY_DOWN ||
              ev->key == 'a' || ev->key == 'd'))
             continue;
-        /* Ctrl+C: as a kitty key event, or the bare ETX byte of a legacy
-         * keyboard (the terminal is raw, so it is not a signal) */
-        if (((ev->modifiers & KITTYKB_MOD_CTRL) && (ev->key == 'c' || ev->key == 'C')) || ev->key == 3) {
+        if (is_interrupt(ev)) {
             G.quit = true;
             return -1;
         }

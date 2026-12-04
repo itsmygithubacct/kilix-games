@@ -6,6 +6,9 @@
 
 - The README builds from the kilix-games repository (`cd
   kilix-games/bashed-earth`) instead of the retired standalone repository.
+- Ctrl+C also quits on non-Latin keyboard layouts (matched through the
+  key's base-layout spelling, as the other kilix-games do).
+  `docs/sdk-proposal-interrupt.md` proposes the check as an SDK helper.
 - The game's own `.github/workflows/ci.yml` is gone: GitHub never runs a
   workflow from a subdirectory, and the collection's root workflow already
   runs `make -C bashed-earth test`.

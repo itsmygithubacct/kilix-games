@@ -550,6 +550,16 @@ static int menu_test(void)
     game_handle_key('x');
     EXPECT(G.gameState == GS_START && G.screen == SCR_TITLE && G.mode != MODE_DEMO,
            "any key returns from the demo to the title");
+
+    /* Ctrl+C quits however it arrives; plain c and Ctrl+other keys do not */
+    EXPECT(term_interrupt_check('c', 0, true) && term_interrupt_check('C', 0, true) &&
+           term_interrupt_check(3, 0, false),
+           "Ctrl+C and the raw ETX byte are interrupts");
+    EXPECT(term_interrupt_check(0x0441, 'c', true),
+           "Ctrl+C on a Cyrillic layout (base-layout c) is an interrupt");
+    EXPECT(!term_interrupt_check('c', 0, false) && !term_interrupt_check('x', 0, true) &&
+           !term_interrupt_check(0x0441, 0, true),
+           "a plain c, Ctrl+X and Ctrl+a non-c letter are not");
 #undef EXPECT
     return failures ? 1 : 0;
 }
