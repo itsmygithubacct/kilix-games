@@ -135,10 +135,11 @@ shown above the board.
 | 1-9 | place on that square, numpad layout (7 8 9 is the top row) |
 | ? | ask the network for its move (shown in green) |
 | Esc / P | pause menu: RESUME, RESTART GAME, MAIN MENU, QUIT |
+| Q | quit, from the main menu, the pause menu or the game-over menu (ignored during play) |
 | mouse | click a square, a setting or a menu item |
 
-When a game ends, a menu offers PLAY AGAIN, MAIN MENU and QUIT. There is no
-quit key: the menus are the way out (Ctrl+C also exits cleanly). The last
+When a game ends, a menu offers PLAY AGAIN, MAIN MENU and QUIT. Q leaves from
+any of the menus, and Ctrl+C exits cleanly from anywhere. The last
 setup is remembered in `$XDG_DATA_HOME/tictactoe-tui/settings.state`.
 
 The terminal needs to be at least 44x24.

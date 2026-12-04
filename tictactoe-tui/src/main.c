@@ -136,8 +136,9 @@ static int run_interactive(void)
 
 /* ---------- headless tests ---------- */
 
-static int failures;
+static int failures, checks;
 #define EXPECT(cond, label) do { \
+    checks++; \
     if (cond) printf("PASS: %s\n", label); \
     else { fprintf(stderr, "FAIL: %s\n", label); failures++; } \
 } while (0)
@@ -176,6 +177,7 @@ static int count_reachable(uint16_t own, uint16_t opp, uint8_t *seen, int *nonte
 
 static int rules_test(void)
 {
+    failures = checks = 0;
     Board b;
     board_init(&b, MARK_X);
     EXPECT(board_to_move(&b) == MARK_X && board_legal(&b) == 0x1ff, "X opens on an empty board");
@@ -219,8 +221,6 @@ static int rules_test(void)
     Game g;
     game_init(&g, 7);
     EXPECT(g.screen == SCREEN_MENU && g.menu_row == MENU_PLAY, "the game opens on the menu");
-    key(&g, 'q');
-    EXPECT(!g.quit, "q does not quit");
     key(&g, KEY_ESC);
     EXPECT(!g.quit && g.menu_row == MENU_QUIT, "Esc on the menu selects QUIT without quitting");
     key(&g, KEY_DOWN);                          /* wraps to PLAY */
@@ -292,11 +292,33 @@ static int rules_test(void)
     key(&g, KEY_ENTER);
     EXPECT(g.quit, "the game-over menu's QUIT exits");
 
+    /* ---- Q leaves from every menu, never during play ---- */
+    game_init(&g, 5);
+    key(&g, 'q');
+    EXPECT(g.quit, "q on the main menu quits");
+    game_init(&g, 5);
+    key(&g, 'Q');
+    EXPECT(g.quit, "Q on the main menu quits");
+    game_init(&g, 5);
+    g.players[1] = PLAYER_HUMAN;
+    key(&g, KEY_ENTER);                         /* PLAY */
+    key(&g, 'q');
+    EXPECT(!g.quit && g.screen == SCREEN_PLAY, "q during play is ignored");
+    key(&g, KEY_ESC);
+    key(&g, 'q');
+    EXPECT(g.quit, "q in the pause menu quits");
+    game_init(&g, 5);
+    g.players[1] = PLAYER_HUMAN;
+    key(&g, KEY_ENTER);
+    for (int i = 0; i < 5; i++) key(&g, win[i]);
+    key(&g, 'q');
+    EXPECT(g.screen == SCREEN_OVER && g.quit, "q on the game-over menu quits");
+
     if (failures) {
-        fprintf(stderr, "rules-test: %d failure%s\n", failures, failures == 1 ? "" : "s");
+        fprintf(stderr, "rules-test: %d checks passed, %d failed\n", checks - failures, failures);
         return 1;
     }
-    puts("rules-test: all rules passed");
+    printf("rules-test: %d checks passed, 0 failed (all rules passed)\n", checks);
     return 0;
 }
 
@@ -373,6 +395,7 @@ static Tally play_series(int level, int opponent, int games, uint32_t seed)
 
 static int neural_test(void)
 {
+    failures = checks = 0;
     if (!neural_ready()) {
         fprintf(stderr, "FAIL: neural policy: %s\n", neural_status());
         return 1;
@@ -419,15 +442,16 @@ static int neural_test(void)
     EXPECT(easy.losses > 0, "EASY can be beaten (it loses to PERFECT sometimes)");
 
     if (failures) {
-        fprintf(stderr, "neural-test: %d failure%s\n", failures, failures == 1 ? "" : "s");
+        fprintf(stderr, "neural-test: %d checks passed, %d failed\n", checks - failures, failures);
         return 1;
     }
-    puts("neural-test: the network plays perfectly and the levels are ordered");
+    printf("neural-test: %d checks passed, 0 failed (the network plays perfectly and the levels are ordered)\n", checks);
     return 0;
 }
 
 static int render_test(void)
 {
+    failures = checks = 0;
     static Screen s;
     static Game g;
     char row[1024];
@@ -440,6 +464,9 @@ static int render_test(void)
     }
     EXPECT(menu_ok && render_hit_row(&g, 80, 24, 40, 7) == MENU_PLAY,
            "the menu draws PLAY where a click selects it");
+    render(&g, &s, MIN_W, MIN_H);
+    screen_row_text(&s, s.h - 1, row, sizeof row);
+    EXPECT(strstr(row, "q quit") != NULL, "the menu footer names the quit key at the minimum size");
 
     g.players[1] = PLAYER_HUMAN;
     key(&g, KEY_ENTER);
@@ -488,10 +515,10 @@ static int render_test(void)
     EXPECT(hit == PAUSE_QUIT, "the pause menu's items are clickable");
 
     if (failures) {
-        fprintf(stderr, "render-test: %d failure%s\n", failures, failures == 1 ? "" : "s");
+        fprintf(stderr, "render-test: %d checks passed, %d failed\n", checks - failures, failures);
         return 1;
     }
-    puts("render-test: layout checks passed");
+    printf("render-test: %d checks passed, 0 failed (layout checks passed)\n", checks);
     return 0;
 }
 
@@ -538,7 +565,7 @@ static void usage(void)
          "  --render-test     screen layout and click mapping\n"
          "  --version, --help\n"
          "\nkeys: arrows or WASD move, Enter/Space place, 1-9 numpad squares,\n"
-         "      ? neural hint, Esc pause menu (quit from a menu), mouse clicks work");
+         "      ? neural hint, Esc pause menu, Q quits from any menu, mouse clicks work");
 }
 
 int main(int argc, char **argv)

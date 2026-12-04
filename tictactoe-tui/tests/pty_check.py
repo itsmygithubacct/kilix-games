@@ -2,7 +2,7 @@
 """Terminal lifecycle check (run by `make test`): the game must hand the
 terminal back exactly as it found it however it ends.
 
-For each way out (QUIT on the menu, Ctrl+C typed, and SIGINT, SIGQUIT,
+For each way out (QUIT on the menu, the q key, Ctrl+C typed, and SIGINT, SIGQUIT,
 SIGTERM, SIGHUP sent from outside) it starts ./tictactoe-tui on a fresh
 pseudo-terminal, waits until the game is drawing, ends it, and checks that the
 terminal's settings equal the ones it started with and that the alternate
@@ -56,6 +56,8 @@ def run(case, data_home):
         os.write(master, b"\x1b")            # Esc selects QUIT
         out += read_for(master, 0.3)
         os.write(master, b"\r")
+    elif case == "q-key":
+        os.write(master, b"q")               # q quits from the menu
     elif case == "ctrl-c":
         os.write(master, b"\x03")
     else:
@@ -84,17 +86,19 @@ def run(case, data_home):
 
 
 def main():
-    failures = 0
+    failures = total = 0
     with tempfile.TemporaryDirectory() as data_home:
-        for case in ("menu-quit", "ctrl-c", "SIGINT", "SIGQUIT", "SIGTERM", "SIGHUP"):
+        for case in ("menu-quit", "q-key", "ctrl-c", "SIGINT", "SIGQUIT", "SIGTERM", "SIGHUP"):
             line = run(case, data_home)
             ok = line.endswith(": ok")
             failures += not ok
+            total += 1
             print(("PASS: " if ok else "FAIL: ") + "terminal restored after " + line)
     if failures:
-        print(f"pty-check: {failures} failure(s)", file=sys.stderr)
+        print(f"pty-check: {total - failures} checks passed, {failures} failed", file=sys.stderr)
         return 1
-    print("pty-check: the terminal is restored every way the game can end")
+    print(f"pty-check: {total} checks passed, 0 failed "
+          "(the terminal is restored every way the game can end)")
     return 0
 
 
