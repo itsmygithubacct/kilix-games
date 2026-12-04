@@ -32,7 +32,7 @@
       "duration_seconds": 1.15,
       "peak_dbfs": -1.0,
       "rms_dbfs": -35.306,
-      "sha256": "c6580e53faea7bd39d2b91f55c486feaf295fbbbfe23125204e47cd5674b9f27",
+      "sha256": "4bacc9b1e334a1d559157e7fcda75e73ae759d129b55dcb441d557d128c17e6c",
       "sources": [
         "rubberduck_splash_11.wav",
         "rubberduck_loop_water_03.wav",

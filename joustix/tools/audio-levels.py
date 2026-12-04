@@ -272,6 +272,12 @@ def limit_samples(data, rate, reduce_db):
     return out
 
 
+# A cue whose loudness is all in one click (a tap, a crack) cannot be
+# limited usefully: past this much peak reduction the limiter mostly eats
+# the sound and the make-up gain lifts its tail and noise floor instead.
+MAX_LIMIT_DB = 9.0
+
+
 def limit_wav(path, max_crest, method):
     """Limit a file until its peak-to-loudness ratio is within 0.3 dB of
     max_crest. Trimming a transient also lowers the loudness it carried, so
@@ -293,16 +299,18 @@ def limit_wav(path, max_crest, method):
     reduce_db, out, last = 0.0, data, None
     for _ in range(12):
         excess = crest(out) - max_crest
-        if excess <= 0.3 or (last is not None and last - excess < 0.1):
-            break  # on target, or the limiter has stopped helping
+        if excess <= 0.3 or (last is not None and last - excess < 0.1) or \
+                reduce_db >= MAX_LIMIT_DB:
+            break  # on target, no longer helping, or at the reduction cap
         last = excess
-        reduce_db += excess
+        reduce_db = min(MAX_LIMIT_DB, reduce_db + excess)
         out = limit_samples(data, rate, reduce_db)
     if sys.byteorder != "little":
         out.byteswap()
     with wave.open(path, "wb") as w:
         w.setparams(params)
         w.writeframes(out.tobytes())
+    return reduce_db
 
 
 def sha256(path):
@@ -421,9 +429,10 @@ def apply(table, root):
         rel = os.path.relpath(path, GAME)
         crest = top - level
         if "max_crest_db" in cue and crest - cue["max_crest_db"] > 0.5:
-            limit_wav(path, cue["max_crest_db"], cue.get("measure", "momentary"))
+            cut = limit_wav(path, cue["max_crest_db"], cue.get("measure", "momentary"))
             level, top = loudness(path, cue.get("measure", "momentary"))
-            print(f"{rel:40} limited {crest:5.1f} -> {top - level:5.1f} dB crest")
+            print(f"{rel:40} limited {crest:5.1f} -> {top - level:5.1f} dB crest "
+                  f"(peaks -{cut:.1f} dB)")
         gain_db = min(target - level, ceiling - top)
         if abs(gain_db) > 0.05:
             scale_wav(path, 10 ** (gain_db / 20))

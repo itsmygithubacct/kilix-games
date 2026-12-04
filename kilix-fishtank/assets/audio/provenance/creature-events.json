@@ -16,9 +16,9 @@
         "room": 0.02
       },
       "duration_seconds": 0.247506,
-      "peak_dbfs": -1.06,
+      "peak_dbfs": -1.0,
       "rms_dbfs": -24.178,
-      "sha256": "fb7849fb150954d70c16a1f3330f6a76e35d05a8945feb07f236384202244241",
+      "sha256": "77ec92c84310ac7c975df87a30eadb7cb8708a4822276387b89e70d0f29554fb",
       "sources": [
         "rubberduck_creature_attack_02.wav",
         "rubberduck_creature_eat_01.wav"
