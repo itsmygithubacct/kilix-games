@@ -656,6 +656,30 @@ static void draw_board(sr_canvas *c, const App *a, const Art *art, const Pos *p,
         }
     }
 
+    /* squares and five: column and row numbers in the slab's margin, for
+       entering a cell as two digits (column, then row from the top) */
+    if (interactive && (p->variant == VAR_SQUARES || p->variant == VAR_FIVE)) {
+        float px = fmaxf(9.0f, 13.0f * s);
+        bool picking = human_turn && a->digit_board >= 0;
+        char num[2] = { 0, 0 };
+        for (int i = 0; i < p->w; i++) {
+            Rect r = cell_rect(&lay, p, i);
+            bool hot = picking && i == a->digit_board;
+            if (hot)
+                rr_fill(c, r.x + r.w * 0.08f, lay.board.y, r.w * 0.84f, lay.board.h,
+                        r.w * 0.3f, mark_col(mover), 0.07f);
+            num[0] = (char)('1' + i);
+            text_draw_shadow(c, r.x + r.w / 2, sy + (lay.board.y - sy - px) / 2, num, px,
+                             hot ? C_GOLD_HI : C_DIM, hot ? 1.0f : 0.85f, ALIGN_CENTER);
+        }
+        for (int j = 0; j < p->h; j++) {
+            Rect r = cell_rect(&lay, p, j * p->w);
+            num[0] = (char)('1' + j);
+            text_draw_shadow(c, sx + (lay.board.x - sx) / 2, r.y + (r.h - px) / 2, num, px,
+                             picking ? C_GOLD : C_DIM, picking ? 0.95f : 0.85f, ALIGN_CENTER);
+        }
+    }
+
     /* hover / cursor */
     if (human_turn) {
         int target = -1;
@@ -1259,7 +1283,8 @@ static void draw_help(sr_canvas *c, const App *a, const Art *art)
         static const char *const rows[][2] = {
             { "ARROWS  WASD", "move the cursor / the menu selection" },
             { "ENTER  SPACE", "place a mark / choose" },
-            { "1 - 9", "place by number, numpad layout (GRAVITY: column; ULTIMATE: board, then cell)" },
+            { "1 - 9", "place by number, numpad layout; GRAVITY: column; ULTIMATE: board, cell" },
+            { "TWO DIGITS", "SQUARES, FIVE: column, then row (numbered on the board edge)" },
             { "MOUSE", "hover to aim, click to place or choose" },
             { "U  BACKSPACE", "take back your last move" },
             { "H", "ask VESPER for a hint" },

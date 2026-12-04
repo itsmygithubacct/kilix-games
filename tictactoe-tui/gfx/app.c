@@ -735,6 +735,10 @@ static int digit_cell(const App *a, int d)
         if (a->digit_board >= 0) return ult_cell(a->digit_board, local);
         return -1;
     case VAR_GRAVITY: return d <= p->w ? pos_drop_cell(p, d - 1) : -1;
+    case VAR_SQUARES: case VAR_FIVE:
+        /* column, then row: the second digit counts rows from the top */
+        if (a->digit_board >= 0 && d <= p->h) return (d - 1) * p->w + a->digit_board;
+        return -1;
     default: return -1;
     }
 }
@@ -772,7 +776,7 @@ static void play_input(App *a, const AppInput *in)
     bool human = slot_human(a, slot);
     switch (in->type) {
     case IN_BACK:
-        if (a->digit_board >= 0) {     /* Esc first takes back a board choice */
+        if (a->digit_board >= 0) {     /* Esc first takes back a board or column choice */
             a->digit_board = -1;
             sound(a, SFX_BACK, 0.5f, 1.0f, 0.0f);
             return;
@@ -805,6 +809,17 @@ static void play_input(App *a, const AppInput *in)
             if (pos_board_active(&a->pos, b)) {
                 a->digit_board = b;
                 a->cursor = ult_cell(b, 4);
+                a->mouse_active = false;
+                sound(a, SFX_SELECT, 0.5f, 1.0f, 0.0f);
+            } else {
+                sound(a, SFX_DENY, 0.5f, 1.0f, 0.0f);
+            }
+        } else if (human && (a->pos.variant == VAR_SQUARES || a->pos.variant == VAR_FIVE) &&
+                   a->digit_board < 0) {
+            /* the first digit picks the column, the second the row */
+            if (in->value <= a->pos.w) {
+                a->digit_board = in->value - 1;
+                a->cursor = (a->cursor / a->pos.w) * a->pos.w + a->digit_board;
                 a->mouse_active = false;
                 sound(a, SFX_SELECT, 0.5f, 1.0f, 0.0f);
             } else {

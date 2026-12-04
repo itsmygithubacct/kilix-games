@@ -88,7 +88,7 @@ menu.
 |---|---|
 | arrows, WASD | move the cursor or the menu selection |
 | Enter, Space | place a mark; choose |
-| 1-9 | place by number (numpad layout); in gravity, the column; in ultimate, the cell of the board you must play, and when you may play anywhere the first digit picks the board (Esc undoes the pick) |
+| 1-9 | place by number (numpad layout); in gravity, the column; in ultimate, the cell of the board you must play, and when you may play anywhere the first digit picks the board (Esc undoes the pick); in squares and five, two digits: the column, then the row counted from the top, as numbered on the board's edges (Esc undoes the column) |
 | mouse | hover to aim, click to place or choose; right-click goes back; wheel changes a setting |
 | U, Backspace | take back your last move (and the computer's reply) |
 | H, ? | ask VESPER for a hint |
@@ -186,7 +186,7 @@ terminal is restored on every way out; and for the graphical edition:
 
 - `--rules-test`: the rules of all five games, take-back round trips, saving
   and loading, and the menus and match flow driven through the input layer
-  (682 checks);
+  (693 checks);
 - `--ai-test`: VESPER never loses classic from either side, every opponent
   takes wins and blocks threats, the ladder is ordered, search is
   deterministic and can be cancelled;

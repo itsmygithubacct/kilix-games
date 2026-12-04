@@ -221,7 +221,8 @@ struct App {
     int mark[2];                /* P_X / P_O of slot 0 and 1 this round */
     int score[2], draws, round;
     int cursor;                 /* keyboard cursor cell (gravity: column) */
-    int digit_board;            /* ultimate: board chosen by a first digit, or -1 */
+    int digit_board;            /* first of two digits, or -1: ultimate the board,
+                                   squares/five the column (0 = left) */
     int hover;                  /* cell under the mouse, or -1 */
     bool mouse_active;
     int hint;                   /* hinted cell, or -1 */
