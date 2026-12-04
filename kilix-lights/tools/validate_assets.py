@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import math
 from pathlib import Path
 import wave
 
@@ -64,7 +65,12 @@ def main() -> int:
         "sfx/hint.wav": (0.2, 1.5), "sfx/star.wav": (0.1, 1.0),
         "sfx/spark.wav": (0.03, 0.5), "sfx/unlock.wav": (0.3, 2.0),
         "sfx/solve.wav": (0.5, 3.0), "music/workshop-loop.wav": (10.0, 60.0),
+        "music/greenhouse-loop.wav": (10.0, 60.0),
+        "music/observatory-loop.wav": (10.0, 60.0),
+        "music/theatre-loop.wav": (10.0, 60.0),
+        "music/power-station-loop.wav": (10.0, 60.0),
     }
+    music_rms = []
     for relative, (shortest, longest) in cues.items():
         path = root / "assets" / relative
         with wave.open(str(path), "rb") as wav:
@@ -76,7 +82,18 @@ def main() -> int:
             raise SystemExit(f"{relative} has unexpected length {seconds:.3f}s")
         if payload == bytes(len(payload)):
             raise SystemExit(f"{relative} is silent")
+        if relative.startswith("music/"):
+            samples = memoryview(payload).cast("h")
+            rms = math.sqrt(sum(v * v for v in samples) / len(samples)) / 32767
+            music_rms.append((relative, rms))
         print(f"audio: {relative} {seconds:.3f}s sha256={digest(path)[:16]}")
+    # Room loops crossfade into each other: keep them within 1.5 dB.
+    loudest = max(r for _, r in music_rms)
+    for relative, rms in music_rms:
+        if 20 * math.log10(loudest / rms) > 1.5:
+            raise SystemExit(f"{relative} is {20 * math.log10(loudest / rms):.1f} dB "
+                             "quieter than the loudest music loop")
+    print(f"audio: {len(music_rms)} music loops levelled within 1.5 dB")
     print("asset validation: ok")
     return 0
 

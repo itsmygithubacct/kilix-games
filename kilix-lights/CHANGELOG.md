@@ -4,6 +4,20 @@ All notable changes to Kilix Lights. Versions follow semantic versioning.
 
 ## Unreleased
 
+### Added
+
+- **Music for every room:** the Greenhouse, Observatory, Theatre and Power Station each have
+  their own original loop (a kalimba-and-flute tune, slow glassy bells, a waltz, and a pulsing
+  station groove). The workshop loop stays for the Workshop, the title and the menus. Rooms
+  crossfade as you move between them and every loop is levelled to the same loudness.
+
+### Changed
+
+- **Daily Puzzle follows UTC:** the day now comes from the UTC calendar, so every player gets
+  the same puzzle at the same moment (it changes at 00:00 UTC). A solve dated before the last
+  recorded one, as can happen once when your local date was ahead of UTC, leaves the streak
+  alone instead of resetting it.
+
 ### Fixed
 
 - Starting in a terminal that is still opening its tab no longer fails:

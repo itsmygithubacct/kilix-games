@@ -46,13 +46,19 @@ GameRect app_board_area(void)
                 BOARD_PANEL_H - 46);
 }
 
-static uint32_t local_date(void)
+/* The Daily puzzle follows the UTC calendar, so every player in every time
+ * zone gets the same puzzle at the same moment (it changes at 00:00 UTC). */
+uint32_t app_utc_date(time_t when)
 {
-    time_t now = time(NULL);
     struct tm parts;
-    if (localtime_r(&now, &parts) == NULL) return 20260101u;
+    if (gmtime_r(&when, &parts) == NULL) return 20260101u;
     return (uint32_t)(parts.tm_year + 1900) * 10000u +
            (uint32_t)(parts.tm_mon + 1) * 100u + (uint32_t)parts.tm_mday;
+}
+
+static uint32_t current_date(void)
+{
+    return app_utc_date(time(NULL));
 }
 
 static void toast(App *app, const char *text)
@@ -1376,6 +1382,8 @@ void app_update(App *app, double dt)
     }
 
     fx_update(&app->fx, dt);
+    /* Each room has its own loop; the title and menus use the workshop's. */
+    sound_music_room((int)app_backdrop(app));
     sound_update(dt);
     if (app->screen == SCREEN_PLAY) update_play(app, dt);
     if (app->screen == SCREEN_TITLE && !app->demo && app->fade_phase == 0) {
@@ -1394,7 +1402,7 @@ void app_update(App *app, double dt)
         app->date_check -= dt;
         if (app->date_check <= 0.0) {
             app->date_check = DATE_CHECK_SECONDS;
-            app->today = local_date();
+            app->today = current_date();
         }
     }
 }
@@ -1434,7 +1442,7 @@ void app_load(App *app, const char *data_dir)
     app->persist = true;
     if (app->keep_progress_file)
         toast(app, "SAVE UNREADABLE - PROGRESS WILL NOT BE SAVED");
-    app->today = local_date();
+    app->today = current_date();
     app->seed ^= (uint32_t)time(NULL);
     apply_audio_settings(app);
 }
@@ -1702,6 +1710,37 @@ bool app_interaction_selftest(void)
         while (app.demo && frames++ < 60 * 300)
             app_update(&app, 1.0 / 60.0);
         if (app.demo || app.demo_played != DEMO_PUZZLES) return false;
+    }
+
+    /* Each room plays its own loop; menus go back to the title's. */
+    for (int level = 0; level < LEVEL_COUNT; level += LEVELS_PER_CHAPTER) {
+        app_start_campaign(&app, level);
+        app_update(&app, 1.0 / 60.0);
+        if (sound_music_room_current() !=
+                BACKDROP_WORKSHOP + level / LEVELS_PER_CHAPTER ||
+            sound_music_cue_for_room(sound_music_room_current()) !=
+                (level == 0 ? CUE_MUSIC
+                            : (SoundCue)(CUE_MUSIC + level / LEVELS_PER_CHAPTER)))
+            return false;
+    }
+    app_open(&app, SCREEN_TITLE);
+    app_update(&app, 1.0 / 60.0);
+    if (sound_music_room_current() != BACKDROP_TITLE ||
+        sound_music_cue_for_room(BACKDROP_TITLE) != CUE_MUSIC)
+        return false;
+
+    /* The Daily follows the UTC calendar: the same day everywhere. */
+    {
+        static const struct { time_t when; uint32_t day; } dates[] = {
+            {0, 19700101u},
+            {1764633599, 20251201u},    /* 2025-12-01 23:59:59 UTC */
+            {1764633600, 20251202u},    /* midnight UTC: the next puzzle */
+            {1798761599, 20261231u},
+            {1798761600, 20270101u},
+            {1803859200, 20270301u},    /* after 28 February 2027 */
+        };
+        for (size_t i = 0; i < sizeof dates / sizeof dates[0]; i++)
+            if (app_utc_date(dates[i].when) != dates[i].day) return false;
     }
 
     /* Quit is reported, not acted on. */

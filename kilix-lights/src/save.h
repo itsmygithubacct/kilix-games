@@ -84,7 +84,8 @@ bool progress_level_unlocked(const Progress *progress, int level);
 /* Record a campaign solve; returns true when it improved the record. */
 bool progress_record_level(Progress *progress, int level, int moves,
                            int stars);
-/* Record a daily solve; streak continues from the previous calendar day. */
+/* Record a daily solve; streak continues from the previous calendar day.
+ * A day older than the last recorded one is ignored. */
 void progress_record_daily(Progress *progress, uint32_t yyyymmdd, int moves);
 /* Insert a rush result; returns its rank (0-based) or -1 if off the table. */
 int progress_record_rush(Progress *progress, uint32_t score, int solved,

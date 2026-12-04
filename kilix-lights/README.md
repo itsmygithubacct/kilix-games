@@ -39,8 +39,8 @@ Solve six levels in a room to open the next.
 
 - **Campaign:** 50 hand-built levels with stars and a best score for each.
 - **Quick Play:** pick any size from 3×3 to 7×7, any wiring and a difficulty. Every board is new.
-- **Daily Puzzle:** one puzzle per calendar day, the same for everyone. Solve it on consecutive
-  days to build a streak.
+- **Daily Puzzle:** one puzzle per day, the same for everyone: the day follows UTC, so a new
+  puzzle arrives at 00:00 UTC in every time zone. Solve it on consecutive days to build a streak.
 - **Rush:** three minutes on the clock. Each solve scores points (more for solving near par)
   and adds eight seconds. A hint costs five seconds. The top five scores are kept.
 - **Demo:** leave the title screen alone for 25 seconds and the solver plays a few rooms.
@@ -69,8 +69,9 @@ through, so there is no gamepad support.
 
 ## Settings and saves
 
-Settings has master, effects and music volume, mute, reduced motion (no ripples, fades or
-shake), screen shake, the play timer and the title demo. Settings and progress are kept in two
+Each room has its own music loop (the title and menus share the Workshop's), and rooms
+crossfade as you move between them. Settings has master, effects and music volume, mute,
+reduced motion (no ripples, fades or shake), screen shake, the play timer and the title demo. Settings and progress are kept in two
 small files written atomically, with checksums:
 
 - `$XDG_DATA_HOME/kilix-lights/` (normally `~/.local/share/kilix-lights/`)
