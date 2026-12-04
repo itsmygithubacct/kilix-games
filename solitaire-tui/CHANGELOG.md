@@ -34,6 +34,8 @@
 - Hint and Play use the neural player in deal three too (12.2% of held-out
   deals, greedy 2.5%); Play used to refuse deal three and Hint fell back to
   greedy there.
+- `make test-python` runs the test modules side by side
+  (`tools/run_tests.py`): about 10 s instead of 20 s on the same machine.
 
 ## kilix-solitaire 1.0.0 (2026-12-02)
 
