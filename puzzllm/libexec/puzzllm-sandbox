@@ -99,8 +99,30 @@ run_pi_setup() {
     return "$result"
 }
 
+# A Kilix pin wrapper names its prefix. Mount that tree, not the wrapper file,
+# so node_modules and a private Node are visible inside the sandbox.
+kilix_pi_prefix() {
+    local file=$1 meta prefix
+    [ -f "$file" ] || return 1
+    meta=$(head -c 4096 -- "$file" 2>/dev/null || true)
+    case "$meta" in
+        *"# kilix-pi-pin: 1.5.2"*) ;;
+        *) return 1 ;;
+    esac
+    prefix=$(printf '%s\n' "$meta" | sed -n 's/^# kilix-pi-prefix: //p' | head -n 1)
+    case "$prefix" in
+        /*) ;;
+        *) return 1 ;;
+    esac
+    case "$prefix" in
+        *$'\n'*|*/..|*/../*|../*) return 1 ;;
+    esac
+    [ -x "$prefix/node_modules/.bin/pi" ] || return 1
+    printf '%s\n' "$prefix"
+}
+
 mount_pi() {
-    local entry managed version modules node fd
+    local entry managed version modules node fd prefix
     local runtime=$state/runtime/pi
     entry=${PUZZLLM_PI:-$(command -v pi || true)}
     if [ -n "${PUZZLLM_PI:-}" ] && [ ! -x "$entry" ]; then
@@ -113,8 +135,9 @@ mount_pi() {
         entry=$runtime/node_modules/.bin/pi
         if [ ! -x "$entry" ]; then
             [ "$mode" = agent ] || return 0
-            run_pi_setup "$here/puzzllm-install-pi" "$runtime" ||
-                die "Pi installation failed. Press Enter in the agent pane to retry."
+            # Foreground: the installer reads the decline answer from this pane.
+            "$here/puzzllm-install-pi" "$runtime" ||
+                die "Pi installation stopped. A decline installs nothing."
         fi
         if [ -x "$runtime/node/bin/node" ]; then
             node=$runtime/node/bin/node
@@ -123,13 +146,22 @@ mount_pi() {
         fi
     fi
     entry=$(readlink -f "$entry")
-    # Resolve the official installer's launcher without mounting its profile.
-    managed=$(dirname "$(dirname "$entry")")/install
-    if [ -r "$managed/current-version" ]; then
-        IFS= read -r version < "$managed/current-version"
-        [[ $version =~ ^[a-zA-Z0-9][a-zA-Z0-9._+-]*$ ]] || die "invalid Pi installation version"
-        entry=$(readlink -f "$managed/releases/$version/node_modules/.bin/pi")
+    prefix=$(kilix_pi_prefix "$entry" || true)
+    if [ -n "$prefix" ]; then
+        entry=$(readlink -f "$prefix/node_modules/.bin/pi")
         [ -x "$entry" ] || die "Pi installation is missing its entry point"
+        if [ -z "${PUZZLLM_PI_NODE:-}" ] && [ -x "$prefix/node/bin/node" ]; then
+            node=$prefix/node/bin/node
+        fi
+    else
+        # Resolve the official installer's launcher without mounting its profile.
+        managed=$(dirname "$(dirname "$entry")")/install
+        if [ -r "$managed/current-version" ]; then
+            IFS= read -r version < "$managed/current-version"
+            [[ $version =~ ^[a-zA-Z0-9][a-zA-Z0-9._+-]*$ ]] || die "invalid Pi installation version"
+            entry=$(readlink -f "$managed/releases/$version/node_modules/.bin/pi")
+            [ -x "$entry" ] || die "Pi installation is missing its entry point"
+        fi
     fi
     case "$entry" in
         */node_modules/*)
@@ -150,7 +182,7 @@ mount_pi() {
         [ -x "$node" ] || die "Pi's Node executable is missing"
         args+=(--ro-bind "$(readlink -f "$node")" /opt/puzzllm/bin/node)
     fi
-    args+=(--setenv PUZZLLM_PI_COMMAND "$pi_command")
+    args+=(--setenv PUZZLLM_PI_COMMAND "$pi_command" --setenv PI_SKIP_VERSION_CHECK 1)
     local selection=default tools=() names=(read bash edit write grep find ls) i
     if [[ -f $state/pi-tools ]]; then
         selection=$(<"$state/pi-tools")

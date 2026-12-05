@@ -409,6 +409,33 @@ for selection in 1000111 0000000 default; do
     fi
 done
 
+pi_prefix=$scratch/kilix-pi-prefix
+mkdir -p "$pi_prefix/node_modules/.bin" "$pi_prefix/node/bin"
+cp "$here/tests/fake-pi" "$pi_prefix/node_modules/.bin/pi"
+chmod 755 "$pi_prefix/node_modules/.bin/pi"
+cat > "$scratch/kilix-pi-wrapper" << EOF
+#!/bin/sh
+# kilix-pi-pin: 1.5.2
+# kilix-pi-prefix: $pi_prefix
+exec "$pi_prefix/node_modules/.bin/pi" "\$@"
+EOF
+chmod 755 "$scratch/kilix-pi-wrapper"
+if PUZZLLM_HARNESS=pi PUZZLLM_PI=$scratch/kilix-pi-wrapper PUZZLLM_OLLAMA_MODEL=test/agent:7b \
+        timeout 20 "$sandbox" agent < /dev/null > "$scratch/pi-wrapper.log" 2>&1 &&
+        grep -q 'fake-pi: asked' "$scratch/pi-wrapper.log"; then
+    pass "Pi sandbox uses the Kilix prefix behind the wrapper"
+else
+    fail "Pi wrapper unwrap: $(tail -n 8 "$scratch/pi-wrapper.log" | tr '\n' ' ')"
+fi
+if PUZZLLM_YOLO=1 PUZZLLM_HARNESS=pi PUZZLLM_PI=$scratch/kilix-pi-wrapper \
+        PUZZLLM_OLLAMA_MODEL=test/agent:7b \
+        timeout 20 "$sandbox" agent < /dev/null > "$scratch/pi-wrapper-yolo.log" 2>&1 &&
+        grep -q 'fake-pi: yolo' "$scratch/pi-wrapper-yolo.log"; then
+    pass "Pi wrapper unwrap still honours yolo"
+else
+    fail "Pi wrapper yolo: $(tail -n 8 "$scratch/pi-wrapper-yolo.log" | tr '\n' ' ')"
+fi
+
 script_state=$scratch/script-state
 rm -rf "$script_state"
 mkdir -p "$script_state/workspace"

@@ -197,6 +197,12 @@ test: test-unit test-cli test-sandbox test-kilix-display test-draft-judge test-y
 test-live: $(BIN)
 	@bash tests/test-live.sh $(SCRATCH)/live
 
+.PHONY: test-install-pi
+test: test-install-pi
+test-install-pi:
+	@mkdir -p $(SCRATCH)/install-pi
+	@bash tests/test-install-pi.sh $(SCRATCH)/install-pi
+
 render: $(BIN)
 	@mkdir -p $(B)/render && PUZZLLM_ROOT=$(CURDIR) \
 		PUZZLLM_STATE=$(SCRATCH)/render-state ./$(BIN) --render $(B)/render

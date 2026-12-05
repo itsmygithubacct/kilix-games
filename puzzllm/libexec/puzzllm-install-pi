@@ -1,52 +1,127 @@
 #!/bin/bash
-# Install a tested Pi release into the game's private runtime directory.
+# Install pinned Pi 1.5.2 into a game runtime. A decline writes nothing.
 set -euo pipefail
 umask 077
 runtime=${1:?usage: puzzllm-install-pi RUNTIME}
+entry=node_modules/.bin/pi
+if [ -x "$runtime/$entry" ]; then
+    exit 0
+fi
+
+pi_version=1.5.2
+pi_package=@earendil-works/pi-coding-agent@1.5.2
+node_version=v22.23.5
+licence=$(dirname "$0")/node-v22.23.5.LICENSE
+node_license_sha=c738ae413cf561f174e34f6961f8ca458aae2369a73640dda6234c629b98bcc4
+
+printf '%s\n' 'Pi coding agent licence (MIT):'
+cat << 'EOF'
+MIT License
+
+Copyright (c) 2025 Mario Zechner
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+EOF
+
+node=${PUZZLLM_PI_NODE:-$(command -v node || true)}
+need_node=1
+if [ -n "$node" ] && [ -x "$node" ] && "$node" -e '
+    const [major, minor] = process.versions.node.split(".").map(Number);
+    process.exit(major > 22 || major === 22 && minor >= 19 ? 0 : 1);
+' && command -v npm >/dev/null; then
+    need_node=0
+    export PATH="$(dirname "$node"):$PATH"
+fi
+
+if [ "$need_node" = 1 ]; then
+    case "$(uname -m)" in
+        x86_64|aarch64) ;;
+        *) printf '[puzzllm] Pi needs Node.js 22.19 or newer and npm on this architecture.\n' >&2
+           exit 2 ;;
+    esac
+    printf '[puzzllm] This machine needs a private Node.js %s.\n' "$node_version"
+    printf '%s\n' 'Node.js licence:'
+    printf '%s  %s\n' "$node_license_sha" "$licence" | sha256sum -c - >&2
+    cat "$licence"
+fi
+
+printf '[puzzllm] Pin: %s\n' "$pi_package"
+printf '[puzzllm] Installs into: %s\n' "$runtime"
+printf '[puzzllm] A decline installs nothing.\n'
+if [ "${PUZZLLM_PI_ASSENT:-}" != 1 ]; then
+    printf 'Install Pi %s? [y/N] ' "$pi_version"
+    if ! IFS= read -r answer; then
+        answer=
+    fi
+    case "$(printf '%s' "$answer" | tr '[:upper:]' '[:lower:]')" in
+        y|yes) ;;
+        *) printf 'cancelled. Nothing was installed.\n'
+           exit 1 ;;
+    esac
+fi
+
 parent=$(dirname "$runtime")
 mkdir -p "$parent"
 exec 9>"$parent/pi-install.lock"
 flock 9
-entry=node_modules/.bin/pi
 [ ! -x "$runtime/$entry" ] || exit 0
 
 stage=$(mktemp -d "$parent/.pi-install.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
-trap 'exit 143' HUP INT TERM
+trap 'rm -rf -- "$stage"; exit 143' HUP INT TERM
 
-printf '[puzzllm] Installing Pi for this game save. First launch needs internet access.\n'
-node=${PUZZLLM_PI_NODE:-$(command -v node || true)}
-if [ -x "$node" ] && "$node" -e '
-    const [major, minor] = process.versions.node.split(".").map(Number);
-    process.exit(major > 22 || major === 22 && minor >= 19 ? 0 : 1);
-' && command -v npm >/dev/null; then
-    export PATH="$(dirname "$node"):$PATH"
-    npm_command=(npm)
-else
-    version=v22.23.5
+if [ "$need_node" = 1 ]; then
     case "$(uname -m)" in
         x86_64) arch=x64; sha=cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8 ;;
         aarch64) arch=arm64; sha=2babb9eb5264860d540849f4b064a6fbdebcdc323657d9d382ce23d313fd5e09 ;;
-        *) printf '[puzzllm] Pi needs Node.js 22.19 or newer and npm on this architecture.\n' >&2; exit 2 ;;
     esac
-    archive="node-$version-linux-$arch.tar.xz"
+    archive="node-$node_version-linux-$arch.tar.xz"
     printf '[puzzllm] Downloading a private Node.js runtime.\n'
-    curl -fsSL --retry 1 --connect-timeout 10 --max-time 120 \
-        "https://nodejs.org/dist/$version/$archive" -o "$stage/$archive"
+    curl -fsSL --retry 1 --connect-timeout 10 --max-time 180 \
+        "https://nodejs.org/dist/$node_version/$archive" -o "$stage/$archive"
     (cd "$stage" && printf '%s  %s\n' "$sha" "$archive" | sha256sum -c -)
     mkdir "$stage/node"
     tar -xJf "$stage/$archive" --strip-components=1 -C "$stage/node"
     rm -- "$stage/$archive"
     node=$stage/node/bin/node
     npm_command=("$node" "$stage/node/lib/node_modules/npm/bin/npm-cli.js")
+    export PATH="$(dirname "$node"):$PATH"
+else
+    npm_command=(npm)
 fi
 
+export PI_SKIP_VERSION_CHECK=1
 "${npm_command[@]}" install --global=false --prefix "$stage" --cache "$parent/npm-cache" \
     --ignore-scripts --no-audit --no-fund --fetch-timeout=30000 --fetch-retries=1 \
-    @earendil-works/pi-coding-agent@1.5.2
-"$node" "$stage/$entry" --version
+    "$pi_package"
+rm -rf -- "$parent/npm-cache"
+version_out=$("$node" "$stage/$entry" --version)
+case "$version_out" in
+    *"1.5.2"*) ;;
+    *) printf '[puzzllm] Pi reported %s, expected 1.5.2\n' "$version_out" >&2
+       exit 1 ;;
+esac
 if [ -e "$runtime" ]; then
     previous=$(mktemp -d "$parent/.pi-incomplete.XXXXXX")
     mv -T -- "$runtime" "$previous/runtime"
+    rm -rf -- "$previous"
 fi
 mv -T -- "$stage" "$runtime"
+trap - EXIT HUP INT TERM
+printf '[puzzllm] Pi %s is installed.\n' "$pi_version"
