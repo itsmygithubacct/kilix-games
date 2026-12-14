@@ -199,7 +199,7 @@ class Game:
     """kilix-solitaire running in a pty, with its sound captured."""
 
     def __init__(self, data_dir: str, audio_dir: Path, transport: str):
-        env = {"HOME": data_dir, "TERM": "xterm-kitty", "KILIX_SOLITAIRE_DATA": data_dir,
+        env = {"HOME": data_dir, "TERM": "xterm-kitty", "XDG_DATA_HOME": str(Path(data_dir) / "share"),
                "PATH": str(audio_dir), "LANG": "C.UTF-8", "KITTYFB_TRANSPORT": transport}
         self.pid, self.master = pty.fork()
         if self.pid == 0:
@@ -279,6 +279,11 @@ class GraphicalPlayTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.data = self._tmp.name
+        # The launcher may supply a linked data home. Exercise the real
+        # default save path, including a restart through that same link.
+        self.storage = Path(self.data) / "storage"
+        self.storage.mkdir(mode=0o700)
+        (Path(self.data) / "share").symlink_to(self.storage)
         audio = Path(self.data) / "audio-bin"
         audio.mkdir()
         self.pcm = Path(self.data) / "pcm.raw"
@@ -343,8 +348,8 @@ class GraphicalPlayTest(unittest.TestCase):
         self.assert_idle_title(game)
         self.play(game, "enter", "New Game")        # no save yet: New Game is first
         self.quit(game)
-        saved = Path(self.data) / "save.dat"
-        self.assertTrue(saved.exists() or any(Path(self.data).rglob("save.dat")), "no save was written")
+        saved = self.storage / "kilix-solitaire" / "save.dat"
+        self.assertTrue(saved.is_file(), "no save was written through the data link")
 
         game = self.start()
         self.assert_idle_title(game)

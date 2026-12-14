@@ -44,6 +44,11 @@ Use `--recursive` to fetch the shared SDK. In an existing checkout without it, r
 `git submodule update --init --recursive`. The game names are klondike1, klondike3, spider1, spider2,
 spider4, freecell, pyramid and tripeaks. The same seed always deals the same cards.
 
+To install the graphical edition, run `make install PREFIX="$HOME/.local"`.
+Packagers can stage a copy with `make install DESTDIR="$stage" PREFIX=/usr`.
+The `make test-install` check loads the staged assets from outside the checkout.
+The curses edition keeps its existing Python launcher.
+
 The binary finds `assets/` next to itself, or at `../share/kilix-solitaire/assets` for an installed copy.
 To use another directory, set `KILIX_SOLITAIRE_ASSETS`.
 

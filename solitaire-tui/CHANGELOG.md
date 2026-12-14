@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- Use `make install` to stage the graphical game and its assets. The
+  install test loads the deck outside the source tree, and the terminal
+  tests reload a saved deal through a linked data directory.
+
 ### Fixed
 
 - saves work when ~/.local/share is a symlink.

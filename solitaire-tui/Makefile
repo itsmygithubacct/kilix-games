@@ -24,13 +24,17 @@ override CPPFLAGS += -Isrc $(KILIX_GAME_KIT_CPPFLAGS) $(KILIX_ASSETS_CPPFLAGS) \
 LDLIBS += $(KILIX_ASSETS_LDLIBS) $(KILIX_GAME_KIT_LDLIBS)
 
 BIN := kilix-solitaire
+PREFIX ?= /usr/local
+GAME_ASSETS := $(wildcard assets/backs/*.png assets/courts/*.png assets/fonts/*.png \
+            assets/fonts/*.txt assets/sfx/*.wav assets/tables/*.png assets/title/*.png) \
+            assets/PROVENANCE.md assets/prompts.json
 O   := build/obj
 SRC := $(sort $(wildcard src/*.c))
 OBJ := $(SRC:src/%.c=$(O)/%.o)
 DEP := $(OBJ:.o=.d)
 
 .PHONY: all graphical check-policy test test-python test-graphical run run-graphical \
-	simulate render clean
+	simulate render clean install test-install
 
 # `all` is the catalog gate for the curses edition: it checks that the
 # launcher can run and that the shipped network is the one its manifest
@@ -53,7 +57,21 @@ $(O)/%.o: src/%.c | $(O)
 check-policy:
 	@PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/neural/check-policy.py
 
-test: test-python test-graphical
+# The curses launcher remains usable from a source checkout without a C build.
+install: $(BIN)
+	install -Dm755 $(BIN) "$(DESTDIR)$(PREFIX)/bin/$(BIN)"
+	@set -e; for file in $(GAME_ASSETS); do \
+		install -Dm644 "$$file" "$(DESTDIR)$(PREFIX)/share/$(BIN)/$$file"; \
+	done
+	install -Dm644 LICENSE "$(DESTDIR)$(PREFIX)/share/doc/$(BIN)/LICENSE"
+
+test-install: $(BIN)
+	@set -eu; d=$$(mktemp -d); trap 'rm -r -- "$$d"' EXIT; \
+	 $(MAKE) --no-print-directory install DESTDIR="$$d" PREFIX=/usr; \
+	 cd "$$d"; unset KILIX_SOLITAIRE_ASSETS; \
+	 ./usr/bin/$(BIN) --asset-test
+
+test: test-python test-graphical test-install
 
 # The curses edition's unittest modules, run side by side (tools/run_tests.py).
 test-python: check-policy
