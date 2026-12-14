@@ -156,6 +156,18 @@ class Game:
         if name == "esc":
             self.pump(0.12)
 
+    def menu_steps(self, key, field, values):
+        # Keep individual taps separate even on a slow renderer. A second
+        # press before the last one is consumed can look like a held key.
+        final = {"down": b"B", "up": b"A", "left": b"D"}[key]
+        for value in values:
+            self.send(b"\x1b[" + final + b"\x1b[1;1:3" + final, 0.05)
+            state = self.wait_for(lambda s: s.get(field) == str(value))
+            if state.get(field) != str(value):
+                print(f"After {key}, expected {field}={value}, got {state}")
+                return False
+        return True
+
     def mouse(self, x, y, button=None, release=False):
         # SGR pixel report, relative to the terminal; 35 = motion, no button
         code = 35 if button is None else button
@@ -241,24 +253,19 @@ def main():
                 g.save(os.path.join(out, "pty_title.ppm"))
 
         # settings: lower the volume, then back out
-        for _ in range(3):                       # PLAY, MODE, PLAYER, SETTINGS
-            g.key("down")
-        st = g.wait_for(lambda s: s.get("menu") == "4")
-        check(st.get("menu") == "4", "arrow keys move through the main menu")
+        # With the default mode, row 2 is disabled.
+        check(g.menu_steps("down", "menu", (1, 3, 4)),
+              "arrow keys move through the main menu")
         g.key("enter", 0.3)
         st = g.wait_for(lambda s: s.get("state") == "7")
         check(st.get("state") == "7", "ENTER opens the settings")
-        g.key("left")
-        g.key("left")
-        st = g.wait_for(lambda s: s.get("volume") == "6")
-        check(st.get("volume") == "6", "LEFT lowers the volume")
+        check(g.menu_steps("left", "volume", (7, 6)), "LEFT lowers the volume")
         g.key("esc", 0.3)
         st = g.wait_for(lambda s: s.get("state") == "0")
         check(st.get("state") == "0", "Esc returns to the title")
 
         # play: campaign level 1
-        for _ in range(3):
-            g.key("up")
+        check(g.menu_steps("up", "menu", (3, 1, 0)), "return to PLAY")
         g.key("enter", 0.5)
         st = g.wait_for(lambda s: s.get("state") == "2")
         check(st.get("state") == "2" and st.get("mode") == "0", "PLAY starts the campaign")

@@ -130,6 +130,18 @@ class Game:
         if name == "esc":
             self.pump(0.12)
 
+    def menu_steps(self, key, field, values):
+        # Keep individual taps separate even on a slow renderer. A second
+        # press before the last one is consumed can look like a held key.
+        final = {"down": b"B", "up": b"A", "left": b"D"}[key]
+        for value in values:
+            self.send(b"\x1b[" + final + b"\x1b[1;1:3" + final, 0.05)
+            state = self.wait_for(lambda s: s.get(field) == str(value))
+            if state.get(field) != str(value):
+                print(f"After {key}, expected {field}={value}, got {state}")
+                return False
+        return True
+
     def mouse(self, x, y, button=None, release=False):
         # SGR pixel report, relative to the terminal; 35 = motion, no button
         code = 35 if button is None else button
@@ -220,24 +232,19 @@ def main():
                 g.save(os.path.join(out, "pty_title.ppm"))
 
         # settings: lower the volume, then back out
-        for _ in range(TITLE_SETTINGS):
-            g.key("down")
-        st = g.wait_for(lambda s: s.get("cursor") == str(TITLE_SETTINGS))
-        check(st.get("cursor") == str(TITLE_SETTINGS), "arrow keys move through the title menu")
+        check(g.menu_steps("down", "cursor", range(1, TITLE_SETTINGS + 1)),
+              "arrow keys move through the title menu")
         g.key("enter", 0.4)
         st = g.wait_for(lambda s: s.get("screen") == "3")
         check(st.get("screen") == "3", "ENTER opens the settings")
-        g.key("left")
-        g.key("left")
-        st = g.wait_for(lambda s: s.get("volume") == "6")
-        check(st.get("volume") == "6", "LEFT lowers the volume")
+        check(g.menu_steps("left", "volume", (7, 6)), "LEFT lowers the volume")
         g.key("esc", 0.4)
         st = g.wait_for(lambda s: s.get("screen") == "1")
         check(st.get("screen") == "1", "Esc returns to the title")
 
         # a skirmish: setup, the armory, then a human turn
-        for _ in range(TITLE_SETTINGS - TITLE_SKIRMISH):
-            g.key("up")
+        check(g.menu_steps("up", "cursor", range(TITLE_SETTINGS - 1, TITLE_SKIRMISH - 1, -1)),
+              "return to Skirmish")
         g.key("enter", 0.4)
         st = g.wait_for(lambda s: s.get("screen") == "2")
         check(st.get("screen") == "2", "Skirmish opens the setup")
