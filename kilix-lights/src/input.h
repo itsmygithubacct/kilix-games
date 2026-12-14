@@ -88,14 +88,10 @@ void input_push_mouse(int32_t x, int32_t y, uint32_t mods, uint8_t button,
  * visually stuck while another window owns the pointer. */
 void input_push_focus(bool focused);
 
-/* Geometry mirror for mouse coordinate mapping.
- * term.c calls this after start and after every resize. origin_col/row are
- * 1-based cell coords of the image top-left; scale/off_x/off_y are the
- * integer-upscale placement of the 640x400 canvas inside the framebuffer. */
-void input_set_geometry(int term_cols, int term_rows,
-                        int cell_w, int cell_h,
-                        int origin_col, int origin_row,
-                        int scale, int off_x, int off_y);
+/* The image starts at a one-based cell origin. The viewport dimensions
+ * and offsets describe the visible canvas in framebuffer pixels. */
+void input_set_geometry(int cell_w, int cell_h, int origin_col, int origin_row,
+                        int view_w, int view_h, int off_x, int off_y);
 
 /* Queue is bounded and overwrite-oldest; adjacent mouse motion is coalesced. */
 enum { INPUT_EVENT_RING = 128 };

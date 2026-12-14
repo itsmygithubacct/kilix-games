@@ -1,4 +1,4 @@
-/* term.c — kitty terminal session adapter: lifecycle, integer upscale,
+/* term.c — kitty terminal session adapter: lifecycle, canvas scaling,
  * present, resize, and ordered typed input dispatch.
  *
  * Headless subcommands never call term_init; every
@@ -23,10 +23,11 @@ static bool active;
 
 static uint8_t *present_buf;         /* fb_w * fb_h * 4 RGBA, borders black */
 static int fb_w, fb_h;
-static int scale = 1, off_x, off_y;
+enum { MAX_FB_W = 2400, MAX_FB_H = 1600 };
+static int view_w, view_h, off_x, off_y;
+static int source_x[MAX_FB_W];
 
 static struct winsize last_ws;
-enum { MIN_PRESENT_SCALE = 2, CELL_SNAP_HEADROOM = 64 };
 
 static bool alloc_present_buffer(int w, int h)
 {
@@ -37,14 +38,22 @@ static bool alloc_present_buffer(int w, int h)
     return present_buf != NULL;
 }
 
-/* scale = min(fbw/640, fbh/400); the requested minimum normally guarantees
- * scale >= 2 and the 2400x1600 maximum caps it at 3. */
+/* Keep whole-pixel scaling on large displays. In smaller windows use the
+ * available area at the original 8:5 aspect ratio, including after resize. */
 static void compute_placement(void)
 {
-    scale = imini(fb_w / CANVAS_W, fb_h / CANVAS_H);
-    if (scale < 1) scale = 1;
-    off_x = (fb_w - CANVAS_W * scale) / 2;
-    off_y = (fb_h - CANVAS_H * scale) / 2;
+    int scale = imini(fb_w / CANVAS_W, fb_h / CANVAS_H);
+    if (scale >= 2) {
+        view_w = CANVAS_W * scale;
+        view_h = CANVAS_H * scale;
+    } else {
+        view_w = iclampi(fb_h * CANVAS_W / CANVAS_H, 1, fb_w);
+        view_h = iclampi(fb_w * CANVAS_H / CANVAS_W, 1, fb_h);
+    }
+    off_x = (fb_w - view_w) / 2;
+    off_y = (fb_h - view_h) / 2;
+    for (int x = 0; x < view_w; x++)
+        source_x[x] = canvas_sample(x, view_w, CANVAS_W);
 }
 
 /* Mirror the image placement into input.c: rerun
@@ -81,8 +90,8 @@ static void mirror_geometry(void)
         origin_col = imaxi(1, 1 + (ws.ws_col - fb_w / cell_w) / 2);
         origin_row = imaxi(1, 1 + (ws.ws_row - 1 - fb_h / cell_h) / 2);
     }
-    input_set_geometry(ws.ws_col, ws.ws_row, cell_w, cell_h,
-                       origin_col, origin_row, scale, off_x, off_y);
+    input_set_geometry(cell_w, cell_h, origin_col, origin_row,
+                       view_w, view_h, off_x, off_y);
 }
 
 int term_init(void)
@@ -90,15 +99,10 @@ int term_init(void)
     input_reset();
     kittyts_session_init(&session);
     kittyts_options_init(&options);
-    /* kitty-framebuffer snaps its clamp down to whole terminal cells. Leave
-     * enough headroom that ordinary (and unusually large) cells cannot turn
-     * the requested 2x minimum into a 1x canvas. */
-    options.framebuffer.min_width =
-        CANVAS_W * MIN_PRESENT_SCALE + CELL_SNAP_HEADROOM - 1;
-    options.framebuffer.min_height =
-        CANVAS_H * MIN_PRESENT_SCALE + CELL_SNAP_HEADROOM - 1;
-    options.framebuffer.max_width = 2400;
-    options.framebuffer.max_height = 1600;
+    options.framebuffer.min_width = 1;
+    options.framebuffer.min_height = 1;
+    options.framebuffer.max_width = MAX_FB_W;
+    options.framebuffer.max_height = MAX_FB_H;
     options.mouse_tracking = KITTYIN_MOUSE_TRACKING_MOTION;
     options.pixel_mouse = true;
     options.focus_events = true;
@@ -140,30 +144,27 @@ void term_emergency_restore(void)
     kittyts_emergency_restore(&session);
 }
 
-/* One pass: 0xAARRGGBB -> RGBA bytes, replicated scale x scale. Canvas alpha
- * is ignored because the game canvas is opaque. */
-static void upscale(const uint32_t *src)
+/* Convert the opaque canvas to RGBA, reusing repeated scanlines. */
+static void scale_canvas(const uint32_t *src)
 {
-    for (int y = 0; y < CANVAS_H; y++) {
-        uint8_t *row0 = present_buf +
-            ((size_t)(off_y + y * scale) * (size_t)fb_w + (size_t)off_x) * 4;
-        uint8_t *p = row0;
-        for (int x = 0; x < CANVAS_W; x++) {
-            uint32_t c = src[y * CANVAS_W + x];
-            uint8_t r = (uint8_t)(c >> 16);
-            uint8_t g = (uint8_t)(c >> 8);
-            uint8_t b = (uint8_t)c;
-            for (int k = 0; k < scale; k++) {
-                p[0] = r;
-                p[1] = g;
-                p[2] = b;
-                p[3] = 255;
-                p += 4;
-            }
+    const size_t stride = (size_t)fb_w * 4;
+    int previous_y = -1;
+    for (int y = 0; y < view_h; y++) {
+        int sy = canvas_sample(y, view_h, CANVAS_H);
+        uint8_t *p = present_buf + (size_t)(off_y + y) * stride + (size_t)off_x * 4;
+        if (sy == previous_y) {
+            memcpy(p, p - stride, (size_t)view_w * 4);
+            continue;
         }
-        for (int k = 1; k < scale; k++)
-            memcpy(row0 + (size_t)k * (size_t)fb_w * 4, row0,
-                   (size_t)CANVAS_W * (size_t)scale * 4);
+        previous_y = sy;
+        const uint32_t *row = src + sy * CANVAS_W;
+        for (int x = 0; x < view_w; x++, p += 4) {
+            uint32_t c = row[source_x[x]];
+            p[0] = (uint8_t)(c >> 16);
+            p[1] = (uint8_t)(c >> 8);
+            p[2] = (uint8_t)c;
+            p[3] = 255;
+        }
     }
 }
 
@@ -172,7 +173,7 @@ bool term_present_canvas(const Canvas *c)
     if (!active || present_buf == NULL || c == NULL || c->px == NULL ||
         c->w != CANVAS_W || c->h != CANVAS_H)
         return false;
-    upscale(c->px);
+    scale_canvas(c->px);
     return kittyts_present(&session, present_buf, fb_w, fb_h) &&
            !kittyfb_failed(&session.framebuffer);
 }
@@ -280,15 +281,4 @@ bool term_key_down(uint32_t key)
 bool term_has_release_events(void)
 {
     return active && kittyts_has_release_events(&session);
-}
-
-int term_scale(void)
-{
-    return scale;
-}
-
-void term_offsets(int *out_x, int *out_y)
-{
-    if (out_x) *out_x = off_x;
-    if (out_y) *out_y = off_y;
 }

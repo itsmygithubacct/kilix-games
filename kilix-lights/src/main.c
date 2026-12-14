@@ -137,7 +137,7 @@ static int cmd_input_test(void)
     input_event event;
 
     input_reset();
-    input_set_geometry(80, 24, 8, 16, 1, 1, 1, 0, 0);
+    input_set_geometry(8, 16, 1, 1, CANVAS_W, CANVAS_H, 0, 0);
     kittyin_input_init(&parser);
     kittyin_input_set_pixel_coordinates(&parser, false);
     kittyin_input_feed(&parser, down, sizeof down - 1u);
@@ -196,7 +196,7 @@ static int cmd_input_test(void)
      * pixels. At 2x, both physical pixels of each logical pixel must map to
      * the same canvas coordinate, including the final row and column. */
     input_reset();
-    input_set_geometry(160, 48, 10, 20, 1, 1, 2, 0, 0);
+    input_set_geometry(10, 20, 1, 1, 1280, 800, 0, 0);
     kittyin_input_init(&parser);
     kittyin_input_set_pixel_coordinates(&parser, true);
     kittyin_input_feed(&parser, pixel_second, sizeof pixel_second - 1u);
@@ -249,6 +249,27 @@ static int cmd_input_test(void)
         event.my != CANVAS_H - 1) {
         fprintf(stderr, "input-test: FAIL extreme cell-coordinate clamp\n");
         return 1;
+    }
+    /* Fractional fit inside a 1200x760 frame with a cell origin offset.
+     * The rightmost control and both black borders must agree with drawing. */
+    input_set_geometry(10, 19, 2, 2, 1200, 750, 0, 5);
+    input_push_mouse(1209, 773, 0, 1, 0, 0, 1, true);
+    if (!input_next(&event) || !event.in_view || event.mx != CANVAS_W - 1 ||
+        event.my != CANVAS_H - 1) {
+        fprintf(stderr, "input-test: FAIL fractional bottom-right pixel\n");
+        return 1;
+    }
+    input_push_mouse(120, 20, 0, 1, 0, 0, 1, false);
+    if (!input_next(&event) || !event.in_view || event.mx != 637 || event.my != 194) {
+        fprintf(stderr, "input-test: FAIL fractional cell mapping\n");
+        return 1;
+    }
+    for (int y = 23; y <= 774; y += 751) {
+        input_push_mouse(610, y, 0, 1, 0, 0, 1, true);
+        if (!input_next(&event) || event.in_view) {
+            fprintf(stderr, "input-test: FAIL fractional border\n");
+            return 1;
+        }
     }
     printf("input-test: ok (mouse cells/pixels, focus, key translation)\n");
     return 0;

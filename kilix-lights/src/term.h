@@ -1,4 +1,4 @@
-/* term.h — terminal session lifecycle, integer upscaler, present, resize.
+/* term.h — terminal session lifecycle, canvas scaling, present, resize.
  *
  * Frame cadence lives in main.c but the present path is here; headless
  * subcommands never call term_init().
@@ -6,11 +6,9 @@
  * The implementation consumes the ordered event stream supplied by
  * kitty-terminal-session. This header is vendor-free.
  *
- * Present path: 640x400 canvas -> integer upscale
- * scale = min(fbw/640, fbh/400) clamped >= 1, centered with off_x/off_y,
- * black letterbox -> kittyts_present. Framebuffer minima include one large
- * cell of snap headroom so the logical canvas normally lands in scale 2..5;
- * mouse/focus modes are owned by the session lifecycle;
+ * The complete 640x400 board fits the available terminal cells, using
+ * nearest-neighbor sampling and centered borders. The input adapter uses
+ * the same viewport and sampling rule for both cell and pixel reports.
  * KILIX_LIGHTS_SKIP_PROBE skips the graphics probe for controlled tests.
  */
 #ifndef KILIX_LIGHTS_TERM_H
@@ -32,12 +30,12 @@ void term_shutdown(void);
  * call this then _exit(128+sig). */
 void term_emergency_restore(void);
 
-/* Upscale + present the 640x400 canvas. Returns false once the presenter
+/* Scale and present the 640x400 canvas. Returns false once the presenter
  * has latched a failure (kittyfb_failed) — exit the main loop on that. */
 bool term_present_canvas(const Canvas *c);
 
 /* Cheap per-frame resize poll. On true, the present buffer has been
- * reallocated, scale/offsets recomputed, and input_set_geometry re-fed. */
+ * reallocated, viewport recomputed, and input_set_geometry re-fed. */
 bool term_check_resize(void);
 
 /* Drain stdin through kitty-input and dispatch ordered keyboard, mouse, and
@@ -52,10 +50,5 @@ bool term_translation_test(void);
  * scroll) on that, falling back to press/repeat nudges. */
 bool term_key_down(uint32_t key);
 bool term_has_release_events(void);
-
-/* Current upscale placement (debug/tests; input.c gets these via
- * input_set_geometry, not by polling here). */
-int  term_scale(void);
-void term_offsets(int *off_x, int *off_y);
 
 #endif

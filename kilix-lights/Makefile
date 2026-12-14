@@ -106,6 +106,7 @@ test-render: $(BIN)
 	 python3 tools/validate_renders.py "$$d"
 
 test: test-code check-headers validate-assets test-render
+	python3 tests/pty_smoke.py --binary ./$(BIN)
 
 sanitize:
 	$(MAKE) clean
@@ -173,8 +174,6 @@ release-check:
 	$(MAKE) sanitize
 	$(MAKE) clean
 	$(MAKE) -C $(KILIX_GAME_KIT_DIR) BUILD_DIR=$(KILIX_GAME_KIT_BUILD_DIR) clean
-	$(MAKE) all
-	python3 tests/pty_smoke.py --binary ./$(BIN)
 	$(MAKE) verify-dist
 
 clean:

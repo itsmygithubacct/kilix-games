@@ -112,7 +112,8 @@ def _read_available(master_fd: int, output: bytearray, output_cap: int) -> bool:
 
 
 def run_smoke(
-    args: argparse.Namespace, pty_module: object, fcntl_module: object, termios_module: object
+    args: argparse.Namespace, pty_module: object, fcntl_module: object, termios_module: object,
+    size: tuple[int, int, int, int],
 ) -> int:
     binary = args.binary.expanduser()
     if not binary.exists():
@@ -147,7 +148,7 @@ def run_smoke(
             fcntl_module.ioctl(  # type: ignore[attr-defined]
                 slave_fd,
                 termios_module.TIOCSWINSZ,  # type: ignore[attr-defined]
-                struct.pack("HHHH", 48, 160, 1600, 960),
+                struct.pack("HHHH", *size),
             )
             initial_termios = termios_module.tcgetattr(slave_fd)  # type: ignore[attr-defined]
             initial_flags = fcntl_module.fcntl(  # type: ignore[attr-defined]
@@ -229,6 +230,12 @@ def run_smoke(
                 if match is not None:
                     frame_width = int(match.group(1))
                     frame_height = int(match.group(2))
+                    rows, _, width, height = size
+                    if frame_width > width or frame_height > height - height // rows:
+                        raise SmokeFailure(
+                            f"frame {frame_width}x{frame_height} exceeds the usable "
+                            f"terminal area {width}x{height - height // rows}"
+                        )
                     frame_end = match.end()
 
             if (
@@ -321,7 +328,11 @@ def main() -> int:
         return _skip(f"required POSIX PTY module is unavailable: {exc.name}")
 
     try:
-        return run_smoke(args, pty, fcntl, termios)
+        for size in ((48, 160, 1600, 960), (42, 120, 1200, 798), (24, 80, 640, 384)):
+            result = run_smoke(args, pty, fcntl, termios, size)
+            if result:
+                return result
+        return 0
     except SmokeFailure as exc:
         print(f"pty_smoke: FAIL: {exc}", file=sys.stderr)
         return 1

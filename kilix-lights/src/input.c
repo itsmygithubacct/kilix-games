@@ -35,7 +35,7 @@ static struct {
 
     int cell_w, cell_h;
     int origin_col, origin_row;
-    int scale, off_x, off_y;
+    int view_w, view_h, off_x, off_y;
 
     int16_t last_mx, last_my;
     bool last_in_view;
@@ -66,7 +66,6 @@ static void push(const input_event *event)
 static void map_coords(int32_t x, int32_t y, bool pixels,
                        int *gx, int *gy, bool *view)
 {
-    const int sc = in.scale > 0 ? in.scale : 1;
     int64_t fx, fy;
     int64_t left;
     int64_t top;
@@ -82,13 +81,13 @@ static void map_coords(int32_t x, int32_t y, bool pixels,
     }
     left = in.off_x;
     top = in.off_y;
-    right = left + (int64_t)CANVAS_W * sc;
-    bottom = top + (int64_t)CANVAS_H * sc;
+    right = left + in.view_w;
+    bottom = top + in.view_h;
     *view = fx >= left && fx < right && fy >= top && fy < bottom;
     *gx = fx < left ? 0 : (fx >= right ? CANVAS_W - 1 :
-          (int)((fx - left) / sc));
+          canvas_sample((int)(fx - left), in.view_w, CANVAS_W));
     *gy = fy < top ? 0 : (fy >= bottom ? CANVAS_H - 1 :
-          (int)((fy - top) / sc));
+          canvas_sample((int)(fy - top), in.view_h, CANVAS_H));
 }
 
 void input_reset(void)
@@ -98,7 +97,8 @@ void input_reset(void)
     in.cell_h = 1;
     in.origin_col = 1;
     in.origin_row = 1;
-    in.scale = 1;
+    in.view_w = CANVAS_W;
+    in.view_h = CANVAS_H;
 }
 
 void input_push_key(uint32_t key, uint32_t mods, int action)
@@ -163,18 +163,15 @@ void input_push_focus(bool focused)
     push(&event);
 }
 
-void input_set_geometry(int term_cols, int term_rows,
-                        int cell_w, int cell_h,
-                        int origin_col, int origin_row,
-                        int scale, int off_x, int off_y)
+void input_set_geometry(int cell_w, int cell_h, int origin_col, int origin_row,
+                        int view_w, int view_h, int off_x, int off_y)
 {
-    (void)term_cols;
-    (void)term_rows;
     in.cell_w = cell_w > 0 ? cell_w : 1;
     in.cell_h = cell_h > 0 ? cell_h : 1;
     in.origin_col = origin_col > 0 ? origin_col : 1;
     in.origin_row = origin_row > 0 ? origin_row : 1;
-    in.scale = scale > 0 ? scale : 1;
+    in.view_w = view_w > 0 ? view_w : CANVAS_W;
+    in.view_h = view_h > 0 ? view_h : CANVAS_H;
     in.off_x = off_x;
     in.off_y = off_y;
 }

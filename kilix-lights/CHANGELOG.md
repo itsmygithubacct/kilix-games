@@ -20,6 +20,8 @@ All notable changes to Kilix Lights. Versions follow semantic versioning.
 
 ### Fixed
 
+- Keep the entire board and side panel inside smaller terminal windows.
+  Mouse clicks follow the same scale as the board after a resize.
 - saves work when ~/.local/share is a symlink.
 - Starting in a terminal that is still opening its tab no longer fails:
   the graphics probe waits three seconds and runs once more when the

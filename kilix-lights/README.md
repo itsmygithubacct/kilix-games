@@ -97,6 +97,10 @@ make
 
 From the Kilix games launcher, run `kilix games play kilix-lights`.
 
+The board and side panel scale together to fit the terminal. Mouse targets
+follow the board when you resize the window. With at least 1280×800 usable
+pixels the game uses whole-number scaling for crisp switches and text.
+
 Sound is played through `pw-play`, `pacat`, `aplay` or `play`, whichever is found first. If
 there is none, the game runs silently.
 
@@ -110,9 +114,9 @@ there is none, the game runs silently.
 ## Verification and distribution
 
 ```sh
-make test           # rules, levels, saves, input, interactions, audio, assets, renders
+make test           # rules, levels, saves, input, interactions, audio, assets, renders, PTY sizes
 make sanitize       # the same tests under AddressSanitizer and UBSan
-make release-check  # clean builds, tests, sanitizers, PTY restore check, package
+make release-check  # clean builds, tests, sanitizers, package
 make dist           # stripped binary, runtime assets and all licence notices
 ```
 
