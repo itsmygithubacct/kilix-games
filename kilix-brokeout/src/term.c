@@ -149,7 +149,7 @@ unsigned pad_map_event(PadMap *pad, int kind, int control, int value, bool initi
     if (kind == KITTYIN_GAMEPAD_DISCONNECTED) {
         pad->axisX = pad->axisY = 0;
         pad->held = 0u;
-    } else if (kind == KITTYIN_GAMEPAD_AXIS) {
+    } else if (kind == KITTYIN_GAMEPAD_AXIS && !initial) {
         if (control == 0 || control == 6) pad->axisX = value;
         else if (control == 1 || control == 7) pad->axisY = value;
     } else if (kind == KITTYIN_GAMEPAD_BUTTON && !initial) {

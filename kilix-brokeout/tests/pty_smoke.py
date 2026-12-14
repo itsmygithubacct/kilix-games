@@ -73,6 +73,7 @@ def main():
         st = g.state()
         check(st.get("state") == "0", "it opens on the title menu")
         check(st.get("inline") == "1", "it knows its frames travel inline (plain AUTO backdrops)")
+        check(st.get("menu") == "0", "the title stays on the first row until input")
         if g.frame:
             check(brightness(g.frame) > 8, "the title frame is not blank")
             if out:

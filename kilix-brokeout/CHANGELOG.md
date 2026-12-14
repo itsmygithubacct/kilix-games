@@ -30,6 +30,8 @@
 
 ### Fixed
 
+- Connecting a controller with off-center axes no longer selects the
+  last menu item or moves the player before the first input.
 - saves work when ~/.local/share is a symlink.
 - Starting in a terminal that is still opening its tab no longer fails:
   the graphics probe waits three seconds and runs once more when the

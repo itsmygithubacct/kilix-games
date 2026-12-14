@@ -129,7 +129,7 @@ void term_poll_gamepads(unsigned *pressed, unsigned *held)
             if (ev.kind == KITTYIN_GAMEPAD_DISCONNECTED) {
                 pad_axis_x = pad_axis_y = 0;
                 pad_held = 0u;
-            } else if (ev.kind == KITTYIN_GAMEPAD_AXIS) {
+            } else if (ev.kind == KITTYIN_GAMEPAD_AXIS && !ev.initial) {
                 if (ev.control == 0 || ev.control == 6) pad_axis_x = ev.value;
                 else if (ev.control == 1 || ev.control == 7) pad_axis_y = ev.value;
             } else if (ev.kind == KITTYIN_GAMEPAD_BUTTON && !ev.initial) {

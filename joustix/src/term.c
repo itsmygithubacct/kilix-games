@@ -121,7 +121,7 @@ void term_poll_pads(int64_t ms)
     kittyin_gamepads_poll(&pads, ms);
     kittyin_gamepad_event e;
     while (kittyin_gamepads_next(&pads, &e)) {
-        if (e.gamepad > 1) continue;
+        if (e.gamepad > 1 || e.initial) continue;
         int seat = e.gamepad;
         if (e.kind == KITTYIN_GAMEPAD_DISCONNECTED) {
             pad_connected[seat] = pad_flap[seat] = false;
@@ -132,7 +132,7 @@ void term_poll_pads(int64_t ms)
             if (e.control >= 2) continue;
             int previous = pad_axes[seat][e.control];
             pad_axes[seat][e.control] = direction;
-            if (e.initial || !direction || direction == previous) continue;
+            if (!direction || direction == previous) continue;
             activity = true;
             if (G.state != GS_PLAYING && G.state != GS_WAVE) {
                 game_handle_key(e.control ? (direction > 0 ? KEY_DOWN : KEY_UP)
@@ -140,7 +140,7 @@ void term_poll_pads(int64_t ms)
             }
         } else if (e.kind == KITTYIN_GAMEPAD_BUTTON) {
             if (e.control == 0) pad_flap[seat] = e.value != 0;
-            if (e.initial || !e.value) continue;
+            if (!e.value) continue;
             activity = true;
             if (e.control == 0 && G.state != GS_PLAYING) game_handle_key(KEY_ENTER);
             if (e.control == 7 || e.control == 1) game_handle_key(KEY_ESC);

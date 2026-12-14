@@ -24,6 +24,8 @@
 
 ### Fixed
 
+- An off-center controller at launch no longer steers during play.
+  Input begins with the first change after connection.
 - Starting in a terminal that is still opening its tab no longer fails:
   the graphics probe waits three seconds and runs once more when the
   reply comes late, so `kilix games play` reaches the title screen.

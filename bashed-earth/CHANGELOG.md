@@ -18,6 +18,8 @@
 
 ### Fixed
 
+- Connecting a controller with off-center axes no longer selects the
+  last menu item or moves the player before the first input.
 - saves work when ~/.local/share is a symlink.
 - At 640x400 the YOUR TURN banner no longer covers the turn chip: it sits
   between the chip and the wind panel, or below the standings when the

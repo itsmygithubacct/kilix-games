@@ -47,6 +47,7 @@ def main():
         st = g.wait_for(lambda s: s.get("screen") == "1")
         check(st.get("state") == "0" and st.get("screen") == "1", "it opens on the title")
         check(st.get("inline") == "1", "it knows its frames travel inline (plain Auto backdrops)")
+        check(st.get("cursor") == "0", "the title stays on the first row until input")
         if g.frame:
             check(brightness(g.frame) > 8, "the title frame is not blank")
             if out:

@@ -83,6 +83,19 @@ static void test_gamepad(void)
     edge = pad_drain(&pads, &pad, &held, NULL);
     EXPECT(edge == 0u && held == 0u, "gamepad: initial button state is not a press");
 
+    /* A virtual joystick can enumerate with both axes at their minimum.
+     * A snapshot must neither wrap the title selection nor steer in play. */
+    js_write(fds[1], JS_EVENT_AXIS | JS_EVENT_INIT, 0, -32767);
+    js_write(fds[1], JS_EVENT_AXIS | JS_EVENT_INIT, 1, -32767);
+    edge = pad_drain(&pads, &pad, &held, NULL);
+    EXPECT(edge == 0u && held == 0u && pad.axisX == 0 && pad.axisY == 0,
+           "gamepad: initial axes leave the menu and paddle alone");
+    js_write(fds[1], JS_EVENT_AXIS | JS_EVENT_INIT, 6, 32767);
+    js_write(fds[1], JS_EVENT_AXIS | JS_EVENT_INIT, 7, 32767);
+    edge = pad_drain(&pads, &pad, &held, NULL);
+    EXPECT(edge == 0u && held == 0u && pad.axisX == 0 && pad.axisY == 0,
+           "gamepad: initial d-pad axes are idle");
+
     js_write(fds[1], JS_EVENT_BUTTON, 0, 1);
     edge = pad_drain(&pads, &pad, &held, NULL);
     EXPECT(edge == PAD_A && (held & PAD_A), "gamepad: button 0 presses A");

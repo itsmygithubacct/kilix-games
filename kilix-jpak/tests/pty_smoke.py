@@ -42,6 +42,7 @@ def main():
         check(g.ready(), "Kitty key events negotiated and the title is running")
         st = g.wait_for(lambda s: s.get("state") == TITLE, 3)
         check(st.get("state") == TITLE, "it opens on the title menu")
+        check(st.get("menu") == "0", "the title stays on the first row until input")
         if g.frame:
             check(brightness(g.frame) > 8, "the title frame is not blank")
             if out:

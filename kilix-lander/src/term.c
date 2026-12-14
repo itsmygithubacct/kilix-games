@@ -145,18 +145,18 @@ void term_controller(double now, bool *up, bool *left, bool *right)
     kittyin_gamepads_poll(&pads,(int64_t)now);
     kittyin_gamepad_event e;
     while (kittyin_gamepads_next(&pads,&e)) {
-        if (e.gamepad!=0) continue;
+        if (e.gamepad!=0 || e.initial) continue;
         if (e.kind==KITTYIN_GAMEPAD_DISCONNECTED) { stick=vertical=0; padBurn=false; }
         if (e.kind==KITTYIN_GAMEPAD_BUTTON && e.control==0) {
             padBurn=e.value && G.state==GS_PLAYING;
-            if (e.value && !e.initial && (!padBurn || G.demo)) game_handle_key(KEY_ENTER);
+            if (e.value && (!padBurn || G.demo)) game_handle_key(KEY_ENTER);
         }
-        if (e.kind==KITTYIN_GAMEPAD_BUTTON && e.control==1 && e.value && !e.initial)
+        if (e.kind==KITTYIN_GAMEPAD_BUTTON && e.control==1 && e.value)
             game_handle_key(KEY_ESC);
         if (e.kind==KITTYIN_GAMEPAD_AXIS && e.control<=1) {
             int dir=e.value < -12000 ? -1 : e.value>12000 ? 1 : 0;
             int *axis=e.control ? &vertical : &stick;
-            if (dir && dir!=*axis && G.state!=GS_PLAYING && !e.initial)
+            if (dir && dir!=*axis && G.state!=GS_PLAYING)
                 game_handle_key(e.control ? (dir<0 ? KEY_UP : KEY_DOWN) : (dir<0 ? KEY_LEFT : KEY_RIGHT));
             *axis=dir;
         }
