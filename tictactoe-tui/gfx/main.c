@@ -301,20 +301,20 @@ static bool cb_step(kilix_game_host *host, void *user, double dt)
 
 /* Rectangles of 32x32 tiles that differ from the last frame. */
 #define TILE 32
-#define MAX_RECTS 96
 
-static size_t damage(Host *H, kittyfb_rect *rects, bool *full)
+size_t gfx_damage(const uint32_t *cur, const uint32_t *old, int w, int h,
+                  kittyfb_rect *rects, bool *full)
 {
     size_t n = 0;
-    *full = !H->have_prev;
+    *full = !old;
     if (*full) return 0;
-    const uint32_t *cur = H->canvas.px, *old = H->prev;
-    int w = H->w, h = H->h;
     size_t changed_tiles = 0, tiles = 0;
     for (int ty = 0; ty < h; ty += TILE) {
         int run_start = -1;
         int th = ty + TILE < h ? TILE : h - ty;
-        for (int tx = 0; tx <= w; tx += TILE) {
+        /* Visit one empty tile after the last column to flush a run
+         * even when the right edge cuts through a tile. */
+        for (int tx = 0; tx < w + TILE; tx += TILE) {
             bool diff = false;
             if (tx < w) {
                 tiles++;
@@ -325,18 +325,19 @@ static size_t damage(Host *H, kittyfb_rect *rects, bool *full)
             }
             if (diff && run_start < 0) run_start = tx;
             if (!diff && run_start >= 0) {
-                if (n < MAX_RECTS) {
-                    rects[n].x0 = run_start;
-                    rects[n].y0 = ty;
-                    rects[n].x1 = tx < w ? tx : w;
-                    rects[n].y1 = ty + th;
+                /* Too many separate frame edits can keep the terminal in
+                 * a synchronized update across a resize. Let the threaded
+                 * presenter send one complete frame in that case. */
+                if (n == GFX_DAMAGE_MAX_RECTS) {
+                    *full = true;
+                    return 0;
                 }
-                n++;
+                rects[n++] = (kittyfb_rect){run_start, ty, tx < w ? tx : w, ty + th};
                 run_start = -1;
             }
         }
     }
-    if (n > MAX_RECTS || changed_tiles * 2 > tiles) *full = true;
+    if (changed_tiles * 2 > tiles) *full = true;
     return n;
 }
 
@@ -360,9 +361,10 @@ static bool cb_render(kilix_game_host *host, void *user, double alpha)
     last_ns = now;
     H->dirty = false;
     draw_frame(&H->canvas, &H->app, &H->art);
-    kittyfb_rect rects[MAX_RECTS];
+    kittyfb_rect rects[GFX_DAMAGE_MAX_RECTS];
     bool full;
-    size_t n = damage(H, rects, &full);
+    size_t n = gfx_damage(H->canvas.px, H->have_prev ? H->prev : NULL,
+                          H->w, H->h, rects, &full);
     if (!full && n == 0) return true;
     if (!sr_pack_rgba(&H->canvas, H->rgba, (size_t)H->w * (size_t)H->h * 4)) return false;
     if (full) kittyts_present(t, H->rgba, H->w, H->h);
@@ -535,8 +537,9 @@ int main(int argc, char **argv)
     kilix_game_host_options o;
     kilix_game_host_options_init(&o);
     kittyts_options_init(&o.terminal);
-    o.terminal.framebuffer.min_width = 640;
-    o.terminal.framebuffer.min_height = 400;
+    /* A 640 by 400 window loses partial cells and the prompt row. */
+    o.terminal.framebuffer.min_width = 600;
+    o.terminal.framebuffer.min_height = 360;
     o.terminal.framebuffer.max_width = 1600;
     o.terminal.framebuffer.max_height = 1000;
     o.terminal.mouse_tracking = KITTYIN_MOUSE_TRACKING_MOTION;

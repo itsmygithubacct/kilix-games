@@ -23,31 +23,31 @@
 #include "levels_maps.h"
 
 static const char *const HINTS_1_1[] = {
-    "RUN WITH ARROWS OR A D.  JUMP WITH SPACE OR Z.",
-    "HOLD JUMP IN THE AIR TO FIRE THE JETPACK.",
-    "SHOOT WITH X OR J, OR LAND ON A ROBOT.",
-    "SHOOT CRACKED BLOCKS.  SECRETS HIDE BEHIND THEM.",
+    "RUN  A/D OR ARROWS   JUMP  SPACE/Z",
+    "HOLD JUMP IN MIDAIR TO JETPACK.",
+    "SHOOT WITH X/J OR STOMP A ROBOT.",
+    "SHOOT CRACKS TO REVEAL SECRETS.",
     NULL
 };
 static const char *const HINTS_2_1[] = {
-    "SPRINGS THROW YOU HIGH.  CRYSTALS FALL FROM ABOVE.",
+    "SPRINGS LAUNCH YOU. CRYSTALS FALL.",
     NULL
 };
 static const char *const HINTS_2_2[] = {
-    "THE WAY OUT IS AT THE TOP OF THE SHAFT.",
+    "CLIMB TO THE TOP OF THE SHAFT.",
     NULL
 };
 static const char *const HINTS_3_1[] = {
-    "IN WATER, TAP JUMP TO SWIM.  THE TANK REFILLS.",
+    "TAP JUMP TO SWIM. FUEL REFILLS.",
     "FANS LIFT YOU.  THORNS STING.",
     NULL
 };
 static const char *const HINTS_4_1[] = {
-    "LASER GATES PULSE.  WAIT FOR THE GLOW TO FADE.",
+    "WAIT FOR THE LASER GLOW TO FADE.",
     NULL
 };
 static const char *const HINTS_4_2[] = {
-    "RIDE THE LIFTS UP AND OUT OF THE VENTS.",
+    "RIDE LIFTS UP AND OUT OF THE VENTS.",
     NULL
 };
 

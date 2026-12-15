@@ -24,7 +24,7 @@ CURSOR_SHOW = b"\x1b[?25h"
 ALT_SCREEN_LEAVE = b"\x1b[?1049l"
 SYNC_LEAVE = b"\x1b[?2026l"
 KITTY_FRAME = re.compile(
-    rb"\x1b_Ga=T,f=24,i=\d+,q=2,o=z,s=(\d+),v=(\d+),m=[01];"
+    rb"\x1b_Ga=T,f=24,i=\d+,q=2,C=1,o=z,s=(\d+),v=(\d+),m=[01];"
 )
 DEFAULT_TIMEOUT = 8.0
 DEFAULT_OUTPUT_CAP = 32 * 1024 * 1024

@@ -29,7 +29,7 @@ static int relic_count(uint8_t mask)
 }
 
 static void menu_item(float x, float y, float w, const char *label, const char *value,
-                      bool selected, bool enabled, int id)
+                      bool selected, bool enabled, int id, float step)
 {
     if (selected) {
         float pulse = .5f + .5f * sinf(G.scene_time * 6);
@@ -40,7 +40,9 @@ static void menu_item(float x, float y, float w, const char *label, const char *
     uint32_t c = !enabled ? DIMTXT : selected ? 0xffffff : INK;
     text_shadow(x + 2, y, label, c);
     if (value) text_shadow(x + w - text_width(value) - 2, y, value, selected ? GOLD : MUTED);
-    hotspot(x - 4, y - 2, w + 8, 18, id);
+    /* Adjacent menu rows can be closer than the selection border. */
+    float hit_h = fminf(18, step);
+    hotspot(x - 4, y + 7 - hit_h / 2, w + 8, hit_h, id);
 }
 
 /* ------------------------------------------------------------ HUD */
@@ -134,10 +136,10 @@ void ui_draw_title(void)
     /* darken the right side for the menu */
     for (int i = 0; i < 24; i++)
         rect(W * .48f + i * (W * .52f / 24), 0, W * .52f / 24 + 1, H, 0x05060c, .05f + i * .022f);
-    int scale = H >= 260 ? 3 : 2;
+    int scale = H >= 272 ? 3 : 2;
     float col = W * .74f;
     float a = ease(G.state_timer * 1.5f);
-    float top = H >= 240 ? 8 : 3;
+    float top = H >= 240 ? 8 : H < 200 ? 0 : 3;
     logo(col, top + (1 - a) * -30, scale);
     float my = top + 31 * scale + (H >= 240 ? 10 : 6);
     text_shadow_center(col, my - 2, "DEEP SALVAGE", 0xfde68a);
@@ -155,16 +157,16 @@ void ui_draw_title(void)
     }
     const char *items[TM_COUNT] = {cont, "WORLD MAP", "SETTINGS", "HOW TO PLAY", "RECORDS", "QUIT"};
     float iw = 120;
-    float step = H >= 240 ? 19 : 15;
+    float step = H >= 240 ? 19 : H < 200 ? 14 : 15;
     for (int i = 0; i < TM_COUNT; i++) {
         float slide = (1 - ease(G.state_timer * 2.5f - i * .08f)) * 60;
-        menu_item(col - iw / 2 + slide, my + i * step, iw, items[i], NULL, G.menu == i, true, i);
+        menu_item(col - iw / 2 + slide, my + i * step, iw, items[i], NULL, G.menu == i, true, i, step);
     }
     char best[48];
     snprintf(best, sizeof best, "BEST %07d", G.profile.high_score);
     rect(0, H - 18, W, 18, 0x05060c, .65f);
     text_small(W - text_width(best) - 6, H - 16, best, GOLD, 1);
-    text_small(6, H - 16, "ARROWS + ENTER  /  MOUSE", INK, .9f);
+    text_small(6, H - 16, W < 320 ? "ARROWS ENTER / MOUSE" : "ARROWS + ENTER  /  MOUSE", INK, .9f);
     if (H >= 240) text_small(W - text_width("V" KJ_VERSION) - 6, H - 32, "V" KJ_VERSION, MUTED, .8f);
 }
 
@@ -246,7 +248,7 @@ void ui_draw_map(void)
     text_small(W - 14 - text_width(world_name(G.map_world)), py + 6,
                world_name(G.map_world), palette_for(G.map_world)->accent, 1);
     if (!unlocked) {
-        text_small(14, py + 23, level_is_secret(sel) ? "FIND ALL 9 RELICS IN THIS WORLD TO OPEN"
+        text_small(14, py + 23, level_is_secret(sel) ? "FIND ALL 9 RELICS IN THIS WORLD"
                                                      : "CLEAR THE STAGE BEFORE IT TO OPEN", 0xfca5a5, 1);
     } else {
         text_small(14, py + 23, d ? d->tagline : "", 0xfde68a, 1);
@@ -278,9 +280,10 @@ void ui_draw_settings(void)
 {
     float W = (float)G.view_w, H = (float)G.view_h;
     if (G.prev_state != GS_PAUSE) { draw_art_cover(ART_BG2, 1, 0); dim(.55f); }
-    text_big(W / 2, 6, "SETTINGS", 0xffffff, 2);
-    float pw = fminf(W - 24, 300), px = (W - pw) / 2, py = 44;
-    float step = H >= 240 ? 20 : 17;
+    text_big(W / 2, 4, "SETTINGS", 0xffffff, H < 210 ? 1 : 2);
+    float pw = fminf(W - 24, 300), px = (W - pw) / 2;
+    float py = H < 210 ? 32 : 44;
+    float step = H >= 240 ? 20 : H < 210 ? 16 : 17;
     panel(px, py - 8, pw, step * SET_COUNT + 14, CYAN, ease(G.state_timer * 3));
     static const char *const DIFF[DIFF_COUNT] = {"EASY", "NORMAL", "HARD"};
     char vol[24];
@@ -295,15 +298,16 @@ void ui_draw_settings(void)
     for (int i = 0; i < SET_COUNT; i++) {
         float y = py + i * step;
         bool sel = G.settings_sel == i;
-        menu_item(px + 18, y, pw - 36, labels[i], i == SET_VOLUME ? NULL : values[i], sel, true, i);
+        menu_item(px + 18, y, pw - 36, labels[i], i == SET_VOLUME ? NULL : values[i], sel, true, i, step);
         if (i == SET_VOLUME) {
             float bx = px + pw - 18 - 92;
             for (int k = 0; k < 10; k++)
                 rect(bx + k * 9, y + 10 - k * .8f, 7, 4 + k * .8f, k < v ? (sel ? GOLD : CYAN) : 0x334155, 1);
         }
         if (i != SET_BACK) {
-            hotspot(px + 2, y - 2, 14, 18, 100 + i * 2);
-            hotspot(px + pw - 16, y - 2, 14, 18, 100 + i * 2 + 1);
+            float hit_h = fminf(18, step);
+            hotspot(px + 2, y + 7 - hit_h / 2, 14, hit_h, 100 + i * 2);
+            hotspot(px + pw - 16, y + 7 - hit_h / 2, 14, hit_h, 100 + i * 2 + 1);
             if (sel) {
                 tri(px + 12, y + 2, px + 12, y + 12, px + 6, y + 7, GOLD, 1);
                 tri(px + pw - 12, y + 2, px + pw - 12, y + 12, px + pw - 6, y + 7, GOLD, 1);
@@ -312,8 +316,8 @@ void ui_draw_settings(void)
     }
     const char *tip = "";
     switch (G.settings_sel) {
-    case SET_DIFF: tip = G.settings.difficulty == DIFF_EASY ? "5 HEARTS, 5 LIVES, GENTLER GUARDIANS"
-                       : G.settings.difficulty == DIFF_HARD ? "2 HEARTS, 2 LIVES, TOUGHER GUARDIANS"
+    case SET_DIFF: tip = G.settings.difficulty == DIFF_EASY ? "5 HEARTS, 5 LIVES, EASIER BOSSES"
+                       : G.settings.difficulty == DIFF_HARD ? "2 HEARTS, 2 LIVES, HARDER BOSSES"
                        : "3 HEARTS, 3 LIVES"; break;
     case SET_MOUSE: tip = "CLICK TO FIRE TOWARD THE POINTER"; break;
     case SET_PARTICLES: tip = "LOW TRIMS EFFECTS ON SLOW TERMINALS"; break;
@@ -337,32 +341,35 @@ void ui_draw_help(void)
     float W = (float)G.view_w, H = (float)G.view_h;
     if (G.prev_state != GS_PAUSE) { draw_art_cover(ART_BG3, 1, 0); dim(.6f); }
     static const char *const TITLES[3] = {"CONTROLS", "SALVAGE GUIDE", "MACHINES"};
-    text_big(W / 2, 4, TITLES[G.help_page], 0xffffff, 2);
-    float px = 10, py = 40, pw = W - 20, ph = H - 64;
+    /* Keep all nine rows and the page controls visible at 300x187. */
+    bool compact = H < 216;
+    text_big(W / 2, 4, TITLES[G.help_page], 0xffffff, compact ? 1 : 2);
+    float px = 10, py = compact ? 27 : 40, pw = W - 20;
+    float ph = H - py - (compact ? 18 : 24);
     panel(px, py - 6, pw, ph, ORANGE, 1);
-    float step = ph > 200 ? 17 : 15;
+    float step = ph > 200 ? 17 : G.help_page == 0 ? 16 : 15;
     if (G.help_page == 0) {
         float x = px + 10, y = py;
-        key_row(x, y, "ARROWS  A D", "RUN"); y += step;
-        key_row(x, y, "SPACE  Z  K", "JUMP - HOLD IN THE AIR TO JETPACK"); y += step;
-        key_row(x, y, "X  J", "BLASTER - HOLD TO AUTOFIRE"); y += step;
-        key_row(x, y, "UP / DOWN + X", "AIM UP / DOWN WHILE FLYING"); y += step;
+        key_row(x, y, "ARROWS A/D", "RUN"); y += step;
+        key_row(x, y, "SPACE Z K", "JUMP. HOLD TO JETPACK"); y += step;
+        key_row(x, y, "X J", "BLASTER - HOLD TO AUTOFIRE"); y += step;
+        key_row(x, y, "UP/DOWN + X", "AIM IN FLIGHT"); y += step;
         key_row(x, y, "DOWN", "DROP THROUGH LEDGES"); y += step;
-        key_row(x, y, "P  ESC", "PAUSE    R  BACK TO BEACON"); y += step;
-        key_row(x, y, "MOUSE", "CLICK FIRES AT THE POINTER"); y += step;
-        key_row(x, y, "GAMEPAD", "STICK, A JUMP, X/B FIRE, START"); y += step;
-        if (W >= 380) draw_kilix_at(px + pw - 60, py + 10, -1, 7, G.scene_time * 6, 0, 2.0f);
+        key_row(x, y, "P ESC", "PAUSE. R TO BEACON"); y += step;
+        key_row(x, y, "MOUSE", "CLICK TO FIRE AT POINTER"); y += step;
+        key_row(x, y, "GAMEPAD", "A JUMP, X/B FIRE, START"); y += step;
+        if (W >= 400) draw_kilix_at(px + pw - 60, py + 10, -1, 7, G.scene_time * 6, 0, 2.0f);
     } else if (G.help_page == 1) {
         float x = px + 12, y = py + 2;
-        draw_bolt_icon(x + 5, y + 7, 4); text_small(x + 16, y, "BOLTS - 100 GIVE AN EXTRA LIFE", INK, 1); y += step;
-        draw_relic_icon(x + 5, y + 7, 6, true); text_small(x + 16, y, "RELICS - 3 PER STAGE, OPEN SECRET VAULTS", INK, 1); y += step;
-        draw_heart(x, y + 2, true, 1); text_small(x + 16, y, "HEART CRYSTAL - HEALS ONE HEART", INK, 1); y += step;
-        circle(x + 5, y + 7, 4, CYAN, 1); text_small(x + 16, y, "BEACON - CHECKPOINT AND +1 HEART", INK, 1); y += step;
-        ring(x + 5, y + 7, 5, 2, CYAN, 1); text_small(x + 16, y, "EXIT GATE - REACH IT TO CLEAR", INK, 1); y += step;
+        draw_bolt_icon(x + 5, y + 7, 4); text_small(x + 16, y, "100 BOLTS GIVE AN EXTRA LIFE", INK, 1); y += step;
+        draw_relic_icon(x + 5, y + 7, 6, true); text_small(x + 16, y, "3 RELICS/STAGE OPEN VAULTS", INK, 1); y += step;
+        draw_heart(x, y + 2, true, 1); text_small(x + 16, y, "HEART CRYSTAL - HEAL 1 HEART", INK, 1); y += step;
+        circle(x + 5, y + 7, 4, CYAN, 1); text_small(x + 16, y, "BEACON - CHECKPOINT, +1 HP", INK, 1); y += step;
+        ring(x + 5, y + 7, 5, 2, CYAN, 1); text_small(x + 16, y, "REACH THE EXIT GATE TO CLEAR", INK, 1); y += step;
         tri(x, y + 12, x + 5, y + 2, x + 10, y + 12, 0xcbd5e1, 1); text_small(x + 16, y, "SPIKES, THORNS, LASERS HURT", INK, 1); y += step;
         rect(x, y + 4, 10, 8, 0xff7a1a, 1); text_small(x + 16, y, "MOLTEN POOLS SEND YOU BACK", INK, 1); y += step;
-        rect(x, y + 4, 10, 8, 0x78716c, 1); text_small(x + 16, y, "CRACKED BLOCKS BREAK.  SOME WALLS ARE FAKE", INK, 1); y += step;
-        rect(x, y + 4, 10, 8, 0x38bdf8, 1); text_small(x + 16, y, "SPRINGS, FANS AND WATER MOVE YOU", INK, 1);
+        rect(x, y + 4, 10, 8, 0x78716c, 1); text_small(x + 16, y, "SHOOT CRACKS. TRY FAKE WALLS.", INK, 1); y += step;
+        rect(x, y + 4, 10, 8, 0x38bdf8, 1); text_small(x + 16, y, "SPRINGS, FANS, WATER MOVE YOU", INK, 1);
     } else {
         static const int kinds[8] = {E_CRAWLER, E_HOPPER, E_TURRET, E_BAT, E_SPORE, E_BEETLE, E_SENTINEL, E_DRIPPER};
         static const char *const tips[8] = {
@@ -376,7 +383,7 @@ void ui_draw_help(void)
             draw_enemy_icon(kinds[i], x + 8, y + 7, two ? 18 : 14);
             text_small(x + 22, y, tips[i], INK, 1);
         }
-        text_small(px + 10, py + ph - 26, "GUARDIANS FLASH RED BEFORE THEY STRIKE", 0xfca5a5, 1);
+        text_small(px + 10, py + ph - 23, "BOSSES FLASH RED, THEN STRIKE", 0xfca5a5, 1);
     }
     char pg[16];
     snprintf(pg, sizeof pg, "%d / 3", G.help_page + 1);
@@ -394,9 +401,9 @@ void ui_draw_records(void)
     float W = (float)G.view_w, H = (float)G.view_h;
     draw_art_cover(ART_BG4, 1, 0);
     dim(.55f);
-    text_big(W / 2, 6, "RECORDS", 0xffffff, 2);
+    text_big(W / 2, 4, "RECORDS", 0xffffff, H < 210 ? 1 : 2);
     const Profile *p = &G.profile;
-    float px = 12, py = 44, pw = W - 24;
+    float px = 12, py = H < 210 ? 31 : 44, pw = W - 24;
     panel(px, py - 8, pw, H - py - 18, GOLD, 1);
     char buf[64];
     int relics = 0, secrets = 0, clears = 0;
@@ -405,7 +412,7 @@ void ui_draw_records(void)
         for (int b = 0; b < 8; b++) if (p->level[i].secrets & (1u << b)) secrets++;
         if (p->level[i].cleared) clears++;
     }
-    float y = py, step = H >= 240 ? 17 : 15;
+    float y = py, step = H >= 240 ? 17 : 16;
     snprintf(buf, sizeof buf, "HIGH SCORE       %07d", p->high_score); text_small(px + 12, y, buf, GOLD, 1); y += step;
     snprintf(buf, sizeof buf, "STAGES CLEARED   %d / %d", clears, LEVEL_COUNT); text_small(px + 12, y, buf, INK, 1); y += step;
     snprintf(buf, sizeof buf, "RELICS FOUND     %d / %d", relics, (LEVEL_COUNT - WORLD_COUNT) * RELICS_PER_LEVEL); text_small(px + 12, y, buf, INK, 1); y += step;
@@ -414,7 +421,7 @@ void ui_draw_records(void)
     snprintf(buf, sizeof buf, "BOLTS SALVAGED   %d", p->total_bolts); text_small(px + 12, y, buf, INK, 1); y += step;
     snprintf(buf, sizeof buf, "TUMBLES          %d", p->total_deaths); text_small(px + 12, y, buf, INK, 1); y += step;
     snprintf(buf, sizeof buf, "STATION SAVED    %d", p->victories); text_small(px + 12, y, buf, INK, 1); y += step + 4;
-    for (int w = 0; w < WORLD_COUNT && y < H - 30; w++) {
+    for (int w = 0; w < WORLD_COUNT && y + 14 <= H - 26; w++) {
         int got = 0, total = 0;
         for (int k = 0; k < LEVELS_PER_WORLD; k++) {
             const LevelRecord *r = &p->level[w * LEVELS_PER_WORLD + k];
@@ -475,7 +482,7 @@ void ui_draw_pause(void)
     text_center(W / 2, py + 4, "PAUSED", 0xffffff, 1);
     const char *items[PM_COUNT] = {"RESUME", "BACK TO BEACON", "SETTINGS", "HOW TO PLAY", "QUIT TO MAP"};
     for (int i = 0; i < PM_COUNT; i++)
-        menu_item(px + 22, py + 26 + i * 18, pw - 44, items[i], NULL, G.pause_sel == i, true, i);
+        menu_item(px + 22, py + 26 + i * 18, pw - 44, items[i], NULL, G.pause_sel == i, true, i, 18);
 }
 
 void ui_draw_results(void)

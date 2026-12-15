@@ -23,8 +23,9 @@ bool term_init(int *out_width, int *out_height)
     presentation_failed = false;
     kittyts_session_init(&session);
     kittyts_options_init(&options);
-    options.framebuffer.min_width = 640;
-    options.framebuffer.min_height = 400;
+    /* A 640 by 400 window loses partial cells and the prompt row. */
+    options.framebuffer.min_width = 600;
+    options.framebuffer.min_height = 360;
     options.framebuffer.max_width = 1600;
     options.framebuffer.max_height = 1000;
     options.mouse_tracking = KITTYIN_MOUSE_TRACKING_MOTION;

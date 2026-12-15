@@ -1,6 +1,7 @@
 /* Headless checks run by `make test`: rules, menus and saves; opponent
  * strength; deterministic full matches; and every screen rendered to PPM. */
 #include "gfx.h"
+#include "kitty_framebuffer.h"
 #include "../src/ttt.h"
 
 #include <math.h>
@@ -431,6 +432,32 @@ static void rules_app(void)
     EXPECT(a.quit, "title: YES quits");
 }
 
+static void rules_damage(void)
+{
+    enum { W = 630, H = 37 };
+    uint32_t previous[W * H] = {0}, current[W * H] = {0};
+    kittyfb_rect rects[GFX_DAMAGE_MAX_RECTS];
+    bool full;
+    size_t n = gfx_damage(current, NULL, W, H, rects, &full);
+    EXPECT(full && !n, "damage: first frame needs a full repaint");
+    n = gfx_damage(current, previous, W, H, rects, &full);
+    EXPECT(!full && !n, "damage: an unchanged frame needs no update");
+
+    current[W * H - 1] = 1;
+    n = gfx_damage(current, previous, W, H, rects, &full);
+    EXPECT(!full && n == 1 && rects[0].x0 == 608 && rects[0].y0 == 32 &&
+           rects[0].x1 == W && rects[0].y1 == H,
+           "damage: last partial tile reaches the bottom right pixel");
+    current[W * H - 1 - 32] = 1;
+    n = gfx_damage(current, previous, W, H, rects, &full);
+    EXPECT(!full && n == 1 && rects[0].x0 == 576 && rects[0].x1 == W,
+           "damage: adjacent tiles form one run up to the right edge");
+
+    for (int x = 0; x < W; x += 64) current[x] = 1;
+    gfx_damage(current, previous, W, H, rects, &full);
+    EXPECT(full, "damage: scattered animated tiles use one full frame");
+}
+
 int tests_rules(void)
 {
     rules_init();
@@ -442,6 +469,7 @@ int tests_rules(void)
     rules_random();
     rules_saves();
     rules_app();
+    rules_damage();
     return finish("rules-test");
 }
 

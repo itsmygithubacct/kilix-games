@@ -1,7 +1,7 @@
 /* Headless verification: rules and physics checks, level reachability,
  * input routing, a deterministic bot-driven selftest, the render corpus,
  * audio synthesis, and campaign dumps. */
-#include "kilix_jpak.h"
+#include "render_int.h"
 
 #include <errno.h>
 #include <math.h>
@@ -391,6 +391,9 @@ static void level_tests(void)
         bool ok = level_parse(i, &L, err, sizeof err);
         CHECK(ok, "level %d parses: %s", i + 1, ok ? "" : err);
         if (!ok) continue;
+        for (int h = 0; h < L.hint_count; h++)
+            CHECK(text_width(L.hints[h]) + 20 <= 300,
+                  "level %d hint must fit the narrowest view: %s", i + 1, L.hints[h]);
         CHECK(L.w * TILE >= 640 || L.kind != LK_STAGE, "stage %d is wider than a screen", i + 1);
         if (L.kind == LK_STAGE) {
             CHECK(L.bolt_total >= 20, "stage %d has bolts (%d)", i + 1, L.bolt_total);
@@ -490,6 +493,33 @@ int tests_input(void)
     ticks(8);
     CHECK(G.player.vy < 0, "pad A jumps (vy %.0f)", G.player.vy);
     game_set_pad(false, false, false, false, false, false);
+    /* A 640x400 window generally leaves fewer usable pixels after
+     * measuring the terminal grid. Include the integer zoom threshold. */
+    static const int cells[][2] = {{600, 375}, {630, 378}, {640, 400}, {960, 600}};
+    for (size_t i = 0; i < sizeof cells / sizeof cells[0]; i++) {
+        fresh(22);
+        bool ready = render_init(cells[i][0], cells[i][1]);
+        CHECK(ready, "menu render init");
+        if (!ready) continue;
+        for (int settings = 0; settings < 2; settings++) {
+            G.state = settings ? GS_SETTINGS : GS_TITLE;
+            G.state_timer = 2;
+            render_frame();
+            float bottom = 0;
+            int rows = 0;
+            for (int k = 0; k < G.hotspot_count; k++) {
+                const Hotspot *h = &G.hotspots[k];
+                if (h->id >= 100) continue; /* separate left and right buttons */
+                CHECK(h->y >= bottom, "menu rows overlap at %dx%d",
+                      G.view_w, G.view_h);
+                bottom = h->y + h->h;
+                rows++;
+            }
+            CHECK(rows == (settings ? 8 : 6) && bottom <= G.view_h - 18,
+                  "menu runs into footer at %dx%d", G.view_w, G.view_h);
+        }
+        render_shutdown();
+    }
     /* mouse on the title menu */
     fresh(22);
     G.scripted = false;

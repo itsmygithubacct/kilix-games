@@ -825,8 +825,9 @@ int main(int argc, char **argv)
     app.seed = seed;
     trace_open();
     kilix_game_host_options_init(&options);
-    options.terminal.framebuffer.min_width = 640;
-    options.terminal.framebuffer.min_height = 360;
+    /* A 640 by 360 window loses partial cells and the prompt row. */
+    options.terminal.framebuffer.min_width = 600;
+    options.terminal.framebuffer.min_height = 320;
     options.terminal.framebuffer.max_width = 1440;
     options.terminal.framebuffer.max_height = 900;
     /* A terminal that is still opening its tab can answer the graphics

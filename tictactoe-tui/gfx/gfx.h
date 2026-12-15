@@ -317,6 +317,13 @@ void text_draw_shadow(sr_canvas *c, float x, float y, const char *s, float px,
 void text_draw_glow(sr_canvas *c, float x, float y, const char *s, float px,
                     uint32_t rgb, uint32_t glow, float alpha, int align);
 
+/* Changed tiles for the Kitty terminal host (main.c). A null previous
+ * frame calls for a full repaint. */
+#define GFX_DAMAGE_MAX_RECTS 8
+struct kittyfb_rect;
+size_t gfx_damage(const uint32_t *cur, const uint32_t *old, int w, int h,
+                  struct kittyfb_rect *rects, bool *full);
+
 /* ---------- audio (audio.c) ---------- */
 
 bool audio_start(const char *root, char *err, size_t err_len);
