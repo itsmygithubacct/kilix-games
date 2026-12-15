@@ -1,6 +1,7 @@
 /* Headless checks run by `make test`: rules, menus and saves; opponent
  * strength; deterministic full matches; and every screen rendered to PPM. */
 #include "gfx.h"
+#include "kitty_input.h"
 #include "kitty_framebuffer.h"
 #include "../src/ttt.h"
 
@@ -432,6 +433,33 @@ static void rules_app(void)
     EXPECT(a.quit, "title: YES quits");
 }
 
+static void rules_pad(void)
+{
+    PadDirections pad = {0};
+    kittyin_gamepad_event e = { .kind = KITTYIN_GAMEPAD_AXIS, .value = 29000 };
+    EXPECT(gfx_pad_direction(&pad, &e) == IN_RIGHT, "pad: stick right");
+    EXPECT(!gfx_pad_direction(&pad, &e), "pad: repeated reports wait for the timer");
+    e.control = 7;
+    e.value = -29000;
+    EXPECT(gfx_pad_direction(&pad, &e) == IN_UP, "pad: d-pad up");
+    e.gamepad = 1;
+    e.kind = KITTYIN_GAMEPAD_DISCONNECTED;
+    gfx_pad_direction(&pad, &e);
+    EXPECT(pad.held[0] == IN_RIGHT && pad.held[1] == IN_UP,
+           "pad: unplugging another controller leaves the stick alone");
+    e.gamepad = 0;
+    gfx_pad_direction(&pad, &e);
+    EXPECT(!pad.held[0] && !pad.held[1], "pad: disconnect stops both menu repeats");
+    e.kind = KITTYIN_GAMEPAD_AXIS;
+    e.initial = true;
+    EXPECT(!gfx_pad_direction(&pad, &e) && !pad.held[1], "pad: reconnect is not a press");
+    e.initial = false;
+    EXPECT(gfx_pad_direction(&pad, &e) == IN_UP, "pad: navigation works after reconnect");
+    e.value = 0;
+    gfx_pad_direction(&pad, &e);
+    EXPECT(!pad.held[1], "pad: centering stops repeat");
+}
+
 static void rules_damage(void)
 {
     enum { W = 630, H = 37 };
@@ -469,6 +497,7 @@ int tests_rules(void)
     rules_random();
     rules_saves();
     rules_app();
+    rules_pad();
     rules_damage();
     return finish("rules-test");
 }

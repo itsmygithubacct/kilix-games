@@ -317,6 +317,14 @@ void text_draw_shadow(sr_canvas *c, float x, float y, const char *s, float px,
 void text_draw_glow(sr_canvas *c, float x, float y, const char *s, float px,
                     uint32_t rgb, uint32_t glow, float alpha, int align);
 
+/* Keyboard-style repeats for a held stick or d-pad. */
+struct kittyin_gamepad_event;
+typedef struct {
+    int held[2];
+    uint8_t owner[2];
+} PadDirections;
+int gfx_pad_direction(PadDirections *pad, const struct kittyin_gamepad_event *event);
+
 /* Changed tiles for the Kitty terminal host (main.c). A null previous
  * frame calls for a full repaint. */
 #define GFX_DAMAGE_MAX_RECTS 8

@@ -109,7 +109,7 @@ typedef struct {
     double since_frame;
     double save_timer;
     kittyin_gamepads pads;
-    int pad_dir[2];          /* current stick/d-pad direction per axis */
+    PadDirections pad;
     double pad_repeat;
     bool pads_ok;
     Settings applied;        /* volumes last pushed to the mixer */
@@ -210,35 +210,52 @@ static void cb_event(kilix_game_host *host, void *user, const kittyin_event *e)
     if (H->app.quit) kilix_game_host_request_stop(host);
 }
 
+int gfx_pad_direction(PadDirections *pad, const kittyin_gamepad_event *e)
+{
+    if (e->kind == KITTYIN_GAMEPAD_DISCONNECTED) {
+        for (int axis = 0; axis < 2; axis++)
+            if (pad->owner[axis] == e->gamepad) pad->held[axis] = IN_NONE;
+        return IN_NONE;
+    }
+    if (e->initial || e->kind != KITTYIN_GAMEPAD_AXIS) return IN_NONE;
+    int axis;
+    if (e->control == 0 || e->control == 6) axis = 0;
+    else if (e->control == 1 || e->control == 7) axis = 1;
+    else return IN_NONE;
+
+    int key = IN_NONE;
+    if (e->value < -16000) key = axis ? IN_UP : IN_LEFT;
+    if (e->value > 16000) key = axis ? IN_DOWN : IN_RIGHT;
+    if (!key && e->gamepad != pad->owner[axis]) return IN_NONE;
+    pad->owner[axis] = e->gamepad;
+    if (pad->held[axis] == key) return IN_NONE;
+    pad->held[axis] = key;
+    return key;
+}
+
 static void poll_pads(Host *H, double dt)
 {
     if (!H->pads_ok) return;
     kittyin_gamepads_poll(&H->pads, kilix_game_monotonic_ns() / 1000000);
     kittyin_gamepad_event e;
     while (kittyin_gamepads_next(&H->pads, &e)) {
-        if (e.initial) continue;
-        if (e.kind == KITTYIN_GAMEPAD_BUTTON && e.value) {
+        if (e.kind == KITTYIN_GAMEPAD_BUTTON && e.value && !e.initial) {
             static const int map[8] = { IN_OK, IN_BACK, IN_UNDO, IN_HINT, IN_PREV, IN_NEXT, IN_VIEW, IN_PAUSE };
             if (e.control < 8) emit(H, map[e.control], 0, 0, 0);
-        } else if (e.kind == KITTYIN_GAMEPAD_AXIS) {
-            int axis = (e.control == 0 || e.control == 6) ? 0 : (e.control == 1 || e.control == 7) ? 1 : -1;
-            if (axis < 0) continue;
-            int dir = e.value < -16000 ? -1 : e.value > 16000 ? 1 : 0;
-            if (dir != H->pad_dir[axis]) {
-                H->pad_dir[axis] = dir;
-                if (dir) {
-                    emit(H, axis == 0 ? (dir < 0 ? IN_LEFT : IN_RIGHT) : (dir < 0 ? IN_UP : IN_DOWN), 0, 0, 0);
-                    H->pad_repeat = 0.40;
-                }
+        } else {
+            int key = gfx_pad_direction(&H->pad, &e);
+            if (key) {
+                emit(H, key, 0, 0, 0);
+                H->pad_repeat = 0.40;
             }
         }
     }
-    if (H->pad_dir[0] || H->pad_dir[1]) {
+    if (H->pad.held[0] || H->pad.held[1]) {
         H->pad_repeat -= dt;
         if (H->pad_repeat <= 0) {
             H->pad_repeat = 0.13;
-            if (H->pad_dir[0]) emit(H, H->pad_dir[0] < 0 ? IN_LEFT : IN_RIGHT, 0, 0, 0);
-            if (H->pad_dir[1]) emit(H, H->pad_dir[1] < 0 ? IN_UP : IN_DOWN, 0, 0, 0);
+            for (int axis = 0; axis < 2; axis++)
+                if (H->pad.held[axis]) emit(H, H->pad.held[axis], 0, 0, 0);
         }
     }
 }
