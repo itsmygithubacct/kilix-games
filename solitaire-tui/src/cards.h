@@ -19,7 +19,6 @@ typedef struct CardSet {
     sr_canvas face[52];
     sr_canvas backs[BACK_COUNT];
     sr_canvas shadow;          /* soft shadow mask, shadow_pad larger all round */
-    sr_canvas shadow_rim;      /* the same with the middle cut out (the card hides it) */
     int shadow_pad;
     bool built;
 } CardSet;

@@ -972,6 +972,44 @@ static int frame_test(void)
 
 /* ------------------------------------------------------------ asset test */
 
+/* Match full source-over drawing, including when two adjacent clips
+ * split a card and its shadow through the middle. */
+static void check_card_layers(int w, int h)
+{
+    CardSet cs = {0};
+    sr_canvas expected = {0}, got = {0};
+    int width = 2 * w, height = 2 * h;
+    bool ok = cards_build(&cs, w, h, 0, false) && sr_canvas_init(&expected, width, height) &&
+              sr_canvas_init(&got, width, height);
+    CHECK(ok, "card layers %dx%d", w, h);
+    if (!ok) goto done;
+    for (int i = -BACK_COUNT; i < 52; i++) {
+        cs.back = i < 0 ? -i - 1 : 0;
+        const sr_canvas *img = i < 0 ? &cs.backs[cs.back] : &cs.face[i];
+        for (int j = 0; j < 4; j++) {
+            int x = j == 1 ? -w / 3 : w / 2, y = j == 1 ? -h / 4 : h / 2;
+            float lift = j == 0 ? 0.0f : 1.0f, alpha = j == 3 ? 0.6f : 1.0f;
+            sr_clear(&expected, 0x234567);
+            sr_canvas_reset_clip(&got);
+            sr_clear(&got, 0x234567);
+            if (alpha == 1.0f) card_draw_shadow(&expected, &cs, x, y, lift, 0.9f);
+            sr_blit_alpha(&expected, img, x, y, alpha);
+            int parts = j == 2 ? 2 : 1;
+            for (int p = 0; p < parts; p++) {
+                sr_canvas_set_clip(&got, p * w, 0, width / parts, height);
+                if (alpha == 1.0f) card_draw_shadow_rim(&got, &cs, x, y, lift, 0.9f);
+                card_draw(&got, &cs, i, x, y, 1.0f, alpha);
+            }
+            CHECK(memcmp(expected.px, got.px, (size_t)width * height * sizeof *got.px) == 0,
+                  "card layers %dx%d face %d case %d", w, h, i, j);
+        }
+    }
+done:
+    sr_canvas_free(&expected);
+    sr_canvas_free(&got);
+    cards_free(&cs);
+}
+
 static int asset_test(void)
 {
     char err[256];
@@ -989,9 +1027,10 @@ static int asset_test(void)
     sound_init(true);
     CHECK(sound_loaded() == sound_expected(), "sounds %d of %d", sound_loaded(), sound_expected());
     sound_shutdown();
-    CardSet cs = {0};
-    CHECK(cards_build(&cs, 90, 126, 0, false), "card sprites build");
-    cards_free(&cs);
+    check_card_layers(8, 10);
+    check_card_layers(35, 49);
+    check_card_layers(90, 126);
+    check_card_layers(234, 327);
     if (fail_count) return 1;
     printf("PASS: fonts, %d card images, 6 backgrounds, %d sounds\n", art, sound_expected());
     return 0;

@@ -109,8 +109,10 @@ static void burst(App *a, float x, float y, int n, uint32_t color, float speed)
     if (a->set.anim == ANIM_INSTANT) n /= 3;
     for (int i = 0; i < n; i++) {
         float ang = frand(a) * 6.2831853f, sp = speed * (0.3f + frand(a));
-        add_particle(a, x, y, cosf(ang) * sp, sinf(ang) * sp - speed * 0.3f, 0.5f + frand(a) * 0.5f,
-                     a->L.cw * (0.025f + frand(a) * 0.03f), color, 0, 0);
+        /* Keep seeded effects independent of argument evaluation order. */
+        float size = a->L.cw * (0.025f + frand(a) * 0.03f);
+        float life = 0.5f + frand(a) * 0.5f;
+        add_particle(a, x, y, cosf(ang) * sp, sinf(ang) * sp - speed * 0.3f, life, size, color, 0, 0);
     }
 }
 
@@ -597,14 +599,19 @@ static void update_fountain(App *a, float dt)
             f->y = floor_y;
             f->vy = -f->vy * 0.74f;
             if (fabsf(f->vy) > ch * 1.2f) {
-                for (int k = 0; k < 4; k++)
-                    add_particle(a, f->x + cw / 2, f->y + ch, (frand(a) - 0.5f) * cw * 3, -frand(a) * ch * 2,
-                                 0.6f, cw * 0.04f, 0xFFE9A8, 0, 0);
+                for (int k = 0; k < 4; k++) {
+                    float vy = -frand(a) * ch * 2;
+                    float vx = (frand(a) - 0.5f) * cw * 3;
+                    add_particle(a, f->x + cw / 2, f->y + ch, vx, vy, 0.6f, cw * 0.04f, 0xFFE9A8, 0, 0);
+                }
             }
         }
-        if (frand(a) < dt * 14)
-            add_particle(a, f->x + cw * frand(a), f->y + ch * frand(a), 0, -cw * 0.3f, 0.7f, cw * 0.05f,
+        if (frand(a) < dt * 14) {
+            float y = f->y + ch * frand(a);
+            float x = f->x + cw * frand(a);
+            add_particle(a, x, y, 0, -cw * 0.3f, 0.7f, cw * 0.05f,
                          (f->face / 13 == 1 || f->face / 13 == 2) ? 0xFF8A8A : 0xBFD6FF, 1, f->face / 13);
+        }
         if (f->x < -cw * 1.5f || f->x > a->L.W + cw * 0.5f) f->live = false;
     }
 }
