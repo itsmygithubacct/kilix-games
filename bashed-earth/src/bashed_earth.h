@@ -141,7 +141,8 @@ typedef struct {
 } Biome;
 extern const Biome BIOMES[BIOME_COUNT];
 
-void terrain_generate(int width, int height, const float *surfaceYs);
+enum { TERRAIN_MAX_DIMENSION = 8192 };
+bool terrain_generate(int width, int height, const float *surfaceYs);
 /* The whole automaton as bytes, for the neural lab's replayable turns. */
 size_t terrain_serialized_size(void);
 void terrain_serialize(uint8_t *out);             /* terrain_serialized_size() bytes */

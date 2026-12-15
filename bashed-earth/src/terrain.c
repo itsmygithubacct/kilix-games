@@ -76,6 +76,26 @@ void terrain_serialize(uint8_t *out)
         if (span) memcpy(out, spans[i], span);
 }
 
+/* Allocate all buffers before replacing the current world. */
+static bool terrain_storage(int width, int height)
+{
+    if (grid && width == cols && height == rows) return true;
+    size_t span = sizeof(int16_t) * (size_t)height;
+    uint8_t *cells = malloc((size_t)width * (size_t)height);
+    int16_t *lo = malloc(span), *hi = malloc(span);
+    int16_t *nextLo = malloc(span), *nextHi = malloc(span);
+    if (!cells || !lo || !hi || !nextLo || !nextHi) {
+        free(cells); free(lo); free(hi); free(nextLo); free(nextHi);
+        return false;
+    }
+    free(grid); free(rowMinX); free(rowMaxX); free(nextMinX); free(nextMaxX);
+    grid = cells;
+    rowMinX = lo; rowMaxX = hi;
+    nextMinX = nextLo; nextMaxX = nextHi;
+    cols = width; rows = height;
+    return true;
+}
+
 /* Rejects (returning false, the live terrain untouched) any buffer that is
  * not a snapshot this module could have written. */
 bool terrain_deserialize(const uint8_t *in, size_t size)
@@ -83,7 +103,8 @@ bool terrain_deserialize(const uint8_t *in, size_t size)
     int32_t dims[2];
     if (size < 9) return false;
     memcpy(dims, in, 8);
-    if (dims[0] <= 0 || dims[1] <= 0 || dims[0] > 8192 || dims[1] > 8192) return false;
+    if (dims[0] <= 0 || dims[1] <= 0 || dims[0] > TERRAIN_MAX_DIMENSION ||
+        dims[1] > TERRAIN_MAX_DIMENSION) return false;
     size_t cells = (size_t)dims[0] * (size_t)dims[1], span = (size_t)dims[1] * sizeof(int16_t);
     if (size != 9 + cells + 4 * span) return false;
     /* Validate before installing: every material must be known, and every
@@ -100,22 +121,7 @@ bool terrain_deserialize(const uint8_t *in, size_t size)
             memcpy(&hi, spanBytes + ((size_t)(a + 1) * dims[1] + r) * sizeof(int16_t), sizeof hi);
             if (lo < 0 || lo > dims[0] || hi < -1 || hi > dims[0] - 1) return false;
         }
-    if (dims[0] != cols || dims[1] != rows || !grid) {
-        free(grid); free(rowMinX); free(rowMaxX); free(nextMinX); free(nextMaxX);
-        cols = dims[0];
-        rows = dims[1];
-        grid = malloc(cells);
-        rowMinX = malloc(span);
-        rowMaxX = malloc(span);
-        nextMinX = malloc(span);
-        nextMaxX = malloc(span);
-        if (!grid || !rowMinX || !rowMaxX || !nextMinX || !nextMaxX) {
-            free(grid); free(rowMinX); free(rowMaxX); free(nextMinX); free(nextMaxX);
-            grid = NULL; rowMinX = rowMaxX = nextMinX = nextMaxX = NULL;
-            cols = rows = 0;
-            return false;
-        }
-    }
+    if (!terrain_storage(dims[0], dims[1])) return false;
     anyActive = in[8] != 0;
     revision++;
     in += 9;
@@ -147,16 +153,17 @@ static void wake_span(int gy, int x0, int x1)
 
 static void wake_cell(int gx, int gy) { wake_span(gy, gx - 2, gx + 2); }
 
-void terrain_generate(int width, int height, const float *surfaceYs)
+bool terrain_generate(int width, int height, const float *surfaceYs)
 {
-    cols = width;
-    rows = height;
-    free(grid); free(rowMinX); free(rowMaxX); free(nextMinX); free(nextMaxX);
-    grid = calloc((size_t)cols * rows, 1);
-    rowMinX = malloc(rows * sizeof(int16_t));
-    rowMaxX = malloc(rows * sizeof(int16_t));
-    nextMinX = malloc(rows * sizeof(int16_t));
-    nextMaxX = malloc(rows * sizeof(int16_t));
+    if (!surfaceYs || width <= 0 || height <= 0 || width > TERRAIN_MAX_DIMENSION ||
+        height > TERRAIN_MAX_DIMENSION) return false;
+    int *surfaceRows = malloc(sizeof(int) * (size_t)width);
+    if (!surfaceRows) return false;
+    if (!terrain_storage(width, height)) {
+        free(surfaceRows);
+        return false;
+    }
+    memset(grid, 0, (size_t)cols * (size_t)rows);
     for (int i = 0; i < rows; i++) {
         rowMinX[i] = nextMinX[i] = (int16_t)cols;   /* empty span */
         rowMaxX[i] = nextMaxX[i] = -1;
@@ -164,8 +171,6 @@ void terrain_generate(int width, int height, const float *surfaceYs)
     anyActive = false;
     revision++;
     reactCount = 0;
-
-    int *surfaceRows = malloc(sizeof(int) * cols);
 
     for (int gx = 0; gx < cols; gx++) {
         float surfaceY = surfaceYs[gx];
@@ -253,6 +258,7 @@ void terrain_generate(int width, int height, const float *surfaceYs)
                      : G.terrainType == TERRAIN_VOLCANIC ? M_ASH
                      : G.terrainType == TERRAIN_CANYON ? M_WATER : 0;
     G.precipRate = 0;
+    return true;
 }
 
 void terrain_tick_precipitation(void)
@@ -282,8 +288,13 @@ int terrain_check_ice_stability(void)
     if (!grid) return 0;
     int n = cols * rows;
     int16_t *dist = malloc(sizeof(int16_t) * n);
-    memset(dist, 0xff, sizeof(int16_t) * n);      /* -1 everywhere */
     int *queue = malloc(sizeof(int) * n * 2);
+    if (!dist || !queue) {
+        free(dist);
+        free(queue);
+        return 0;
+    }
+    memset(dist, 0xff, sizeof(int16_t) * n);      /* -1 everywhere */
     int qtail = 0;
 
     for (int gx = 0; gx < cols; gx++) {

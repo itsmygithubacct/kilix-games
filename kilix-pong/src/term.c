@@ -125,7 +125,15 @@ void term_emergency_restore(void)
     static const char keyboard_pop[] = "\x1b\\\x1b[<u";
 
     if (!claim_shutdown()) return;
-    if (keyboard_active)
-        (void)write(STDOUT_FILENO, keyboard_pop, sizeof keyboard_pop - 1);
+    if (keyboard_active) {
+        /* Finish short writes without waiting on a blocked terminal. */
+        size_t sent = 0;
+        while (sent < sizeof keyboard_pop - 1u) {
+            ssize_t count = write(STDOUT_FILENO, keyboard_pop + sent,
+                                  sizeof keyboard_pop - 1u - sent);
+            if (count > 0) sent += (size_t)count;
+            else if (count >= 0 || errno != EINTR) break;
+        }
+    }
     kittyfb_emergency_restore(&framebuffer);
 }

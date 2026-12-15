@@ -247,9 +247,24 @@ static void test_weapons(void)
 static void test_terrain(void)
 {
     fresh(9);
+    G.W = 0;
+    G.gameState = GS_STORE;
+    game_launch();
+    EXPECT(G.gameState == GS_START && G.screen == SCR_TITLE,
+           "invalid terrain size returns to the title");
+
+    fresh(9);
     G.terrainSetting = TERRAIN_GRASS + 1;
     game_reset_to_start();
     game_start_from_menu();
+    const uint8_t *live = terrain_grid();
+    uint32_t version = terrain_revision();
+    float sample = 0;
+    EXPECT(live && !terrain_generate(1, 1, NULL) &&
+           !terrain_generate(TERRAIN_MAX_DIMENSION + 1, 1, &sample) &&
+           !terrain_generate(1, 0, &sample) &&
+           terrain_grid() == live && terrain_revision() == version,
+           "rejected terrain leaves the live grid untouched");
     float x = (float)G.W / 2, ground = terrain_get_height(x);
     terrain_remove_radius(x, ground + 20, 30);
     terrain_add_material(x, ground + 10, 12, M_WATER);

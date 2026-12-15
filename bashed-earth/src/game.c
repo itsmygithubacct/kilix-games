@@ -1567,11 +1567,13 @@ static int roll_biome(void)
     return rand() % pool;
 }
 
-static void terrain_roll_and_generate(void)
+static bool terrain_roll_and_generate(void)
 {
+    if (G.W <= 0 || G.H <= 0 || G.W > TERRAIN_MAX_DIMENSION ||
+        G.H > TERRAIN_MAX_DIMENSION) return false;
+    float *surface = malloc(sizeof(float) * (size_t)G.W);
+    if (!surface) return false;
     G.terrainType = roll_biome();
-
-    float *surface = malloc(sizeof(float) * G.W);
     float baseHeight = G.H * 0.65f;
     float phase = frandf() * 1000.0f;
     for (int x = 0; x < G.W; x++) {
@@ -1596,8 +1598,8 @@ static void terrain_roll_and_generate(void)
                     if (x + k >= 0 && x + k < G.W) { sum += surface[x + k]; n++; }
                 smooth[x] = sum / (float)n;
             }
-            memcpy(surface, smooth, sizeof(float) * G.W);
-            free(smooth);
+            free(surface);
+            surface = smooth;
         }
         for (int x = 0; x < G.W; x++) {
             float step = 44.0f;
@@ -1629,8 +1631,9 @@ static void terrain_roll_and_generate(void)
             surface[x] = clampf(surface[x], G.H * 0.25f, (float)(G.H - 20));
         }
     }
-    terrain_generate(G.W, G.H, surface);
+    bool ready = terrain_generate(G.W, G.H, surface);
     free(surface);
+    return ready;
 }
 
 static void apply_biome_rules(void)
@@ -1646,13 +1649,17 @@ static void apply_biome_rules(void)
 
 void game_launch(void)
 {
+    if (!terrain_roll_and_generate()) {
+        game_reset_to_start();
+        return;
+    }
+
     /* lock wallets at post-shopping value; leftover carries forward */
     for (int i = 0; i < G.numPlayers; i++) {
         G.wallets[i] = game_money_left(i);
         G.upgSpent[i] = 0;
     }
 
-    terrain_roll_and_generate();
     spawn_tanks();
 
     for (int i = 0; i < G.numPlayers; i++) {
