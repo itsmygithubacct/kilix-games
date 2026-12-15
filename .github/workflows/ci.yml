@@ -21,6 +21,11 @@ jobs:
         run: >-
           sudo apt-get update && sudo apt-get install -y build-essential zip unzip
           zlib1g-dev imagemagick python3-pil binutils bubblewrap
+      - name: Install PuzzLLM text rendering dependencies
+        if: matrix.game == 'puzzllm'
+        run: |
+          sudo apt-get install -y pkg-config libfontconfig-dev libfreetype-dev
+          pkg-config --print-errors --exists fontconfig freetype2
       - name: Allow unprivileged user namespaces (puzzllm's sandbox tests)
         if: matrix.game == 'puzzllm'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
