@@ -193,6 +193,10 @@ class InlineGame:
             self.pump(0.05)
             pid, status = os.waitpid(self.pid, os.WNOHANG)
             if pid:
+                # The child can restore the keyboard after pump returns and
+                # before waitpid observes its exit. Drain the queued bytes.
+                while select.select([self.fd], [], [], 0)[0] and self.pump(0.05):
+                    pass
                 os.close(self.fd)
                 return os.waitstatus_to_exitcode(status)
         os.kill(self.pid, signal.SIGKILL)
