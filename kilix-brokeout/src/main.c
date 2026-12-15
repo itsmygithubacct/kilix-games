@@ -392,7 +392,7 @@ static int run_interactive(void)
         return 1;
     }
     /* Restore the terminal on every signal whose default action ends the
-       process, not only Ctrl+C and SIGTERM. */
+       process, including SIGINT and SIGTERM. */
     static const int fatal[] = { SIGINT, SIGQUIT, SIGTERM, SIGHUP, SIGSEGV, SIGBUS,
                                  SIGFPE, SIGABRT };
     for (size_t i = 0; i < sizeof fatal / sizeof fatal[0]; i++) signal(fatal[i], on_signal);
@@ -455,10 +455,7 @@ static int run_interactive(void)
             }
             const kittykb_event *event = &ev.key;
             if (event->action == KITTYKB_ACTION_RELEASE) continue;
-            if (kittyts_is_interrupt(event)) {
-                G.quit = true;
-                continue;
-            }
+            if (kittyts_is_interrupt(event)) continue;
             int key = game_key_from_event(event);
             if (key < 0 || (event->action == KITTYKB_ACTION_REPEAT && !repeatable_key(key)))
                 continue;

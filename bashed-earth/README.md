@@ -117,7 +117,7 @@ clickable, and the wheel changes a setting.
 the weapon grid, X uses a Repair Kit, Start pauses, and B goes back.
 
 The game exits through Quit on the title, pause or match-over menus (Esc on
-the title moves to Quit). Ctrl+C also exits and restores the terminal. In the
+the title moves to Quit). Ctrl+C leaves the game running. In the
 pause and match-over menus only Enter confirms, since Space fires.
 
 ## Settings and saved progress

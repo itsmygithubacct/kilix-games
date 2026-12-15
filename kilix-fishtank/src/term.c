@@ -222,11 +222,12 @@ int term_poll_key(void)
         if (event.kind != KITTYIN_EVENT_KEY ||
             event.data.key.action == KITTYKB_ACTION_RELEASE)
             continue;
-        if (kittyts_is_interrupt(&event.data.key)) {
-            G.quit = true;
-            return -1;
-        }
+        if (kittyts_is_interrupt(&event.data.key)) continue;
         int key = game_key(event.data.key.key);
+        if (event.data.key.action == KITTYKB_ACTION_REPEAT &&
+            (key == KEY_ESC || key == 'p' || key == 'P' ||
+             (key == KEY_ENTER && (G.paused || G.screen != WATER))))
+            continue;
         if (key >= 0) return key;
     }
     return -1;

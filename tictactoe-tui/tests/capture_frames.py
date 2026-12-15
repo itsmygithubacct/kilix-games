@@ -18,7 +18,7 @@ STEPS is a comma-separated list:
     key:NAME       press a key: enter, esc, up, down, left, right, space,
                    tab, backspace, or a single character (key:5, key:q)
 The script starts once the first frame arrives; the game is ended with
-Ctrl+C afterwards.
+SIGTERM afterwards.
 
 The default script captures the title, the new-game screen, a squares match
 after the two-digit entry of a cell, and the pause menu.
@@ -194,7 +194,7 @@ def main():
             else:
                 problems.append(f"unknown step {step!r}")
         try:
-            os.write(master, b"\x03")
+            os.kill(pid, signal.SIGTERM)
         except OSError:
             pass
         deadline = time.time() + 10
@@ -206,7 +206,7 @@ def main():
         else:
             os.kill(pid, signal.SIGKILL)
             os.waitpid(pid, 0)
-            problems.append("did not exit after Ctrl+C")
+            problems.append("did not exit after SIGTERM")
         os.close(master)
     for p in problems:
         print(f"capture-frames: {p}", file=sys.stderr)

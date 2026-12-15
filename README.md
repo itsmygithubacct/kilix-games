@@ -4,6 +4,10 @@ Terminal games for Linux, with fifteen playable editions in thirteen directories
 The graphical games draw in terminals that support the Kitty graphics protocol.
 Solitaire TUI uses Python curses and the text edition of Tic-Tac-Toe uses ANSI.
 
+In every graphical edition, press **Esc** during play for the menu. If a
+panel or selection is open, Esc backs out first. **Ctrl+C** leaves the
+game running. Choose **Quit** to leave the game.
+
 | Game and instructions | Catalog id | Executable in game directory | Description | Screenshot |
 |---|---|---|---|---|
 | [Bashed Earth](bashed-earth/README.md) | `bashed-earth` | `bashed-earth` | Trade artillery fire across six worlds where shells carve craters, rain fills lakes and lava hardens into glass. | [View](bashed-earth/docs/screenshots/battle.png) |

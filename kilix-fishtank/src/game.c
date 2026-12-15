@@ -1806,10 +1806,6 @@ void game_handle_key(int key)
 {
     if (reef_input(key)) return;
     switch (key) {
-    case KEY_ESC:
-        if (G.showHelp) G.showHelp = false;
-        else G.quit = true;
-        break;
     case KEY_ENTER:
     case ' ':
     {
@@ -1866,9 +1862,6 @@ void game_handle_key(int key)
     }
     case 'c': case 'C':
         clear_sharks();
-        break;
-    case 'p': case 'P':
-        G.paused = !G.paused;
         break;
     case 'h': case 'H': case '?':
         G.showHelp = !G.showHelp;

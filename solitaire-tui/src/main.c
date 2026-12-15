@@ -1147,10 +1147,7 @@ static void on_event(kilix_game_host *host, void *user, const kittyin_event *e)
     if (e->kind == KITTYIN_EVENT_KEY) {
         const kittykb_event *k = &e->data.key;
         if (k->action == KITTYKB_ACTION_RELEASE) return;
-        if (kittyts_is_interrupt(k)) {
-            kilix_game_host_request_stop(host);
-            return;
-        }
+        if (kittyts_is_interrupt(k)) return;
         uint32_t mods = 0;
         if (k->modifiers & KITTYKB_MOD_SHIFT) mods |= KM_SHIFT;
         if (k->modifiers & KITTYKB_MOD_ALT) mods |= KM_ALT;

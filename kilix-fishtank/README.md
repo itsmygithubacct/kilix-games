@@ -37,9 +37,16 @@ The tank starts with fish alone. Add a shark to watch the school scatter, or lau
 | F / S / B | Add fish, shark or boat in the home tank |
 | M / C / R | Toggle fishing with one boat, clear sharks, regenerate home tank |
 | O | Open settings from the home aquarium |
-| P / H or ? / I / A | Pause, show controls, toggle HUD, toggle audio |
+| Esc / P | Open the pause menu or resume. Esc also closes a panel or cancels placement. |
+| H or ? / I / A | Show controls, toggle HUD, toggle audio |
 | T | Leave the current tour or aquarium for the title |
-| Esc / Q | Close the current panel or quit, or quit directly with Q |
+| Q | Quit |
+
+The pause menu lets you resume, check the controls, change settings, return to
+the title or quit. Use the arrow keys and Enter, or click a row. The dive
+clock stays stopped while you read the controls or adjust settings. Reef Rush
+keeps the difficulty you chose at the start of the tour. Ctrl+C leaves the
+game open.
 
 Linux joystick devices use the first stick or D-pad for aim and menus. Buttons 0–3 select/feed, cancel, open the logbook and arrange specimens. Buttons 4–7 open the title, help, settings and pause. Device numbering depends on the controller.
 

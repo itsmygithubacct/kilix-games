@@ -1165,7 +1165,7 @@ static void draw_help(sr_canvas *c, const App *a, const Art *art)
             { "V  TAB", "hide the result to look at the board" },
             { "ESC  P", "pause menu; ESC goes back in menus" },
             { "GAMEPAD", "stick / d-pad, A choose, B back, X undo, Y hint, START pause" },
-            { "CTRL+C", "leave at once (the match is saved)" },
+            { "QUIT", "choose from a menu to save the match and leave" },
         };
         for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
             if (y + fs > py + ph - 30 * s) break;

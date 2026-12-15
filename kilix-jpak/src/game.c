@@ -890,7 +890,8 @@ void game_handle_key(int key)
         else if (down) { G.menu = wrap(G.menu + 1, TM_COUNT); sound_play(SFX_MENU, .4f, 1.0f); }
         else if (ok) title_activate(G.menu);
         else if (key == 'h') title_activate(TM_HELP);
-        else if (back) G.quit = true;
+        else if (key == 'q') G.quit = true;
+        else if (back) G.menu = TM_QUIT;
         break;
     case GS_MAP:
         if (left) { G.map_sel = wrap(G.map_sel - 1, LEVELS_PER_WORLD); sound_play(SFX_MENU, .4f, 1.0f); }

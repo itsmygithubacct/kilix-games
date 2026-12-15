@@ -9,6 +9,7 @@ the logical, shifted or base-layout key. On a Cyrillic keyboard, for example,
 the logical key can be U+0441 while the base-layout key is `c`. Releases
 are ignored. The game still owns saving, shutdown and terminal restoration.
 
-Bashed Earth uses the helper in `src/term.c` and tests the mapping with
+Bashed Earth uses the helper in `src/term.c` to ignore the shortcut during
+play and in menus. It tests the mapping with
 `--menu-test`. The library tests also cover repeats, missing events and
 other Ctrl combinations.

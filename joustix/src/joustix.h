@@ -29,7 +29,7 @@ enum { GAMEOVER_RESTART, GAMEOVER_MENU, GAMEOVER_QUIT, GAMEOVER_OPTION_COUNT };
    AUTOPILOT the scripted game_autopilot(). */
 enum { PILOT_YOU, PILOT_NEURAL, PILOT_AUTOPILOT, PILOT_COUNT };
 /* The title is a main menu and P/Esc opens a pause menu; the game is left
-   through QUIT (or Ctrl+C), not a key. */
+   through QUIT. */
 enum { MENU_START, MENU_DIFFICULTY, MENU_PILOT, MENU_MODE, MENU_SETTINGS, MENU_RECORDS, MENU_HELP, MENU_QUIT, MENU_ROWS };
 enum { PAUSE_RESUME, PAUSE_RESTART, PAUSE_MENU, PAUSE_QUIT, PAUSE_ROWS };
 enum {

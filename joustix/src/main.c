@@ -185,10 +185,7 @@ static int run_interactive(void)
         bool held_input = term_has_release_events();
         while (term_next_key_event(&event)) {
             if (event.action != KITTYKB_ACTION_PRESS) continue;
-            if (kittyts_is_interrupt(&event)) {
-                G.quit = true;
-                continue;
-            }
+            if (kittyts_is_interrupt(&event)) continue;
             int key = game_key_from_event(&event);
             if (key < 0 || (held_input && G.state == GS_PLAYING &&
                             gameplay_control_key(key))) continue;

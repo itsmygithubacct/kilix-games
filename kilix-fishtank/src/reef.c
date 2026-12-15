@@ -54,7 +54,8 @@ void reef_start(Mode mode)
     }
     G.screen = WATER;
     G.showInfo = true;
-    G.showHelp = G.placing = false;
+    G.showHelp = G.placing = G.paused = false;
+    G.choice = 0;
     G.dive = G.completed = G.toastTicks = 0;
     begin_dive();
 }
@@ -136,26 +137,49 @@ void reef_tick(void)
 }
 
 int reef_menu_step(void) { return G.H < 480 ? 31 : 43; }
+
+int reef_menu_rows(void)
+{
+    if (G.screen == TITLE || (G.screen == WATER && G.paused)) return 5;
+    return G.screen == OPTIONS ? 4 : 0;
+}
+
+int reef_menu_width(void)
+{
+    if (G.screen == TITLE) return (int)fmaxf(256, G.W * 38 / 100);
+    return (int)fminf(G.W - 32, G.screen == WATER ? 440 : 584) - 48;
+}
+
 int reef_menu_top(void)
 {
-    return G.screen == TITLE ? G.H * 42 / 100 : G.H / 2 - reef_menu_step();
+    if (G.screen == TITLE) return G.H * 42 / 100;
+    return (G.H - reef_menu_rows() * reef_menu_step()) / 2 + 12;
 }
 int reef_menu_row(int y)
 {
     int top = reef_menu_top(), step = reef_menu_step();
-    return y < top || y >= top + 4 * step ? -1 : (y - top) / step;
+    if (y < top || y >= top + reef_menu_rows() * step ||
+        (y - top) % step >= step - 3) return -1;
+    return (y - top) / step;
 }
 
 static void toggle_panel(Screen screen)
 {
     if (G.screen == screen) G.screen = G.returnScreen;
     else { G.returnScreen = G.screen; G.screen = screen; }
+    G.choice = G.screen == WATER && G.paused ? 2 : 0;
+}
+
+static void return_to_title(void)
+{
+    G.placing = G.paused = false;
+    G.screen = TITLE;
     G.choice = 0;
 }
 
 static bool menu_input(int key)
 {
-    int rows = G.screen == TITLE || G.screen == OPTIONS ? 4 : 1;
+    int rows = reef_menu_rows();
     if (G.screen == LOGBOOK) {
         if (key == KEY_ESC || key == 'j' || key == KEY_MOUSE || key == KEY_ENTER)
             toggle_panel(LOGBOOK);
@@ -167,19 +191,34 @@ static bool menu_input(int key)
         }
         return true;
     }
+    if (!rows) return true;
     if (key == KEY_UP || key == KEY_DOWN) {
         G.choice = (G.choice + (key == KEY_UP ? rows-1 : 1)) % rows;
         return true;
     }
     if (key == KEY_MOUSE || key == KEY_MOUSE_MOVE) {
         int row = reef_menu_row(G.mouseY);
-        int width = G.screen == TITLE ? G.W*38/100 : (int)fminf(G.W-32,584)-48;
+        int width = reef_menu_width();
         int left = G.screen == TITLE ? G.W/16 : (G.W-width)/2;
         if (row < 0 || G.mouseX < left || G.mouseX >= left+width) return true;
         G.choice = row;
     }
+    if (G.screen == WATER) {
+        if (key == KEY_ESC || key == 'p') G.paused = false;
+        else if (key == 'h' || key == '?') G.showHelp = true;
+        else if (key == KEY_ENTER || key == KEY_MOUSE) {
+            switch (G.choice) {
+            case 0: G.paused = false; break;
+            case 1: G.showHelp = true; break;
+            case 2: toggle_panel(OPTIONS); break;
+            case 3: return_to_title(); break;
+            case 4: G.quit = true; break;
+            }
+        }
+        return true;
+    }
     if (key == KEY_ESC) {
-        if (G.screen == TITLE) G.quit = true;
+        if (G.screen == TITLE) G.choice = rows - 1;
         else toggle_panel(OPTIONS);
         return true;
     }
@@ -188,11 +227,16 @@ static bool menu_input(int key)
     if (G.screen == TITLE) {
         if (key == KEY_LEFT || key == KEY_RIGHT) return true;
         if (G.choice < 2) reef_start(G.choice == 0 ? RUSH : TANK);
+        else if (G.choice == 4) G.quit = true;
         else toggle_panel(G.choice == 2 ? LOGBOOK : OPTIONS);
     } else {
         int dir = key == KEY_LEFT ? -1 : 1;
         switch (G.choice) {
-        case 0: P.difficulty = (P.difficulty + dir + 3) % 3; break;
+        case 0:
+            /* Keep the tour in the difficulty table where it started. */
+            if (G.paused && G.mode == RUSH) return true;
+            P.difficulty = (P.difficulty + dir + 3) % 3;
+            break;
         case 1: {
             const char *override = getenv("KILIX_FISHTANK_AUDIO_VOLUME");
             if (!override || !*override) {
@@ -219,13 +263,11 @@ bool reef_input(int key)
             G.showHelp = false;
         return true;
     }
-    if (key == 't') {
-        G.placing = G.paused = false;
-        G.screen = TITLE; G.choice = 0; return true;
-    }
-    if (G.paused) {
-        if (key == 'p' || key == KEY_ENTER || key == KEY_MOUSE || key == KEY_ESC) G.paused = false;
-        else if (key == 'h' || key == '?') G.showHelp = true;
+    if (key == 't') { return_to_title(); return true; }
+    if (G.paused) return menu_input(key);
+    if (key == 'p' || (key == KEY_ESC && !G.placing)) {
+        G.paused = true;
+        G.choice = 0;
         return true;
     }
     if (key == 'w' && G.mode == TANK) {

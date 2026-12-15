@@ -347,8 +347,14 @@ class GraphicalPlayTest(unittest.TestCase):
         self.assertLessEqual(updates(still), 5, f"{what}: a settled table kept redrawing")
 
     def quit(self, game: Game) -> None:
-        game.press("ctrl-c", 3.0)
-        self.assertEqual(game.status, 0, "Ctrl+C did not quit cleanly")
+        game.press("ctrl-c", 0.5)
+        self.assertIsNone(game.status, "Ctrl+C ended the session")
+        # Q returns from a game to the title. On the title Q quits.
+        for _ in range(3):
+            game.press("q", 0.8)
+            if game.status is not None:
+                break
+        self.assertEqual(game.status, 0, "Q did not quit cleanly")
 
     def test_idle_title_repaints_after_resize_resume_and_focus(self):
         game = self.start("inline")

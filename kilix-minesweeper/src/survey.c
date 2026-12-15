@@ -191,7 +191,7 @@ void key(App *a, uint32_t k) {
     bool enter = k == KITTYKB_KEY_ENTER || k == '\r' || k == '\n' || k == ' ';
     bool esc = k == KITTYKB_KEY_ESCAPE || k == 27;
     a->idle = 0;
-    if (k == 'q' || k == 3) {
+    if (k == 'q') {
         a->quit = true;
         return;
     }

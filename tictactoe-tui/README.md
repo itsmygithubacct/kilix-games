@@ -94,7 +94,7 @@ menu.
 | H, ? | ask VESPER for a hint |
 | V, Tab | hide the result to look at the board |
 | Esc, P | pause: resume, take back, restart round, settings, main menu, quit |
-| Ctrl+C | leave at once; the match in progress is saved |
+| Quit | choose this menu item to save the match in progress and leave |
 | gamepad | stick or d-pad moves, A chooses, B goes back, X takes back, Y hints, Start pauses |
 
 ### Settings and saved data
@@ -196,7 +196,7 @@ terminal is restored on every way out; and for the graphical edition:
   written as PPM images and checked for content;
 - `tests/pty_check_gfx.py`: on a pseudo-terminal that plays the terminal's
   side of shared-memory frame transfer, the game keeps drawing, redraws on
-  each key, restores the terminal after QUIT, Ctrl+C and
+  each key, stays open on Ctrl+C, restores the terminal after QUIT and
   SIGINT/SIGQUIT/SIGTERM/SIGHUP, and saves its settings;
 - `make check-sfx`: the committed sound bank matches a fresh render of
   `tools/gen_sfx.py`.

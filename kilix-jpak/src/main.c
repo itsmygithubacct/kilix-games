@@ -160,7 +160,7 @@ static int play(int forced_level)
             }
             const kittykb_event *k = &ev.key;
             if (k->action != KITTYKB_ACTION_PRESS && k->action != KITTYKB_ACTION_REPEAT) continue;
-            if (kittyts_is_interrupt(k)) { G.quit = true; continue; }
+            if (kittyts_is_interrupt(k)) continue;
             int key = game_key(k);
             if (key < 0) continue;
             if (k->action == KITTYKB_ACTION_REPEAT && G.state == GS_PLAY) continue;

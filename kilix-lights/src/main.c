@@ -631,8 +631,9 @@ static int run_interactive(const char *argv0)
         bool mouse_view = false;
         if (term_read_input() < 0) break;
         while (input_next(&event)) {
-            if (((event.kind == IN_KEY_DOWN || event.kind == IN_KEY_REPEAT) &&
-                 event.key == KEY_INTERRUPT) || app_handle(&app, &event) == APP_QUIT) {
+            if ((event.kind == IN_KEY_DOWN || event.kind == IN_KEY_REPEAT) &&
+                event.key == KEY_INTERRUPT) continue;
+            if (app_handle(&app, &event) == APP_QUIT) {
                 running = false;
                 break;
             }

@@ -325,10 +325,7 @@ static int run_interactive(void)
     while (!G.quit) {
         KeyEvent event;
         while (term_poll_event(&event)) {
-            if (event.key == KEY_INTERRUPT && event.action != KEY_ACTION_RELEASE) {
-                G.quit = true;
-                break;
-            }
+            if (event.key == KEY_INTERRUPT) continue;
             game_handle_event(&event);
         }
 
@@ -1412,7 +1409,7 @@ static void usage(void)
          "\ncontrols:\n"
          "  W/S player 1   Up/Down player 2   P/Esc pause menu   M sound\n"
          "  menus: Up/Down select, Left/Right change, Enter confirm;\n"
-         "  quit from the main, pause or game-over menu (Ctrl+C also exits)");
+         "  quit from the main, pause or game-over menu");
 }
 
 int main(int argc, char **argv)

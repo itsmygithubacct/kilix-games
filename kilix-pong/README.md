@@ -67,7 +67,7 @@ means normal builds and gameplay do not invoke Python.
 | Enter / Space | choose the selected item; on a setting, step to the next value |
 | P / Esc | open the pause menu, or resume from it |
 | M | toggle sound |
-| Ctrl+C | emergency exit |
+| Ctrl+C | leave the match running |
 
 The main menu has PLAY, both paddles (HUMAN / CPU / NEURAL / D3 / NEEDLE2 / NEEDLE3 / LFM2 / QWEN), CPU LEVEL,
 D3 MODEL (2B / 4B / 9B / 27B), SPEED-UP (OFF / CLASSIC +8 / FAST +18 / WILD +32 per hit, capped at 420),

@@ -242,10 +242,7 @@ int term_poll_key(void)
         if (event.kind != KITTYIN_EVENT_KEY) continue;
         const kittykb_event *k = &event.data.key;
         if (k->action == KITTYKB_ACTION_RELEASE) continue;
-        if (kittyts_is_interrupt(k)) {
-            G.quit = true;
-            return -1;
-        }
+        if (kittyts_is_interrupt(k)) continue;
         int key = game_key(k->key);
         if (k->action == KITTYKB_ACTION_REPEAT && !game_key_repeats(key))
             continue;

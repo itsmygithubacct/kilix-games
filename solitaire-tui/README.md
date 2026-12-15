@@ -86,7 +86,7 @@ itself out.
 | m | sound on or off |
 | esc / p | pause menu |
 | ? / F1 | how to play, with the rules of every game |
-| q | back to the title screen (q on the title quits); ctrl+c quits from anywhere |
+| q | back to the title screen (q on the title quits). Ctrl+C leaves the game open |
 
 On the title, picker and menu screens, use the arrows and Enter, or the mouse.
 

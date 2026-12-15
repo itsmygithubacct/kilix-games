@@ -2,7 +2,7 @@
 """Terminal lifecycle check for the graphical edition (run by `make test`).
 
 Like tests/pty_check.py, but for ./tictactoe-gfx: for each way out (QUIT
-confirmed on the title menu, Ctrl+C typed, and SIGINT, SIGQUIT, SIGTERM,
+confirmed on the title menu, Ctrl+C followed by Quit, and SIGINT, SIGQUIT, SIGTERM,
 SIGHUP sent from outside) it starts the game on a fresh pseudo-terminal
 that reports a pixel size, waits until it is drawing, ends it, and checks
 that the terminal's settings equal the ones it started with, that the
@@ -128,7 +128,12 @@ def run(case, data_home):
         return f"{case}: never drew a frame"
     out += read_for(master, 0.5)
     problems = []
-    if case == "menu-quit":
+    if case in ("menu-quit", "ctrl-c"):
+        if case == "ctrl-c":
+            os.write(master, b"\x03")
+            out += read_for(master, 0.6)
+            if b"\x1b[?1049l" in out:
+                problems.append("Ctrl+C closed the title")
         before_idle = FRAMES.count
         out += read_for(master, 2.0)
         if FRAMES.count - before_idle < 5:
@@ -140,8 +145,6 @@ def run(case, data_home):
             out += read_for(master, 0.4)
             if keys != b"\r" and FRAMES.count == before_key:
                 problems.append(f"no new frame after {keys!r}")
-    elif case == "ctrl-c":
-        os.write(master, b"\x03")
     else:
         os.kill(pid, getattr(signal, case))
     deadline = time.time() + 10

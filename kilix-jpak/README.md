@@ -104,7 +104,7 @@ kilix-jpak`) under `PREFIX` (default `/usr/local`).
 | R | back to the last beacon (costs a heart) |
 | H | help |
 | M | sound on / off |
-| Ctrl-C | quit at once |
+| Q | quit from the title or pause menu |
 
 Menus take the arrows and Enter, or the mouse. With **mouse aim** on in
 the settings, a click during play fires toward the pointer.

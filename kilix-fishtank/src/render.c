@@ -826,10 +826,6 @@ static void draw_text_shadow(float x, float y, const char *s,
     sr_text(&canvas, x, y, s, rgb, a, scale);
 }
 
-static void draw_text_center(float cx, float y, const char *s,
-                             uint32_t rgb, float a, int scale)
-{ sr_text_center(&canvas, cx, y, s, rgb, a, scale); }
-
 static void draw_treasure_chest(float x, float y)
 {
     float s = G.scale;
@@ -1618,7 +1614,7 @@ static void menu_row(int x, int width, int i, const char *label)
 
 static void draw_title(void)
 {
-    int left = W/16, width = W*38/100;
+    int left = W/16, width = reef_menu_width();
     // The plate slowly dissolves to the live school and returns.
     float phase = (G.frameCount % 1500)/60.f;
     float alpha = clampf(fmaxf(12-phase, phase-21), 0, 1);
@@ -1632,29 +1628,33 @@ static void draw_title(void)
         }
     }
     if (alpha < 1) fill_rect(0,0,W*0.49f,H,INK,0.79f*(1-alpha));
-    draw_text(left, H*.115f, "K I L I X", AQUA, 1, 2);
-    draw_text(left-2, H*.16f, "Fishtank", IVORY, 1, W >= 800 ? 5 : 4);
+    draw_text(left, H*.16f - 36, "K I L I X", AQUA, 1, 2);
+    draw_text(left-2, H*.16f, "Fishtank", IVORY, 1, W >= 840 && H >= 500 ? 5 : 4);
     draw_line(left, H*.32f, left+width, H*.32f, 1, GOLD, .85f);
-    static const char *labels[] = {"Reef Rush", "Home aquarium", "Species logbook", "Settings"};
-    for (int i=0; i<4; ++i) menu_row(left,width,i,labels[i]);
-    const char *hint[] = {"Three dives against the tide", "Care for your fish and place specimens",
-                          "Fish recorded at feeding time", "Difficulty, volume and rendering"};
-    draw_text(left,H*.34f,hint[G.choice],IVORY,1,1);
-    draw_text_shadow(left,H*.90f,"Arrows select   Enter dives in",AQUA,1,1);
+    static const char *labels[] = {"Reef Rush", "Home aquarium", "Species logbook", "Settings", "Quit game"};
+    for (int i=0; i<reef_menu_rows(); ++i) menu_row(left,width,i,labels[i]);
+    const char *hint[] = {"Three dives against the tide", "Care for your own reef",
+                          "Fish recorded at feeding time", "Difficulty, audio and visuals",
+                          "Leave the aquarium"};
+    draw_text_shadow(left,H*.34f,hint[G.choice],IVORY,1,1);
+    draw_text_shadow(left,H*.90f,"Arrows select   Enter confirms",AQUA,1,1);
 }
 
 static void draw_card(void)
 {
     float x, y;
     float w = fminf(W-32, 584), h = fminf(H-28, 354);
+    if (G.screen == OPTIONS) h = reef_menu_rows() * reef_menu_step() + 112;
     fill_rect(0,0,W,H,INK,.50f);
     panel(w,h,&x,&y);
     int left = (int)x+24;
     char line[96];
     if (G.screen == OPTIONS) {
         draw_text(left,y+16,"Settings",IVORY,1,2);
+        draw_line(left, y + 53, W - left, y + 53, 1, GOLD, .74f);
         const char *format = P.simple ? "Still water" : "Full detail";
-        snprintf(line,sizeof line,"Difficulty      %s",difficulty_names[P.difficulty]);
+        snprintf(line,sizeof line,"Difficulty      %s%s",difficulty_names[P.difficulty],
+                 G.paused && G.mode == RUSH ? " (tour locked)" : "");
         menu_row(left,w-48,0,line);
         const char *volume = getenv("KILIX_FISHTANK_AUDIO_VOLUME");
         if (volume && *volume) snprintf(line,sizeof line,"Volume          %d (environment)",(int)clampf(atoi(volume),0,100));
@@ -1662,6 +1662,8 @@ static void draw_card(void)
         menu_row(left,w-48,1,line);
         snprintf(line,sizeof line,"Renderer        %s",format);
         menu_row(left,w-48,2,line); menu_row(left,w-48,3,"Back");
+        draw_text(left, reef_menu_top() + reef_menu_rows() * reef_menu_step() + 9,
+                  "Left / Right adjusts   Esc goes back", AQUA, 1, 1);
     } else if (G.screen == LOGBOOK) {
         draw_text(left,y+14,"Species logbook",IVORY,1,2);
         snprintf(line,sizeof line,"%d / 8 recorded     %d / 3 specimens",reef_count(P.species),P.awards);
@@ -1716,11 +1718,11 @@ static void draw_hud(void)
         fill_rect(left,70,W-2*left,3,0x345454,1);
         fill_rect(left,70,(W-2*left)*clampf((float)G.progress/reef_goal(),0,1),3,GOLD,1);
     } else {
-        snprintf(line,sizeof line,"J Logbook %d/8    D Arrange    W Filter    H Help    T Menu",reef_count(P.species));
+        snprintf(line,sizeof line,"J Logbook %d/8    D Arrange    W Filter    H Help    Esc Menu",reef_count(P.species));
         draw_text(left,33,line,IVORY,1,1);
     }
     const char *msg = G.placing ? "Aim at the bed   D cycles   Click places   Esc cancels" :
-                      G.toastTicks ? G.toast : rush ? "Click fish or aim + Space    H Help    T Menu" : NULL;
+                      G.toastTicks ? G.toast : rush ? "Click fish or aim + Space    H Help    Esc Menu" : NULL;
     if (rush && !G.toastTicks && G.frenzyTimer > 0) msg = "Feeding frenzy   Bonus on every bite";
     if (msg) {
         fill_rect(left,H-37,text_width(msg,1)+20,27,INK,.90f);
@@ -1731,6 +1733,7 @@ static void draw_hud(void)
 static void draw_help(void)
 {
     float x,y,w=fminf(W-24,554),h=fminf(H-16,336);
+    fill_rect(0,0,W,H,INK,.50f);
     panel(w,h,&x,&y);
     draw_text(x+20,y+12,"Field controls",IVORY,1,2);
     const char *lines[] = {"Mouse / arrows   Aim at a hungry fish",
@@ -1740,20 +1743,31 @@ static void draw_help(void)
         "Home F / S / B   Add fish, shark, boat",
         "M / C / R        Fish from sole boat, clear sharks, reset",
         "D / J / O / W    Place, logbook, settings, run filter",
-        "P / I / A        Pause, HUD, audio",
-        "T / Q            Return to menu, quit",
-        "H or Enter       Close controls"};
+        "Esc or P         Pause menu    I HUD    A Audio",
+        "T / Q            Return to title, quit",
+        "Esc, H or Enter  Close controls"};
     for (int i=0;i<10;++i) draw_text(x+20,y+58+i*(h-75)/10,lines[i],i==9 ? GOLD : IVORY,1,1);
 }
 
 static void draw_pause(void)
 {
-    if (!G.paused || G.showHelp) return;
-    float s = G.scale;
-    float px, py;
-    panel(330.0f * s, 132.0f * s, &px, &py);
-    draw_text_center(W * 0.5f, py + 28.0f * s, "PAUSED", 0xfef08a, 1.0f, 2);
-    draw_text_center(W * 0.5f, py + 84.0f * s, "P resume    H help    Q quit", 0xdbeafe, 1.0f, 1);
+    static const char *const labels[] = {
+        "Resume", "Controls", "Settings", "Return to title", "Quit game"
+    };
+    if (!G.paused || G.screen != WATER || G.showHelp) return;
+    int width = reef_menu_width();
+    int left = (W - width) / 2;
+    int rows = reef_menu_rows();
+    float x, y;
+    fill_rect(0, 0, W, H, INK, 0.52f);
+    panel(width + 48, rows * reef_menu_step() + 112, &x, &y);
+    draw_text(left, y + 16, "Paused", IVORY, 1, 2);
+    const char *mode = G.mode == RUSH ? "REEF RUSH" : "HOME AQUARIUM";
+    draw_text(W - left - text_width(mode, 1), y + 24, mode, AQUA, 1, 1);
+    draw_line(left, y + 53, W - left, y + 53, 1, GOLD, .74f);
+    for (int i = 0; i < rows; ++i) menu_row(left, width, i, labels[i]);
+    draw_text(left, reef_menu_top() + rows * reef_menu_step() + 9,
+              "Enter selects   Esc resumes", AQUA, 1, 1);
 }
 
 static void repack_frame(void)

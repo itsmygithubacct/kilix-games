@@ -148,10 +148,7 @@ static void on_key(Host *H, const kittykb_event *k)
     bool press = k->action == KITTYKB_ACTION_PRESS;
     bool repeat = k->action == KITTYKB_ACTION_REPEAT;
     if (!press && !repeat) return;
-    if (kittyts_is_interrupt(k)) {
-        H->app.quit = true;
-        return;
-    }
+    if (kittyts_is_interrupt(k)) return;
     uint32_t key = k->key;
     if (key >= 'A' && key <= 'Z') key = key - 'A' + 'a';
     switch (key) {

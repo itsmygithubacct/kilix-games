@@ -140,8 +140,11 @@ def main():
         check(st.get("volume") == "6", "and loaded on the next launch")
         g.wait_frame()
         os.write(g.fd, b"\x03")
+        check(g.pump(0.4), "Ctrl+C keeps the title open")
+        g.key("esc")
+        os.write(g.fd, b"\r")
         code = g.exit_code()
-        check(code == 0, "Ctrl+C exits cleanly")
+        check(code == 0, "explicit quit restores the terminal")
         check(b"\x1b[?1049l" in g.output, "and restores the terminal")
 
     if failures:

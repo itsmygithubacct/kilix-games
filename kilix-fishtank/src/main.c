@@ -198,6 +198,9 @@ static int render_test(unsigned seed)
     G.frameCount = 0;
     render_frame(); ok &= dump_ppm("render_title.ppm");
     reef_start(RUSH);
+    game_handle_key(KEY_ESC);
+    render_frame(); ok &= dump_ppm("render_pause.ppm");
+    game_handle_key(KEY_ESC);
     for (int t=0;t<5000 && G.screen==WATER;++t) {
         if (t%40==0 && G.rations>=1) {
             int best=-1;

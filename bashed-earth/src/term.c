@@ -144,10 +144,7 @@ int term_poll_key(void)
              ev->key == KITTYKB_KEY_UP || ev->key == KITTYKB_KEY_DOWN ||
              ev->key == 'a' || ev->key == 'd'))
             continue;
-        if (kittyts_is_interrupt(ev)) {
-            G.quit = true;
-            return -1;
-        }
+        if (kittyts_is_interrupt(ev)) continue;
         int key = game_key(ev);
         if (key >= 0) return key;
     }

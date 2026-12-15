@@ -53,7 +53,7 @@ enum { MODE_CAMPAIGN, MODE_ENDLESS, MODE_RUSH, MODE_COUNT };
 enum { DIFF_EASY, DIFF_NORMAL, DIFF_HARD, DIFF_COUNT };
 
 /* Menus. The title is a main menu, P/Esc pauses, game over offers the same
-   way out. The game is left through QUIT (or Ctrl+C), not a key. */
+   way out. The game is left through QUIT. */
 enum { MENU_START, MENU_MODE, MENU_ZONE, MENU_PLAYER, MENU_SETTINGS, MENU_HELP,
        MENU_RECORDS, MENU_QUIT, MENU_ROWS };
 enum { PAUSE_RESUME, PAUSE_RESTART, PAUSE_SETTINGS, PAUSE_HELP, PAUSE_MENU,

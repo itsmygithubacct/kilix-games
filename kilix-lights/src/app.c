@@ -22,8 +22,6 @@ enum {
 static const double RESULT_DELAY = 0.9;   /* cascade before the panel */
 /* Ignore keys briefly after a screen appears, for terminals that resend a
  * held key as new presses instead of marking them as repeats. */
-static const double TITLE_ESC_GRACE = 0.7;
-static const double ESC_QUIET_GAP = 0.25;
 static const double RESULT_KEY_GRACE = 0.4;
 static const double STAR_TIMES[3] = {0.35, 0.65, 0.95};
 
@@ -971,13 +969,6 @@ static bool key_repeats(uint32_t key)
 
 static AppAction handle_key(App *app, uint32_t key, bool repeat)
 {
-    if (key == KEY_ESCAPE) {
-        /* Esc quits from the title only after a quiet gap, so a held Esc
-         * (resent as fresh presses by terminals without repeat reporting)
-         * can back out of a screen but never carries on into a quit. */
-        app->esc_fresh = app->time - app->last_esc >= ESC_QUIET_GAP;
-        app->last_esc = app->time;
-    }
     if (repeat && !key_repeats(key)) return APP_CONTINUE;
     app->captured_target = BTN_NONE;
     app->game.pressed_cell = -1;
@@ -1036,13 +1027,8 @@ static AppAction handle_key(App *app, uint32_t key, bool repeat)
 
     switch (app->screen) {
     case SCREEN_TITLE:
-        /* Terminals without repeat reporting resend a held Esc as fresh
-         * presses: one that arrives just after backing out is ignored. */
-        if (key == KEY_ESCAPE) {
-            if (app->screen_time >= TITLE_ESC_GRACE && app->esc_fresh)
-                return APP_QUIT;
-            return APP_CONTINUE;
-        }
+        /* Already at the top level. A second Escape must never exit. */
+        if (key == KEY_ESCAPE) return APP_CONTINUE;
         if (key == KEY_UP || key == KEY_LEFT) move_focus(app, -1);
         else if (key == KEY_DOWN || key == KEY_RIGHT || key == KEY_TAB)
             move_focus(app, 1);
@@ -1692,9 +1678,10 @@ bool app_interaction_selftest(void)
             app_update(&app, 1.0 / 30.0);
             if (app_handle(&app, &event) == APP_QUIT) return false;
         }
-        /* Released, then pressed again: now it quits. */
+        /* A fresh Escape also leaves the start menu open. */
         app_update(&app, 0.5);
-        if (app_handle(&app, &event) != APP_QUIT) return false;
+        if (app_handle(&app, &event) != APP_CONTINUE ||
+            app.screen != SCREEN_TITLE) return false;
     }
     app_start_campaign(&app, 0);
     if (!solve_with_hints(&app)) return false;

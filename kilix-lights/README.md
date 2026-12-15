@@ -55,7 +55,7 @@ Solve six levels in a room to open the next.
 | `T` | Hint |
 | `R` | Reset the puzzle |
 | `N` | New puzzle, or next level |
-| `Esc`, `P` | Pause; back out of menus; quit from the title |
+| `Esc`, `P` | Open the pause menu or go back. Esc keeps the title open. |
 | `3` to `7` | Start quick play at that size |
 | `Tab`, `[`, `]`, `PgUp`, `PgDn` | Change room in level select |
 | `1` to `0` | Pick a level in level select |

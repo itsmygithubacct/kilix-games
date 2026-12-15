@@ -120,8 +120,6 @@ typedef struct App {
     bool keep_settings_file;      /* an unreadable file is left alone */
     bool keep_progress_file;
     const char *data_dir;         /* NULL = default location */
-    double last_esc;              /* app->time of the last Esc key */
-    bool esc_fresh;               /* that Esc followed a quiet gap */
     double save_retry;            /* seconds before retrying a failed save */
     double date_check;            /* seconds before re-reading the date */
     bool progress_dirty;

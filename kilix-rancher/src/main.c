@@ -670,11 +670,7 @@ static void app_event(kilix_game_host *host, void *user,
     if (event->kind != KITTYIN_EVENT_KEY) return;
     const kittykb_event *key_event = &event->data.key;
     if (key_event->action == KITTYKB_ACTION_RELEASE) return;
-    if (kittyts_is_interrupt(key_event)) {
-        G.quit = true;
-        kilix_game_host_request_stop(host);
-        return;
-    }
+    if (kittyts_is_interrupt(key_event)) return;
     int key = game_key_from_event(key_event);
     if (key < 0) return;
     app_key_repeat = key_event->action == KITTYKB_ACTION_REPEAT;

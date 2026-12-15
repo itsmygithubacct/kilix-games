@@ -129,8 +129,10 @@ def main():
         st = g.wait_for(lambda s: s.get("demo") == "0" and s.get("state") == TITLE)
         check(st.get("demo") == "0" and st.get("state") == TITLE, "a key ends the demo")
         os.write(g.fd, b"\x03")
+        check(g.pump(0.4), "Ctrl+C keeps the title open")
+        os.write(g.fd, b"q")
         code = g.exit_code()
-        check(code == 0, "Ctrl+C exits")
+        check(code == 0, "explicit quit restores the terminal")
 
     if failures:
         print("pty-smoke: %d failure(s)" % len(failures))

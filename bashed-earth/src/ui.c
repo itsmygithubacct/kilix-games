@@ -786,7 +786,7 @@ void game_handle_key(int key)
         save_soon();
         return;
     }
-    /* The game is left through a menu's Quit (or Ctrl+C); Esc or P pauses. */
+    /* Esc or P pauses. Choose Quit from a menu to leave. */
     bool inMatch = G.gameState == GS_STORE || G.gameState == GS_PLAYING ||
                    G.gameState == GS_ANIMATING || G.gameState == GS_TURN_ENDING;
     if (inMatch && !(G.showWeaponPicker && key == KEY_ESC) &&

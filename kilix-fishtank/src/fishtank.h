@@ -258,6 +258,8 @@ int reef_count(int mask);
 float reef_tide_x(void);
 int reef_menu_row(int y);
 int reef_menu_top(void);
+int reef_menu_width(void);
+int reef_menu_rows(void);
 int reef_menu_step(void);
 void profile_defaults(void);
 void profile_open(void);

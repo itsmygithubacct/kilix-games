@@ -86,8 +86,8 @@ and sox `play`. If there is none, the game runs silently.
 
 In menus, arrows or W/S move, Left/Right change a value, and Enter or Space
 chooses. The mouse hovers and clicks: click the left part of a value to step
-it back. To leave, use QUIT on the title, pause or game-over menu, or press
-Ctrl+C.
+it back. To leave, use QUIT on the title, pause or game-over menu.
+Ctrl+C leaves the game running.
 
 ## Settings
 
