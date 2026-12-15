@@ -4,6 +4,8 @@
 
 ### Changed
 
+- All eight enemies have new 24 × 24 pixel drawings. The terrain renderer
+  draws quadrants straight from the tile sheet with the shared rasterizer.
 - Music: every track is now a 32-bar arrangement (52 to 80 seconds) in four
   sections that loops seamlessly: the groove, a second chord progression and
   motif over pads, the theme answered higher with fills, and a breakdown that
@@ -41,6 +43,8 @@
 
 ### Fixed
 
+- Ceiling crawlers and flashes follow the size and orientation of the
+  enemy on screen, including enemies smaller than a sprite cell.
 - Connecting a controller with off-center axes no longer selects the
   last menu item or moves the player before the first input.
 - saves work when ~/.local/share is a symlink.

@@ -497,6 +497,7 @@ bool term_init(int *outW, int *outH);
 bool term_check_resize(int *outW, int *outH);
 void term_present(const uint8_t *rgba, int w, int h);
 int term_poll_key(void);
+int term_mouse_axis(int coordinate, bool pixels, int cell_size, int origin);
 int term_key_from_gamepad(int control_kind, int control, int value);
 void term_shutdown(void);
 void term_emergency_restore(void);

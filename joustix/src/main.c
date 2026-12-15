@@ -393,6 +393,12 @@ static int menu_test(void)
     game_init(960, 540, 5);
     G.headless = true;
     EXPECT(G.state == GS_TITLE && G.menu_row == MENU_START, "the game opens on the main menu");
+    game_handle_wheel(-1);
+    EXPECT(G.menu_row == MENU_QUIT, "wheel up follows the up arrow");
+    game_handle_wheel(0);
+    EXPECT(G.menu_row == MENU_QUIT, "horizontal scrolling leaves the row alone");
+    game_handle_wheel(1);
+    EXPECT(G.menu_row == MENU_START, "wheel down follows the down arrow");
     game_handle_key('q');
     EXPECT(!G.quit, "Q does not quit");
     game_handle_key(KEY_ESC);

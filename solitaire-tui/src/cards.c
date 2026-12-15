@@ -63,7 +63,7 @@ static void mask_round(sr_canvas *c, float inset, float r)
 {
     sr_canvas m;
     if (!sr_canvas_init(&m, c->w, c->h)) return;
-    gfx_fill_round_rect(&m, inset, inset, c->w - 2 * inset, c->h - 2 * inset, r, 0xFFFFFF, 1.0f);
+    sr_fill_round_rect(&m, inset, inset, c->w - 2 * inset, c->h - 2 * inset, r, 0xFFFFFF, 1.0f);
     for (int i = 0; i < c->w * c->h; i++) {
         uint32_t k = m.px[i] >> 24, p = c->px[i];
         if (k == 255) continue;
@@ -77,13 +77,13 @@ static void mask_round(sr_canvas *c, float inset, float r)
 static void card_base(sr_canvas *c, float r)
 {
     float w = (float)c->w, h = (float)c->h;
-    gfx_fill_round_rect(c, 0, 0, w, h, r, EDGE, 1.0f);
-    gfx_fill_round_rect(c, 1, 1, w - 2, h - 2, r - 1, STOCK_IVORY, 1.0f);
+    sr_fill_round_rect(c, 0, 0, w, h, r, EDGE, 1.0f);
+    sr_fill_round_rect(c, 1, 1, w - 2, h - 2, r - 1, STOCK_IVORY, 1.0f);
     /* soft warm falloff toward the bottom, like lamplight on card stock */
     for (int i = 0; i < 6; i++)
-        gfx_fill_round_rect(c, 1, h * (0.55f + 0.075f * i), w - 2, h * (0.45f - 0.075f * i) - 1,
+        sr_fill_round_rect(c, 1, h * (0.55f + 0.075f * i), w - 2, h * (0.45f - 0.075f * i) - 1,
                            r - 1, 0xE6DCC4, 0.05f);
-    gfx_fill_round_rect(c, 2, 2, w - 4, h * 0.12f, r - 2, 0xFFFFFF, 0.25f);
+    sr_fill_round_rect(c, 2, 2, w - 4, h * 0.12f, r - 2, 0xFFFFFF, 0.25f);
 }
 
 /* pip positions: col 0..1, row 0..1 */
@@ -136,10 +136,10 @@ static void draw_court(sr_canvas *c, int rank, int suit, uint32_t col)
         if (iw > 2 && ih > 2 && sr_canvas_init(&t, iw, ih)) {
             img_resample(&t, art);
             int ax = (int)((w - iw) / 2), ay = (int)(by0 + (by1 - by0 - ih) / 2);
-            gfx_blit_alpha(c, &t, ax, ay, 1.0f);
+            sr_blit_alpha(c, &t, ax, ay, 1.0f);
             float lw = w / 110.0f < 1 ? 1 : w / 110.0f;
-            gfx_stroke_round_rect(c, ax + 0.5f, ay + 0.5f, iw - 1.0f, ih - 1.0f, w * 0.03f, lw, col, 0.55f);
-            gfx_stroke_round_rect(c, ax - lw * 2.5f, ay - lw * 2.5f, iw + lw * 5, ih + lw * 5, w * 0.045f,
+            sr_stroke_round_rect(c, ax + 0.5f, ay + 0.5f, iw - 1.0f, ih - 1.0f, w * 0.03f, lw, col, 0.55f);
+            sr_stroke_round_rect(c, ax - lw * 2.5f, ay - lw * 2.5f, iw + lw * 5, ih + lw * 5, w * 0.045f,
                                  lw * 0.7f, 0xB08A3E, 0.7f);
             sr_canvas_free(&t);
             return;
@@ -147,8 +147,8 @@ static void draw_court(sr_canvas *c, int rank, int suit, uint32_t col)
     }
     /* drawn fallback: a framed monogram */
     static const char *const L[] = {"J", "Q", "K"};
-    gfx_fill_round_rect(c, bx0, by0, bx1 - bx0, by1 - by0, w * 0.04f, col, 0.08f);
-    gfx_stroke_round_rect(c, bx0, by0, bx1 - bx0, by1 - by0, w * 0.04f, 1.5f, col, 0.6f);
+    sr_fill_round_rect(c, bx0, by0, bx1 - bx0, by1 - by0, w * 0.04f, col, 0.08f);
+    sr_stroke_round_rect(c, bx0, by0, bx1 - bx0, by1 - by0, w * 0.04f, 1.5f, col, 0.6f);
     int px = (int)(w * 0.55f);
     text_draw_center(c, FONT_SERIF, px, w / 2, by0 + (by1 - by0) * 0.18f, L[rank - 11], col, 0.9f);
     draw_suit(c, suit, w / 2, by1 - (by1 - by0) * 0.2f, w * 0.22f, col, 0.9f);
@@ -204,12 +204,12 @@ static void build_back(sr_canvas *c, int back, float r)
             sr_line(&t, d, 0, d + h, h, 1.2f, 0xD9C38A, 0.35f, 0, 0);
             sr_line(&t, d + h, 0, d, h, 1.2f, 0xD9C38A, 0.35f, 0, 0);
         }
-        gfx_stroke_round_rect(&t, w * 0.05f, w * 0.05f, iw - w * 0.1f, ih - w * 0.1f, r * 0.6f, 1.5f,
+        sr_stroke_round_rect(&t, w * 0.05f, w * 0.05f, iw - w * 0.1f, ih - w * 0.1f, r * 0.6f, 1.5f,
                              0xD9C38A, 0.8f);
     }
     mask_round(&t, 0, r * 0.65f);
-    gfx_blit_alpha(c, &t, (int)(in + 0.5f), (int)(in + 0.5f), 1.0f);
-    gfx_stroke_round_rect(c, in, in, (float)iw, (float)ih, r * 0.65f, 1.0f, 0x000000, 0.25f);
+    sr_blit_alpha(c, &t, (int)(in + 0.5f), (int)(in + 0.5f), 1.0f);
+    sr_stroke_round_rect(c, in, in, (float)iw, (float)ih, r * 0.65f, 1.0f, 0x000000, 0.25f);
     sr_canvas_free(&t);
 }
 
@@ -248,10 +248,10 @@ bool cards_build(CardSet *cs, int w, int h, int back, bool four_color)
     if (!sr_canvas_init(&cs->shadow, w + 2 * p, h + 2 * p)) { cards_free(cs); return false; }
     for (int i = p; i >= 1; i--) {
         float e = (float)i;
-        gfx_fill_round_rect(&cs->shadow, p - e, p - e, w + 2 * e, h + 2 * e, cs->radius + e,
+        sr_fill_round_rect(&cs->shadow, p - e, p - e, w + 2 * e, h + 2 * e, cs->radius + e,
                            0x000000, 0.9f / p);
     }
-    gfx_fill_round_rect(&cs->shadow, (float)p, (float)p, (float)w, (float)h, cs->radius, 0x000000, 0.3f);
+    sr_fill_round_rect(&cs->shadow, (float)p, (float)p, (float)w, (float)h, cs->radius, 0x000000, 0.3f);
     /* The card covers the middle of its own shadow even when lifted (the
      * offset is at most 0.075w, inside the radius-plus-two inset). */
     if (!sr_canvas_init(&cs->shadow_rim, w + 2 * p, h + 2 * p)) { cards_free(cs); return false; }
@@ -268,7 +268,7 @@ void card_draw(sr_canvas *c, const CardSet *cs, int face, float x, float y, floa
     if (!cs->built) return;
     const sr_canvas *img = face < 0 ? &cs->backs[cs->back % BACK_COUNT] : &cs->face[face % 52];
     if (sx >= 0.999f) {
-        gfx_blit_alpha(c, img, (int)lroundf(x), (int)lroundf(y), alpha);
+        sr_blit_alpha(c, img, (int)lroundf(x), (int)lroundf(y), alpha);
         return;
     }
     int w = (int)lroundf(cs->w * sx);
@@ -281,7 +281,7 @@ void card_draw_shadow(sr_canvas *c, const CardSet *cs, float x, float y, float l
     if (!cs->built) return;
     float off = cs->w * (0.015f + 0.06f * lift);
     float a = alpha * (0.55f - 0.15f * lift);
-    gfx_blit_alpha(c, &cs->shadow, (int)lroundf(x - cs->shadow_pad + off * 0.6f),
+    sr_blit_alpha(c, &cs->shadow, (int)lroundf(x - cs->shadow_pad + off * 0.6f),
                   (int)lroundf(y - cs->shadow_pad + off), a);
 }
 
@@ -290,19 +290,19 @@ void card_draw_shadow_rim(sr_canvas *c, const CardSet *cs, float x, float y, flo
     if (!cs->built) return;
     float off = cs->w * (0.015f + 0.06f * lift);
     float a = alpha * (0.55f - 0.15f * lift);
-    gfx_blit_alpha(c, &cs->shadow_rim, (int)lroundf(x - cs->shadow_pad + off * 0.6f),
+    sr_blit_alpha(c, &cs->shadow_rim, (int)lroundf(x - cs->shadow_pad + off * 0.6f),
                    (int)lroundf(y - cs->shadow_pad + off), a);
 }
 
 void card_draw_mini(sr_canvas *c, int face, float x, float y, float w, float h, bool four_color)
 {
     float r = w * 0.1f;
-    gfx_fill_round_rect(c, x + 1, y + 2, w, h, r, 0x000000, 0.3f);
-    gfx_fill_round_rect(c, x, y, w, h, r, EDGE, 1.0f);
-    gfx_fill_round_rect(c, x + 1, y + 1, w - 2, h - 2, r - 1, STOCK_IVORY, 1.0f);
+    sr_fill_round_rect(c, x + 1, y + 2, w, h, r, 0x000000, 0.3f);
+    sr_fill_round_rect(c, x, y, w, h, r, EDGE, 1.0f);
+    sr_fill_round_rect(c, x + 1, y + 1, w - 2, h - 2, r - 1, STOCK_IVORY, 1.0f);
     if (face < 0) {
-        gfx_fill_round_rect(c, x + w * 0.1f, y + w * 0.1f, w * 0.8f, h - w * 0.2f, r * 0.6f, 0x1D2D5A, 1.0f);
-        gfx_stroke_round_rect(c, x + w * 0.18f, y + w * 0.18f, w * 0.64f, h - w * 0.36f, r * 0.4f, 1.0f,
+        sr_fill_round_rect(c, x + w * 0.1f, y + w * 0.1f, w * 0.8f, h - w * 0.2f, r * 0.6f, 0x1D2D5A, 1.0f);
+        sr_stroke_round_rect(c, x + w * 0.18f, y + w * 0.18f, w * 0.64f, h - w * 0.36f, r * 0.4f, 1.0f,
                              0xD9C38A, 0.7f);
         return;
     }

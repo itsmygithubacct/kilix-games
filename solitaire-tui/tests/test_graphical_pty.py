@@ -13,6 +13,7 @@ pixel size, the Kitty graphics, keyboard and size queries answered), then:
 
 * leave the title alone and check that nothing is drawn, no sound plays
   (a stand-in ``pacat`` records the PCM) and the process is nearly idle;
+* resize, refocus and suspend the idle title, then check its new image;
 * choose New Game, play some moves, and check that every key produces a
   new frame and that the frame stream stays cheap for the terminal;
 * quit, start again, choose Continue, and do the same.
@@ -109,6 +110,11 @@ class FakeKitty:
                 return None
             control, _, payload = buf[start + 3:end].partition(b";")
             params = dict(item.partition(b"=")[::2] for item in control.split(b","))
+            # Kitty selects the destination on the final chunk. A missing
+            # frame number can leave the edits in a hidden animation frame
+            # while the stream still contains synchronized updates.
+            if params.get(b"a") == b"f" and params.get(b"r") != b"1":
+                raise AssertionError(f"edit lost the visible frame: {control!r}")
             if params.get(b"t") == b"s" and payload:
                 # Kitty unlinks a shared-memory frame once it has read it;
                 # the game reuses a slot only after that.
@@ -259,7 +265,7 @@ class Game:
 
 
 def updates(stream: bytes) -> int:
-    """Frames that reached the screen (each is one synchronized update)."""
+    """Completed synchronized updates in the terminal stream."""
     return stream.count(_SYNC_END)
 
 
@@ -267,7 +273,8 @@ def image_ops(stream: bytes) -> int:
     """Whole-image operations the terminal performs: new images and edits."""
     ops = 0
     for control in _APC.findall(stream):
-        if control.startswith(b"a=T") or control.startswith(b"a=f") and b"r=1" in control:
+        # Only the first chunk carries the width of a new image or edit.
+        if control.startswith((b"a=T,", b"a=f,")) and b",s=" in control:
             ops += 1
     return ops
 
@@ -342,6 +349,52 @@ class GraphicalPlayTest(unittest.TestCase):
     def quit(self, game: Game) -> None:
         game.press("ctrl-c", 3.0)
         self.assertEqual(game.status, 0, "Ctrl+C did not quit cleanly")
+
+    def test_idle_title_repaints_after_resize_resume_and_focus(self):
+        game = self.start("inline")
+
+        def resize(rows, cols):
+            fcntl.ioctl(game.master, termios.TIOCSWINSZ, struct.pack(
+                "HHHH", rows, cols, cols * CELL_W, rows * CELL_H))
+
+        def expect_title(width, height):
+            shown = game.pump(2.0, until_frame=True)
+            self.assertIsNone(game.status, "lost terminal on resume")
+            size = b",s=%d,v=%d," % (width, height)
+            self.assertTrue(any(cmd.startswith(b"a=T,") and size in cmd
+                                for cmd in _APC.findall(shown)),
+                            "missing full title at %dx%d" % (width, height))
+            self.assertEqual(image_ops(game.pump(0.5)), 0, "idle title kept repainting")
+
+        def suspend():
+            os.kill(game.pid, signal.SIGTSTP)
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                game.pump(0.05)
+                self.assertIsNone(game.status, "game quit instead of suspending")
+                done, status = os.waitpid(game.pid, os.WUNTRACED | os.WNOHANG)
+                if done:
+                    self.assertTrue(os.WIFSTOPPED(status))
+                    return
+            self.fail("game never suspended")
+
+        resize(20, 64)
+        expect_title(640, 380)
+        suspend()
+        os.kill(game.pid, signal.SIGCONT)
+        expect_title(640, 380)
+        suspend()
+        resize(30, 80)
+        os.kill(game.pid, signal.SIGCONT)
+        expect_title(800, 580)
+        os.write(game.master, b"\x1b[O\x1b[I")
+        expect_title(800, 580)
+        # Only the origin changes once the image reaches its width cap.
+        resize(30, 200)
+        expect_title(1920, 580)
+        resize(30, 220)
+        expect_title(1920, 580)
+        self.quit(game)
 
     def test_new_game_then_continue(self):
         game = self.start()

@@ -131,6 +131,7 @@ typedef struct App {
     Move hint;
     float hint_t;
     int hint_index;
+    FreeCellPlan freecell;
 
     /* automatic play and the win */
     float auto_cool;

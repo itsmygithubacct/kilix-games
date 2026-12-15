@@ -10,7 +10,6 @@ KILIX_GAME_KIT_BUILD_DIR ?= $(CURDIR)/build/kilix-game-kit
 include $(KILIX_GAME_KIT_DIR)/mk/game-kit.mk
 # PNG art loads through the SDK's kilix-assets library, also built per game.
 KILIX_ASSETS_DIR ?= third_party/kilix-game-sdk/kilix-assets
-KILIX_ASSETS_BUILD_DIR ?= $(CURDIR)/build/kilix-assets
 include $(KILIX_ASSETS_DIR)/mk/kilix-assets.mk
 CPPFLAGS += -D_DEFAULT_SOURCE -D_POSIX_C_SOURCE=200809L \
 	$(KILIX_GAME_KIT_CPPFLAGS) $(KILIX_ASSETS_CPPFLAGS)
@@ -38,7 +37,7 @@ IMAGE_ASSETS = assets/kilix.ppm assets/kilix_atlas.ppm assets/font.ppm \
 	$(wildcard assets/trophies/*.png)
 SFX_ASSETS := $(sort $(wildcard assets/sfx/*.wav))
 EXPECTED_SFX = 29
-EXPECTED_RENDERS = 47
+EXPECTED_RENDERS = 50
 RUNTIME_ASSETS = $(IMAGE_ASSETS) $(SFX_ASSETS)
 
 all: $(BIN)
@@ -77,6 +76,7 @@ validate-assets: $(BIN) $(RUNTIME_ASSETS)
 	done
 
 test: $(BIN) validate-assets test-cli test-mouse
+	python3 tests/test_rival_strip.py
 	./$(BIN) --selftest 1337 480
 	./$(BIN) --selftest 42 240
 	@set -eu; \

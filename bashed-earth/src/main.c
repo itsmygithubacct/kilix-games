@@ -375,6 +375,8 @@ static int menu_test(void)
     EXPECT(G.settings.volume == before + 1, "clicking the right of a value raises it");
     ui_mouse(vol.x + 4, vol.y + 4, 0, MOUSE_WHEEL, 1);
     EXPECT(G.settings.volume == before, "the wheel lowers it");
+    ui_mouse(vol.x + 4, vol.y + 4, 0, MOUSE_WHEEL, 0);
+    EXPECT(G.settings.volume == before, "horizontal scrolling preserves the value");
     ui_mouse(10, 10, MOUSE_RIGHT, MOUSE_PRESS, 0);
     EXPECT(G.screen == SCR_TITLE, "a right click goes back");
 

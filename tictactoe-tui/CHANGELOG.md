@@ -2,8 +2,14 @@
 
 ## Unreleased
 
+### Changed
+
+- The graphical game now draws rounded highlights, borders and additive
+  glows with the shared rasterizer. The board keeps its textured bevel.
+
 ### Fixed
 
+- Inline terminals keep large board updates on the visible frame.
 - saves work when ~/.local/share is a symlink.
 
 ## 0.2.1 (tictactoe-tui) / 1.1.0 (tictactoe-gfx) - 2026-12-03

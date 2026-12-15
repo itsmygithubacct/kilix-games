@@ -11,7 +11,6 @@ KILIX_GAME_KIT_BUILD_DIR ?= $(CURDIR)/build/kilix-game-kit
 include $(KILIX_GAME_KIT_DIR)/mk/game-kit.mk
 # The graphical edition also loads PNG art through kilix-assets.
 KILIX_ASSETS_DIR ?= third_party/kilix-game-sdk/kilix-assets
-KILIX_ASSETS_BUILD_DIR ?= $(CURDIR)/build/kilix-assets
 include $(KILIX_ASSETS_DIR)/mk/kilix-assets.mk
 override CPPFLAGS += -D_DEFAULT_SOURCE -D_POSIX_C_SOURCE=200809L \
 	$(KILIX_GAME_KIT_CPPFLAGS)

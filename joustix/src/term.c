@@ -71,7 +71,7 @@ bool term_next_key_event(kittykb_event *event)
         if (m.action == KITTYIN_MOUSE_RELEASE) { pointer_down = false; continue; }
         if (m.action == KITTYIN_MOUSE_WHEEL) {
             activity = true;
-            if (G.state != GS_PLAYING) game_handle_key(m.wheel_y > 0 ? KEY_UP : KEY_DOWN);
+            game_handle_wheel(m.wheel_y);
             continue;
         }
         float scale = fminf(G.W / LOGICAL_W, G.H / LOGICAL_H);

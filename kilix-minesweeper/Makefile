@@ -22,6 +22,25 @@ build/render.o: build/art.h
 test: all test-cli validate-audio
 	./kilix-minesweeper --selftest
 	python3 tests/terminal.py ./kilix-minesweeper
+
+# Keep the instrumented game and SDK separate from the installable build.
+SAN_DIR := $(CURDIR)/build/sanitize/$(notdir $(firstword $(CC)))
+SAN_LIB := $(SAN_DIR)/kit/$(notdir $(KILIX_GAME_KIT_LIB))
+SAN_FLAGS := -std=c11 -O1 -g -Wall -Wextra -Wpedantic -fno-omit-frame-pointer \
+	-fsanitize=address,undefined -fno-sanitize-recover=all
+.PHONY: sanitize
+sanitize: export ASAN_OPTIONS := detect_leaks=1:halt_on_error=1
+sanitize: export UBSAN_OPTIONS := halt_on_error=1
+sanitize: build/art.h
+	$(MAKE) -C $(KILIX_GAME_KIT_ROOT) BUILD_DIR="$(SAN_DIR)/kit" \
+		CFLAGS="$(SAN_FLAGS)" "$(SAN_LIB)"
+	$(CC) $(CPPFLAGS) $(SAN_FLAGS) -Dmain=survey_main -c src/main.c -o "$(SAN_DIR)/main.o"
+	$(CC) $(CPPFLAGS) $(SAN_FLAGS) $(shell pkg-config --cflags fontconfig) \
+		tests/sanitize.c "$(SAN_DIR)/main.o" $(filter-out src/main.c,$(wildcard src/*.c)) \
+		"$(SAN_LIB)" $(LDLIBS) $(shell pkg-config --libs fontconfig) -o "$(SAN_DIR)/survey"
+	"$(SAN_DIR)/survey" --selftest
+	python3 tests/terminal.py "$(SAN_DIR)/survey"
+
 # Render the synthesized cues and hold them to docs/audio-levels.json.
 validate-audio: all
 	@mkdir -p build/cues

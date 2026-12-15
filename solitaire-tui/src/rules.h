@@ -103,6 +103,20 @@ bool game_can_finish(const Game *g);       /* Klondike: all revealed, stock empt
 
 /* ---- search ---- */
 int  game_list_moves(const Game *g, Move *out, int cap);
+/* A plan contains only legal moves replayed through to a win, including
+ * automatic foundation moves. A bounded search may return no plan. */
+enum { FREECELL_PLAN_CAP = 256 };
+typedef struct FreeCellPlan {
+    uint64_t positions[FREECELL_PLAN_CAP];
+    Move moves[FREECELL_PLAN_CAP];
+    uint64_t missed;
+    int count;
+} FreeCellPlan;
+bool freecell_solve(const Game *g, FreeCellPlan *plan);
+
+/* Zero the plan once. Reuses the winning line after moves or undo.
+ * Pass NULL for quick heuristic hints without a search. */
+int  game_hints_with_plan(const Game *g, Move *out, int cap, FreeCellPlan *plan);
 /* Useful moves best first (pointless shuffles dropped); the stock last. */
 int  game_hints(const Game *g, Move *out, int cap);
 /* True when no move can ever make progress again (stock cycles included). */
@@ -114,6 +128,7 @@ bool game_check(const Game *g, char *why, size_t why_size);
 /* Deterministic auto-player used by the self-test. */
 typedef struct Autoplayer {
     uint64_t seen[4096];
+    FreeCellPlan freecell;
 } Autoplayer;
 void autoplayer_reset(Autoplayer *ap);
 bool autoplayer_choose(Autoplayer *ap, const Game *g, Move *m);

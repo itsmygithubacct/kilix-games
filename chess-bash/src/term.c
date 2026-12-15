@@ -8,6 +8,7 @@
 #include "kitty_input_posix.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <time.h>
 #include <unistd.h>
@@ -120,24 +121,23 @@ static int game_key(uint32_t key)
     }
 }
 
-/* A mouse report in frame pixels.  Pixel reports are relative to the
- * terminal, cell reports are 1-based cells; both are moved into the frame,
- * which may be centred inside the terminal. */
+/* The input decoder has already converted both reports to zero-based
+ * coordinates. Aim at cell centres and account for the frame placement. */
+int term_mouse_axis(int coordinate, bool pixels, int cell_size, int origin)
+{
+    int64_t pos = coordinate;
+    if (!pixels) pos = pos * cell_size + cell_size / 2;
+    pos -= origin;
+    return pos < INT_MIN || pos > INT_MAX ? -1 : (int)pos;
+}
+
 static void deliver_mouse(const kittyin_mouse_event *m)
 {
-    int x, y;
-    if (m->pixel_coordinates) {
-        x = m->x;
-        y = m->y;
-    } else {
-        int cw = kittyts_cell_width(&terminal), ch = kittyts_cell_height(&terminal);
-        if (cw <= 0) cw = 8;
-        if (ch <= 0) ch = 16;
-        x = (m->x - 1) * cw + cw / 2;
-        y = (m->y - 1) * ch + ch / 2;
-    }
-    x -= kittyts_origin_x(&terminal);
-    y -= kittyts_origin_y(&terminal);
+    int cw = kittyts_cell_width(&terminal), ch = kittyts_cell_height(&terminal);
+    int x = term_mouse_axis(m->x, m->pixel_coordinates, cw > 0 ? cw : 8,
+                            kittyts_origin_x(&terminal));
+    int y = term_mouse_axis(m->y, m->pixel_coordinates, ch > 0 ? ch : 16,
+                            kittyts_origin_y(&terminal));
     int action;
     switch (m->action) {
     case KITTYIN_MOUSE_PRESS:

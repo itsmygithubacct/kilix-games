@@ -30,8 +30,8 @@ static sr_canvas enemy_frames[8][2];
 static bool enemies_ready;
 static sr_canvas item_frames[8];
 static bool items_ready;
-static sr_canvas tile_tex[WORLD_COUNT][4];   /* plank uses [2] */
-static sr_canvas tile_quad[WORLD_COUNT][4][4]; /* fill, top, -, back: 2x2 per cell */
+/* Keep each 2x2 surface intact. The keyed plank occupies just one tile. */
+static sr_canvas tile_tex[WORLD_COUNT][4];
 static bool tiles_ready[WORLD_COUNT];
 static sr_canvas boss_cache[BOSS_COUNT][2];
 static int boss_cache_h[BOSS_COUNT];
@@ -199,25 +199,17 @@ static void build_sprite_caches(void)
         if (tiles_ready[world]) continue;
         if (!(px = art_pixels(ART_TILES1 + world, &w, &h)) || w < 4 * 16) continue;
         int cell = w / 4;
-        /* each texture cell spans 2x2 tiles, so its pixel clusters survive */
+        bool complete = true;
         for (int t = 0; t < 4; t++) {
-            if (t == 2) {
-                scale_cell(px, w, h, t * cell, 0, cell, h, &tile_tex[world][t], 16, 16, false, true, true);
-                continue;
+            bool plank = t == 2;
+            int side = plank ? TILE : 2 * TILE;
+            if (!scale_cell(px, w, h, t * cell, 0, cell, h, &tile_tex[world][t],
+                            side, side, false, plank, plank)) {
+                complete = false;
+                break;
             }
-            sr_canvas big = {0};
-            if (!scale_cell(px, w, h, t * cell, 0, cell, h, &big, 32, 32, false, false, false)) continue;
-            for (int q = 0; q < 4; q++) {
-                sr_canvas *dst = &tile_quad[world][t][q];
-                sr_canvas_free(dst);
-                if (!sr_canvas_init(dst, 16, 16)) continue;
-                int ox = (q & 1) * 16, oy = (q >> 1) * 16;
-                for (int yy = 0; yy < 16; yy++)
-                    memcpy(dst->px + yy * 16, big.px + (oy + yy) * 32 + ox, 16 * 4);
-            }
-            sr_canvas_free(&big);
         }
-        tiles_ready[world] = true;
+        tiles_ready[world] = complete;
     }
 }
 
@@ -542,15 +534,23 @@ static void draw_enemy(const Entity *e, float ox, float oy)
     if (enemies_ready && cell >= 0) {
         const sr_canvas *c = &enemy_frames[cell][facing < 0 ? 1 : 0];
         int dx = (int)lroundf(cx - w / 2), dy = (int)lroundf(top);
-        if (ceiling) {
-            sr_blit_transformed(&view, c, dx, dy, SR_TRANSFORM_FLIP_VERTICAL, 1, false, 0);
-        } else if (fabsf(w - c->w) < .5f && fabsf(h - c->h) < .5f) {
+        int dw = (int)lroundf(w), dh = (int)lroundf(h);
+        if ((ceiling || e->flash > 0) && dw > 0 && dh > 0 && dw <= 24 && dh <= 24) {
+            /* Reflect and flash the same scaled outline as the base drawing.
+             * A raw cache blit would put a 24 px flash over an 18 px crawler. */
+            uint32_t pixels[24 * 24] = {0};
+            sr_canvas scaled;
+            sr_canvas_wrap(&scaled, pixels, dw, dh);
+            sr_blit_scaled(&scaled, c, 0, 0, dw, dh, 1);
+            uint8_t flip = ceiling ? SR_TRANSFORM_FLIP_VERTICAL : 0;
+            sr_blit_transformed(&view, &scaled, dx, dy, flip, 1, false, 0);
+            if (e->flash > 0)
+                sr_blit_transformed(&view, &scaled, dx, dy, flip, .85f, true, 0xffffff);
+        } else if (dw == c->w && dh == c->h) {
             sr_blit_alpha(&view, c, dx, dy, 1);
         } else {
-            sr_blit_scaled(&view, c, dx, dy, (int)lroundf(w), (int)lroundf(h), 1);
+            sr_blit_scaled(&view, c, dx, dy, dw, dh, 1);
         }
-        if (e->flash > 0) sr_blit_scaled(&view, c, dx, dy, (int)lroundf(w), (int)lroundf(h), 0),
-                          sr_blit_tint(&view, c, dx, dy, 0xffffff, .85f);
         if (e->stun > 0) for (int i = 0; i < 3; i++) {
             float a = G.scene_time * 8 + i * 2.1f;
             circle(cx + cosf(a) * 7, top - 2 + sinf(a) * 2, 1, 0xfde047, .9f);
@@ -581,7 +581,9 @@ static void paint_solid(sr_canvas *c, const Level *L, int x, int y, float bx, fl
         int q = (x & 1) + ((y & 1) << 1);
         if (top_open) q = x & 1;
         else if (!solidish(L, x, y - 1) || !solidish(L, x, y - 2)) q = (x & 1) + 2;
-        sr_blit_alpha(c, &tile_quad[L->world][top_open ? 1 : 0][q], (int)bx, (int)by, alpha);
+        sr_blit_alpha_region(c, &tile_tex[L->world][top_open ? 1 : 0],
+                             (int)bx, (int)by, (q & 1) * TILE, (q >> 1) * TILE,
+                             TILE, TILE, alpha);
     } else {
         uint32_t base = sr_mix(pal->fill, pal->dark, hash01((uint32_t)(x * 31 + y * 17)) * .35f);
         cache_rect(c, bx, by, 16, 16, base, alpha);
@@ -667,7 +669,8 @@ static void build_level_cache(void)
             switch (t) {
             case T_BACK:
                 if (tiles_ready[L->world])
-                    sr_blit_alpha(c, &tile_quad[L->world][3][(x & 1) + ((y & 1) << 1)], (int)bx, (int)by, 1);
+                    sr_blit_alpha_region(c, &tile_tex[L->world][3], (int)bx, (int)by,
+                                         (x & 1) * TILE, (y & 1) * TILE, TILE, TILE, 1);
                 else {
                     cache_rect(c, bx, by, 16, 16, pal->back, 1);
                     cache_rect(c, bx, by, 16, 1, sr_mix(pal->back, 0xffffff, .06f), 1);
@@ -1441,7 +1444,6 @@ void render_shutdown(void)
         sr_canvas_free(&backdrop[w]);
         for (int t = 0; t < 4; t++) {
             sr_canvas_free(&tile_tex[w][t]);
-            for (int q = 0; q < 4; q++) sr_canvas_free(&tile_quad[w][t][q]);
         }
         tiles_ready[w] = false;
         backdrop_h[w] = 0;

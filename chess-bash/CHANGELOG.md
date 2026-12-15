@@ -31,6 +31,8 @@ All notable user-facing changes are recorded here.
 
 ### Fixed
 
+- Clicks and drags land in the correct square when a terminal reports
+  mouse positions in cells, including on a centered board.
 - saves work when ~/.local/share is a symlink.
 - Starting in a terminal that is still opening its tab no longer fails:
   the graphics probe waits three seconds and runs once more when the

@@ -2,6 +2,9 @@
 
 All images listed here were generated for this project with the built-in image generation tool and post-processed with Pillow. No third-party art was used.
 
+The title, tables, courts and card backs were losslessly recompressed with
+ZopfliPNG. The decoded RGB pixels of all 23 images match the originals.
+
 | File | Size | How made | Date |
 | --- | --- | --- | --- |
 | `courts/jc.png` | 256 × 416 | Built-in image generation, then Pillow crop, resize, and ivory edge blending | 2026-12-02 |

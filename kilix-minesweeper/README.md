@@ -54,10 +54,17 @@ Progress, settings and up to 32 best-time entries are saved in `$XDG_DATA_HOME/k
 
 ```sh
 make -C kilix-minesweeper test
+make -C kilix-minesweeper sanitize
 cd kilix-minesweeper
 ./kilix-minesweeper --render-test build/screens
 ./kilix-minesweeper --seed 811
 ```
+
+The optional `sanitize` target needs the Fontconfig development files
+(`libfontconfig-dev` on Debian and Ubuntu) and a compiler with AddressSanitizer
+and UndefinedBehaviorSanitizer. It builds the game and SDK separately, runs
+the self-test and terminal checks, and releases Cairo and Fontconfig caches
+at exit so leak detection can stay enabled. The installed binary is unchanged.
 
 `--selftest` runs the headless rules, solver, interaction and sound-cue checks. `--render-test DIR` writes five PNGs without opening a terminal. `--sound-render DIR` writes the cues as WAV files; `make test` measures them against the loudness plan in `docs/audio-levels.json` (a found mine and a finished chart at -16 LUFS, a sounding at -23, a marker at -25, at the default 50% volume) and checks that bad arguments exit with status 2. `--seed N` sets the sequence of ordinary surveys for reproducible play. The daily passage always uses its UTC seed.
 

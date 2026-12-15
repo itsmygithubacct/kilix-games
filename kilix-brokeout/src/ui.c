@@ -424,6 +424,7 @@ void game_mouse_click(float x, float y)
 
 void game_mouse_wheel(int dy)
 {
+    if (!dy) return;
     G.idleTimer = 0.0f;
     if ((G.state == GS_PLAYING || G.state == GS_BALL_LOST) && G.controller == PLAYER_YOU)
         game_aim(dy > 0 ? 0.075f : -0.075f);

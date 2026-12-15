@@ -772,6 +772,30 @@ static void play_to(int index, int frames, bool right)
     G.banner_timer = 0;
 }
 
+/* A missing image can otherwise pass the screenshot suite via the
+ * procedural fallback. Check the decoded cache-sized art itself. */
+static bool enemy_strip_valid(void)
+{
+    int w, h;
+    const uint8_t *pixels = art_pixels(ART_ENEMIES, &w, &h);
+    if (!pixels || w != 8 * 24 || h != 24) return false;
+    for (int cell = 0; cell < 8; cell++) {
+        int ink = 0, top = 24, bottom = 0;
+        for (int y = 0; y < 24; y++) for (int x = 0; x < 24; x++) {
+            uint8_t alpha = pixels[4 * (y * w + cell * 24 + x) + 3];
+            if (!alpha) continue;
+            if (alpha != 255 || !x || !y || x == 23 || y == 23) return false;
+            if (y < top) top = y;
+            bottom = y;
+            ink++;
+        }
+        if (ink < 120 || ink > 400) return false;
+        if ((cell < 3 || cell == 5) && bottom != 22) return false;
+        if (cell == 7 && top != 1) return false;
+    }
+    return true;
+}
+
 int tests_render(uint32_t seed)
 {
     headless();
@@ -783,6 +807,11 @@ int tests_render(uint32_t seed)
     int sizes[3][2] = {{960, 600}, {640, 400}, {1600, 1000}};
     fresh(seed);
     if (!render_init(sizes[0][0], sizes[0][1])) { fprintf(stderr, "FAIL render init\n"); return 1; }
+    if (!enemy_strip_valid()) {
+        fprintf(stderr, "FAIL enemy sprites must have eight anchored 24 px cells\n");
+        render_shutdown();
+        return 1;
+    }
     G.profile.unlocked = 8;
     G.profile.level[0].cleared = G.profile.level[1].cleared = true;
     G.profile.level[0].relics = 7; G.profile.level[1].relics = 3;

@@ -1185,6 +1185,30 @@ static int ui_test(void)
         }
     }
 
+    /* Feed real SGR coordinates so a second one-based conversion fails. */
+    {
+        const uint8_t reports[] = "\x1b[<0;1;1M\x1b[<0;11;6M";
+        kittyin_input parser;
+        kittyin_event event;
+        kittyin_input_init(&parser);
+        kittyin_input_set_pixel_coordinates(&parser, false);
+        kittyin_input_feed(&parser, reports, sizeof reports - 1);
+        UI_EXPECT(kittyin_input_next(&parser, &event) && event.kind == KITTYIN_EVENT_MOUSE &&
+                  !event.data.mouse.pixel_coordinates &&
+                  term_mouse_axis(event.data.mouse.x, false, 8, 0) == 4 &&
+                  term_mouse_axis(event.data.mouse.y, false, 16, 0) == 8,
+                  "the first cell lands inside the frame");
+        UI_EXPECT(kittyin_input_next(&parser, &event) && event.kind == KITTYIN_EVENT_MOUSE &&
+                  term_mouse_axis(event.data.mouse.x, false, 8, 16) == 68 &&
+                  term_mouse_axis(event.data.mouse.y, false, 16, 32) == 56,
+                  "cell centres follow the board in a wide terminal");
+        UI_EXPECT(term_mouse_axis(84, true, 8, 16) == 68 &&
+                  term_mouse_axis(0, true, 8, 16) == -16,
+                  "pixel reports preserve positions and margins");
+        UI_EXPECT(term_mouse_axis(INT_MAX, false, 8, 16) < 0,
+                  "oversize cell reports stay outside the frame");
+    }
+
     /* gamepad mapping */
     UI_EXPECT(term_key_from_gamepad(KITTYIN_GAMEPAD_BUTTON, 0, 1) == KEY_ENTER, "pad A selects");
     UI_EXPECT(term_key_from_gamepad(KITTYIN_GAMEPAD_BUTTON, 1, 1) == KEY_ESC, "pad B cancels");

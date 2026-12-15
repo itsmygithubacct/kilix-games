@@ -924,7 +924,7 @@ void ui_mouse(int x, int y, int button, int action, int wheel)
     G.pointerX = x;
     G.pointerY = y;
     G.idleMs = 0;
-    if (!G.settings.mouse) return;
+    if (!G.settings.mouse || (action == MOUSE_WHEEL && !wheel)) return;
     if (action == MOUSE_PRESS) G.pointerDown = true;
     if (action == MOUSE_RELEASE) G.pointerDown = false;
     bool press = action == MOUSE_PRESS && button == MOUSE_LEFT;

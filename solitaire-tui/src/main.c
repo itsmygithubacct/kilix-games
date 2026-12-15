@@ -68,6 +68,75 @@ static void put(Game *g, int pile, int id, bool up)
     if (!up) p->down = p->n;
 }
 
+static bool same_move(Move a, Move b)
+{
+    return a.kind == b.kind && a.src == b.src && a.idx == b.idx && a.dst == b.dst;
+}
+
+static void freecell_tests(void)
+{
+    Game g;
+    char why[128];
+    Move hints[MAX_MOVES];
+    FreeCellPlan plan = {0};
+    const uint32_t seeds[] = {1337, 1356, 2024, 10034};
+    for (size_t deal = 0; deal < sizeof seeds / sizeof seeds[0]; deal++) {
+        game_deal(&g, V_FREECELL, seeds[deal]);
+        Game before = g;
+        CHECK(freecell_solve(&g, &plan), "FreeCell solve %u", g.seed);
+        CHECK(!memcmp(&before, &g, sizeof g), "search leaves the game alone");
+        CHECK(plan.count > 0 && plan.count <= FREECELL_PLAN_CAP, "plan length");
+        for (int autoplay = 0; autoplay < 2; autoplay++) {
+            g = before;
+            for (int i = 0; i < plan.count; i++) {
+                Move m;
+                CHECK(!game_stuck(&g), "no false dead end at seed %u step %d", g.seed, i);
+                CHECK(game_hints_with_plan(&g, hints, 1, NULL) == 1,
+                      "fallback hint available at seed %u step %d", g.seed, i);
+                CHECK(game_hash(&g) == plan.positions[i], "plan position %d", i);
+                if (!game_next_auto(&g, autoplay, &m)) {
+                    int n = game_hints_with_plan(&g, hints, i % 2 ? 1 : MAX_MOVES, &plan);
+                    CHECK(n > 0 && n <= (i % 2 ? 1 : MAX_MOVES), "hint count %d", n);
+                    if (!n) break;
+                    m = hints[0];
+                    for (int j = 1; j < n; j++)
+                        CHECK(!same_move(m, hints[j]), "first hint repeated");
+                }
+                CHECK(same_move(m, plan.moves[i]), "plan step %d", i);
+                CHECK(game_apply(&g, m), "legal FreeCell move %d", i);
+                CHECK(game_check(&g, why, sizeof why), "FreeCell step %d: %s", i, why);
+            }
+            CHECK(game_won(&g), "FreeCell win %u, auto=%d", g.seed, autoplay);
+        }
+        CHECK(!freecell_solve(&g, &plan) && !plan.count, "won deal has no next move");
+    }
+
+    /* All cells full, no aces exposed and no two top ranks adjacent. */
+    game_deal(&g, V_FREECELL, 42);
+    clear_piles(&g);
+    int buried = 0;
+    for (int id = 0; id < 52; id++)
+        if (face_rank(id) != 5 && face_rank(id) != 9 && face_rank(id) != 13)
+            put(&g, g.tab0 + buried++ % 8, id, true);
+    for (int suit = 0; suit < 4; suit++) {
+        put(&g, g.tab0 + suit, suit * 13 + 4, true);
+        put(&g, g.tab0 + suit + 4, suit * 13 + 8, true);
+        put(&g, g.cell0 + suit, suit * 13 + 12, true);
+    }
+    CHECK(game_check(&g, why, sizeof why) && game_stuck(&g), "blocked FreeCell");
+    CHECK(!freecell_solve(&g, &plan) && !plan.count, "blocked deal has no plan");
+    CHECK(!game_hints_with_plan(&g, hints, MAX_MOVES, &plan) &&
+          plan.missed == game_hash(&g), "remember a failed search on the same board");
+    game_deal(&g, V_FREECELL, 1337);
+    CHECK(!game_hints_with_plan(&g, hints, 0, &plan), "zero hint capacity");
+    CHECK(game_hints_with_plan(&g, hints, 2, &plan) == 2 && plan.count &&
+          !same_move(hints[0], hints[1]), "fresh deal after a failed search");
+    g.p[g.tab0].c[0] = g.p[g.tab0].c[1];
+    CHECK(!freecell_solve(&g, &plan) && !plan.count, "reject duplicate cards");
+    game_deal(&g, V_SPIDER1, 42);
+    CHECK(!freecell_solve(&g, &plan), "only search FreeCell");
+}
+
 static int rules_test(void)
 {
     char why[128];
@@ -150,8 +219,10 @@ static int rules_test(void)
     game_deal(&g, V_FREECELL, 9);
     CHECK(game_move_capacity(&g, -1) == 5, "4 cells -> 5 (%d)", game_move_capacity(&g, -1));
     clear_piles(&g);
-    for (int i = 0; i < 52; i++) put(&g, g.tab0 + (i % 2), i, true);
-    CHECK(game_move_capacity(&g, -1) == 5 * 64 / 64 * 1 * (1 << 6) / (1 << 6) * 1 || 1, "capacity");
+    for (int i = 0; i < 52; i++) put(&g, g.tab0 + (i % 5), i, true);
+    CHECK(game_move_capacity(&g, -1) == 40, "four cells and three empty columns");
+    CHECK(game_move_capacity(&g, g.tab0 + 5) == 20, "destination cannot be a spare column");
+    freecell_tests();
     game_deal(&g, V_FREECELL, 9);
     clear_piles(&g);
     put(&g, g.cell0, 0, true);
@@ -269,7 +340,8 @@ static bool first_move(const Game *g, Move *out)
     return false;
 }
 
-/* the fast rounded rectangles must match soft-raster's exactly */
+/* Drawing a panel in adjacent damage regions must produce the same
+ * pixels as repainting the whole panel, including the antialiased edge. */
 static void round_rect_equivalence(void)
 {
     sr_canvas a, b;
@@ -285,19 +357,25 @@ static void round_rect_equivalence(void)
         float r = (float)(rng_next(&s) % 400) / 10.0f, line = (float)(rng_next(&s) % 60) / 10.0f;
         float al = (float)(rng_next(&s) % 1000) / 999.0f;
         uint32_t rgb = (uint32_t)rng_next(&s) & 0xFFFFFF;
-        if (i & 1) {
+        if (i & 1)
             sr_stroke_round_rect(&a, x, y, w, h, r, line, rgb, al);
-            gfx_stroke_round_rect(&b, x, y, w, h, r, line, rgb, al);
-        } else {
+        else
             sr_fill_round_rect(&a, x, y, w, h, r, rgb, al);
-            gfx_fill_round_rect(&b, x, y, w, h, r, rgb, al);
+        int split = 1 + i % (b.w - 1);
+        for (int side = 0; side < 2; ++side) {
+            sr_canvas_set_clip(&b, side ? split : 0, 0, side ? b.w - split : split, b.h);
+            if (i & 1)
+                sr_stroke_round_rect(&b, x, y, w, h, r, line, rgb, al);
+            else
+                sr_fill_round_rect(&b, x, y, w, h, r, rgb, al);
         }
+        sr_canvas_reset_clip(&b);
         if (memcmp(a.px, b.px, (size_t)a.w * a.h * 4) != 0) {
             CHECK(false, "round rect %d differs (%.1f %.1f %.1f %.1f r%.1f l%.1f)", i, x, y, w, h, r, line);
             break;
         }
     }
-    /* and the fast blit matches sr_blit_alpha */
+    /* A pair of atlas regions must reassemble the full sprite. */
     sr_canvas spr;
     sr_canvas_init(&spr, 70, 50);
     for (int i = 0; i < 300; i++) {
@@ -312,7 +390,9 @@ static void round_rect_equivalence(void)
         int x = (int)(rng_next(&s) % 220) - 60, y = (int)(rng_next(&s) % 180) - 60;
         float al = (float)(rng_next(&s) % 1100) / 1000.0f;
         sr_blit_alpha(&a, &spr, x, y, al);
-        gfx_blit_alpha(&b, &spr, x, y, al);
+        int middle = 1 + i % (spr.w - 1);
+        sr_blit_alpha_region(&b, &spr, x, y, 0, 0, middle, spr.h, al);
+        sr_blit_alpha_region(&b, &spr, x + middle, y, middle, 0, spr.w - middle, spr.h, al);
         if (memcmp(a.px, b.px, (size_t)a.w * a.h * 4) != 0) {
             CHECK(false, "blit %d differs", i);
             break;
@@ -515,6 +595,33 @@ static int ui_test(void)
     for (int id = 0; id < a->g.ncards; id++)
         CHECK(a->vis[id].x >= -1 && a->vis[id].x + a->L.cw <= 701 && a->vis[id].y + a->L.ch <= 421, "card %d off screen", id);
     app_resize(a, 1280, 800);
+    /* A second hint cycles, but a move or undo starts with the winning line. */
+    {
+        int old_auto = a->set.auto_play;
+        a->set.auto_play = 0;
+        app_new_game(a, V_FREECELL, 1337);
+        app_settle(a);
+        app_key(a, 'h', 0);
+        Move first = a->hint;
+        CHECK(a->freecell.count > 1 && same_move(first, a->freecell.moves[0]), "first FreeCell hint");
+        app_key(a, 'h', 0);
+        Move other = a->hint;
+        CHECK(!same_move(first, other), "cycle to a different hint");
+        CHECK(app_player_move(a, first) && a->hint_t == 0, "move dismisses hint");
+        app_settle(a);
+        app_key(a, 'h', 0);
+        CHECK(same_move(a->hint, a->freecell.moves[1]), "second step of the winning line");
+        CHECK(app_undo(a) && a->hint_t == 0, "undo dismisses hint");
+        app_settle(a);
+        app_key(a, 'h', 0);
+        CHECK(same_move(a->hint, first), "undo restores the original hint");
+        CHECK(app_player_move(a, other), "take an alternative move");
+        app_settle(a);
+        app_key(a, 'h', 0);
+        CHECK(a->freecell.count && a->freecell.positions[0] == game_hash(&a->g) &&
+              same_move(a->hint, a->freecell.moves[0]), "replan after a different move");
+        a->set.auto_play = (uint8_t)old_auto;
+    }
     /* every variant deals, plays a while and renders */
     for (int v = 0; v < V_COUNT; v++) {
         app_new_game(a, (Variant)v, 42);
@@ -942,7 +1049,8 @@ typedef struct Host {
     uint8_t *rgba;
     uint32_t *prev;
     int w, h;
-    int64_t next_frame_ns;
+    kilix_game_render_schedule schedule;
+    uint64_t suspension_count;
     bool first;
     bool started;
     int start_variant;
@@ -995,7 +1103,7 @@ static uint32_t translate_key(const kittykb_event *ev)
 
 static void on_event(kilix_game_host *host, void *user, const kittyin_event *e)
 {
-    (void)user;
+    Host *h = user;
     kittyts_session *t = kilix_game_host_terminal(host);
     if (e->kind == KITTYIN_EVENT_KEY) {
         const kittykb_event *k = &e->data.key;
@@ -1042,7 +1150,12 @@ static void on_event(kilix_game_host *host, void *user, const kittyin_event *e)
         default: break;
         }
     } else if (e->kind == KITTYIN_EVENT_FOCUS) {
-        if (!e->data.focus.focused) app_mouse_leave(&app);
+        if (!e->data.focus.focused) {
+            app_mouse_leave(&app);
+        } else {
+            h->first = true;
+            h->schedule.redraw_requested = true;
+        }
     }
 }
 
@@ -1136,13 +1249,20 @@ static bool on_render(kilix_game_host *host, void *user, double alpha)
     Host *h = user;
     kittyts_session *t = kilix_game_host_terminal(host);
     (void)alpha;
-    int nw, nh;
-    bool resized = kittyts_check_resize(t, &nw, &nh);
-    if (resized && !host_alloc(h, nw, nh)) return false;
-    int64_t now = kilix_game_monotonic_ns();
-    if (!h->first && !resized && !app_wants_frame(&app)) return true;
-    if (now < h->next_frame_ns && !resized) return true;
-    h->next_frame_ns = now + KILIX_GAME_NANOSECONDS_PER_SECOND / FRAME_HZ;
+    /* The restarted terminal already knows its new size after resume.
+     * Compare with our own canvas, and repaint on placement-only changes. */
+    int x = kittyts_origin_x(t), y = kittyts_origin_y(t);
+    int cw = kittyts_cell_width(t), ch = kittyts_cell_height(t);
+    (void)kittyts_check_resize(t, NULL, NULL);
+    int nw = kittyts_width(t), nh = kittyts_height(t);
+    if ((nw != h->w || nh != h->h) && !host_alloc(h, nw, nh)) return false;
+    if (host->suspension_count != h->suspension_count ||
+        x != kittyts_origin_x(t) || y != kittyts_origin_y(t) ||
+        cw != kittyts_cell_width(t) || ch != kittyts_cell_height(t)) {
+        h->suspension_count = host->suspension_count;
+        h->first = true;
+    }
+    if (!h->first && !app_wants_frame(&app)) return true;
     app_render(&app, &h->fb);
 
     kittyfb_rect rects[MAX_PATCHES];
@@ -1164,10 +1284,10 @@ static bool on_render(kilix_game_host *host, void *user, double alpha)
                     o[3] = 255;
                 }
     }
-    memcpy(h->prev, px, (size_t)h->w * h->h * 4);
     bool ok = full ? kittyts_present(t, h->rgba, h->w, h->h)
                    : kittyts_present_damage(t, h->rgba, h->w, h->h, rects, nr);
-    h->first = false;
+    if (ok) memcpy(h->prev, px, (size_t)h->w * h->h * 4);
+    h->first = !ok;
     return ok || !kittyts_failed(t);
 }
 
@@ -1287,10 +1407,11 @@ int main(int argc, char **argv)
         host_state.start_variant = variant >= 0 ? variant : app.set.last_variant;
         host_state.start_seed = have_seed ? (uint32_t)seed : app_random_seed(&app);
     }
-    int rc = kilix_game_host_run(&host, &o, &cb, &host_state);
+    host_state.schedule.render_interval_ns = KILIX_GAME_NANOSECONDS_PER_SECOND / FRAME_HZ;
+    int rc = kilix_game_host_run_paced(&host, &o, &cb, &host_state, &host_state.schedule);
     if (rc != EXIT_SUCCESS && host.terminal_errno == ENOTSUP &&
         host.suspension_count == 0)
-        rc = kilix_game_host_run(&host, &o, &cb, &host_state);
+        rc = kilix_game_host_run_paced(&host, &o, &cb, &host_state, &host_state.schedule);
     app_shutdown(&app);
     font_shutdown();
     cards_free_art();

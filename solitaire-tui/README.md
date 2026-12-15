@@ -90,6 +90,14 @@ itself out.
 
 On the title, picker and menu screens, use the arrows and Enter, or the mouse.
 
+In FreeCell, press **H** for the next step in a winning line when one
+is available. The solver tries up to two searches of 12,288 positions each
+and checks each move through to the win. If it reaches that limit without
+finding a win, it ranks legal moves. A missed search leaves the deal open.
+Press **H** again to see alternatives. After an undo or a different move,
+the next hint starts from the board you see. This works with automatic
+foundation moves on or off.
+
 ### Settings and saves
 
 The settings are volume, card back (five painted designs), table (five cloths and woods), animation speed
@@ -132,7 +140,7 @@ The source is in `src/`:
 | `cards.c` | card faces, backs and shadows, built as sprites for the current card size |
 | `app.c` | game flow, animation, input, menus, effects and statistics |
 | `draw.c` | every screen |
-| `gfx.c` | images, font atlases, suit shapes, and fast rounded rectangles and blits |
+| `gfx.c` | images, font atlases, suit shapes and shadow caching |
 | `save.c`, `sound.c` | saves through kilix-state, and sound through the SDK mixer |
 | `main.c` | the command line, the terminal host and the test modes |
 

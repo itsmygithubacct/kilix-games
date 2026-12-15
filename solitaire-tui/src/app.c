@@ -293,6 +293,7 @@ void app_new_game(App *a, Variant v, uint32_t seed)
     a->dragging = false;
     a->hint.kind = MV_NONE;
     a->hint_t = 0;
+    a->freecell = (FreeCellPlan){0};
     a->finishing = false;
     a->stuck_warned = false;
     a->win_t = 0;
@@ -362,6 +363,8 @@ static void stagger_changes(App *a, const Game *before)
 static void move_effects(App *a, const Game *before, Move m)
 {
     const Game *g = &a->g;
+    a->hint.kind = MV_NONE;
+    a->hint_t = 0;
     if (m.kind == MV_STOCK) {
         sound_play(SND_FLIP, 0.8f, 1.0f);
         stagger_changes(a, before);
@@ -415,7 +418,6 @@ bool app_player_move(App *a, Move m)
         a->stats[a->g.variant].played++;
     }
     a->timer_on = true;
-    a->hint.kind = MV_NONE;
     a->held_pile = -1;
     a->stuck_warned = false;
     a->save_pending = true;
@@ -433,6 +435,7 @@ bool app_undo(App *a)
     a->g = a->undo[--a->undo_n];
     a->held_pile = -1;
     a->hint.kind = MV_NONE;
+    a->hint_t = 0;
     a->finishing = false;
     a->stuck_warned = false;
     a->save_pending = true;
@@ -444,15 +447,18 @@ bool app_undo(App *a)
 void app_show_hint(App *a)
 {
     Move hints[MAX_MOVES];
-    int n = game_hints(&a->g, hints, MAX_MOVES);
+    int n = game_hints_with_plan(&a->g, hints, MAX_MOVES, &a->freecell);
     if (n == 0) {
-        toast(a, game_can_stock(&a->g) ? "Nothing to play: try the stock." : "No moves left. Undo, or deal again.");
+        if (a->g.variant == V_FREECELL && !game_stuck(&a->g))
+            toast(a, "No hint found. Try a different move.");
+        else
+            toast(a, game_can_stock(&a->g) ? "Nothing to play: try the stock." : "No moves left. Undo, or deal again.");
         sound_play(SND_STUCK, 0.6f, 1.0f);
         return;
     }
     if (a->hint_t <= 0) a->hint_index = 0;
     a->hint = hints[a->hint_index % n];
-    a->hint_index++;
+    a->hint_index = (a->hint_index + 1) % n;
     a->hint_t = 2.4f;
     sound_play(SND_HINT, 0.7f, 1.0f);
     if (a->hint.kind == MV_STOCK) toast(a, "Turn the stock.");

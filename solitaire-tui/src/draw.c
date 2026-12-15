@@ -195,12 +195,12 @@ static void draw_buttons(App *a, sr_canvas *fb)
             float r = b->h * 0.28f;
             if (hot) {
                 draw_glow(fb, b->x, b->y, b->w, b->h, r, GOLD, 0.35f, 2.0f);
-                gfx_fill_round_rect(fb, b->x, b->y, b->w, b->h, r, GOLD, 0.95f);
-                gfx_fill_round_rect(fb, b->x + 2, b->y + 2, b->w - 4, b->h * 0.45f, r, 0xFFFFFF, 0.18f);
+                sr_fill_round_rect(fb, b->x, b->y, b->w, b->h, r, GOLD, 0.95f);
+                sr_fill_round_rect(fb, b->x + 2, b->y + 2, b->w - 4, b->h * 0.45f, r, 0xFFFFFF, 0.18f);
             } else {
-                gfx_fill_round_rect(fb, b->x, b->y + 2, b->w, b->h, r, 0x000000, 0.25f);
-                gfx_fill_round_rect(fb, b->x, b->y, b->w, b->h, r, PANEL, 0.78f);
-                gfx_stroke_round_rect(fb, b->x + 0.5f, b->y + 0.5f, b->w - 1, b->h - 1, r, 1.2f, GOLD, 0.45f);
+                sr_fill_round_rect(fb, b->x, b->y + 2, b->w, b->h, r, 0x000000, 0.25f);
+                sr_fill_round_rect(fb, b->x, b->y, b->w, b->h, r, PANEL, 0.78f);
+                sr_stroke_round_rect(fb, b->x + 0.5f, b->y + 0.5f, b->w - 1, b->h - 1, r, 1.2f, GOLD, 0.45f);
             }
             int px = text_fit(FONT_UI, b->label, (int)(b->w * 0.86f), (int)(b->h * 0.46f), 8);
             text_draw_center(fb, FONT_UI, px, b->x + b->w / 2,
@@ -213,10 +213,10 @@ static void draw_buttons(App *a, sr_canvas *fb)
             bool finish = b->action == ACT_FINISH;
             if (hot || finish) {
                 float pulse = finish && !hot ? 0.85f : 1.0f;
-                gfx_fill_round_rect(fb, b->x, b->y, b->w, b->h, r, GOLD, 0.92f * pulse);
+                sr_fill_round_rect(fb, b->x, b->y, b->w, b->h, r, GOLD, 0.92f * pulse);
             } else {
-                gfx_fill_round_rect(fb, b->x, b->y, b->w, b->h, r, 0x000000, 0.32f);
-                gfx_stroke_round_rect(fb, b->x + 0.5f, b->y + 0.5f, b->w - 1, b->h - 1, r, 1.0f, IVORY, 0.22f * alpha);
+                sr_fill_round_rect(fb, b->x, b->y, b->w, b->h, r, 0x000000, 0.32f);
+                sr_stroke_round_rect(fb, b->x + 0.5f, b->y + 0.5f, b->w - 1, b->h - 1, r, 1.0f, IVORY, 0.22f * alpha);
             }
             int px = (int)(b->h * 0.5f);
             text_draw_center(fb, FONT_UI, px, b->x + b->w / 2, b->y + (b->h - text_line_height(FONT_UI, px)) / 2 + px * 0.06f,
@@ -289,8 +289,8 @@ static void draw_spot(App *a, sr_canvas *fb, int pile)
     if (p->kind == PK_STOCK && g->variant >= V_SPIDER1 && g->variant <= V_SPIDER4 && p->n == 0) return;
     float x = a->L.px[pile], y = a->L.py[pile], w = (float)a->L.cw, h = (float)a->L.ch;
     float r = a->cs.radius;
-    gfx_fill_round_rect(fb, x, y, w, h, r, 0x000000, 0.18f);
-    gfx_stroke_round_rect(fb, x + 1, y + 1, w - 2, h - 2, r, clampf(w / 70, 1.2f, 2.5f), IVORY, 0.26f);
+    sr_fill_round_rect(fb, x, y, w, h, r, 0x000000, 0.18f);
+    sr_stroke_round_rect(fb, x + 1, y + 1, w - 2, h - 2, r, clampf(w / 70, 1.2f, 2.5f), IVORY, 0.26f);
     if (p->n) return;
     int px = (int)(w * 0.42f);
     if (p->kind == PK_FOUND) {
@@ -305,7 +305,7 @@ static void draw_spot(App *a, sr_canvas *fb, int pile)
     } else if (p->kind == PK_TABLEAU && g->variant <= V_KLONDIKE3) {
         text_draw_center(fb, FONT_SERIF, px, x + w / 2, y + h / 2 - px * 0.62f, "K", IVORY, 0.14f);
     } else if (p->kind == PK_CELL) {
-        gfx_stroke_round_rect(fb, x + w * 0.12f, y + w * 0.12f, w * 0.76f, h - w * 0.24f, r * 0.7f, 1.0f, IVORY, 0.12f);
+        sr_stroke_round_rect(fb, x + w * 0.12f, y + w * 0.12f, w * 0.76f, h - w * 0.24f, r * 0.7f, 1.0f, IVORY, 0.12f);
     }
 }
 
@@ -411,7 +411,7 @@ static void draw_resting(App *a, sr_canvas *fb, const CardLists *L)
         /* in a pyramid/peaks, a covered card is dimmed */
         const Pile *p = &g->p[L->rest[i].pile];
         if (p->kind == PK_SLOT && !game_slot_free(g, L->rest[i].pile) && a->vis[L->rest[i].id].shown_up)
-            gfx_fill_round_rect(fb, a->vis[L->rest[i].id].x + L->ox, a->vis[L->rest[i].id].y + L->oy,
+            sr_fill_round_rect(fb, a->vis[L->rest[i].id].x + L->ox, a->vis[L->rest[i].id].y + L->oy,
                                 (float)a->L.cw, (float)a->L.ch, a->cs.radius, 0x000000, 0.18f);
     }
 }
@@ -565,9 +565,9 @@ static void draw_toast(App *a, sr_canvas *fb)
     float w = text_width(FONT_UI, px, a->toast) + px * 2.0f, h = px * 2.0f;
     float x = (a->L.W - w) / 2, y = a->L.H - h - a->L.margin * 1.5f;
     float alpha = clampf(a->toast_t / 0.4f, 0, 1);
-    gfx_fill_round_rect(fb, x, y + 3, w, h, h / 2, 0x000000, 0.3f * alpha);
-    gfx_fill_round_rect(fb, x, y, w, h, h / 2, PANEL, 0.9f * alpha);
-    gfx_stroke_round_rect(fb, x + 0.5f, y + 0.5f, w - 1, h - 1, h / 2, 1.2f, GOLD, 0.6f * alpha);
+    sr_fill_round_rect(fb, x, y + 3, w, h, h / 2, 0x000000, 0.3f * alpha);
+    sr_fill_round_rect(fb, x, y, w, h, h / 2, PANEL, 0.9f * alpha);
+    sr_stroke_round_rect(fb, x + 0.5f, y + 0.5f, w - 1, h - 1, h / 2, 1.2f, GOLD, 0.6f * alpha);
     text_draw_center(fb, FONT_UI, px, a->L.W / 2.0f, y + (h - text_line_height(FONT_UI, px)) / 2 + px * 0.08f,
                      a->toast, IVORY, alpha);
 }
@@ -721,7 +721,7 @@ static void mini_layout(App *a, sr_canvas *fb, Variant v, float x, float y, floa
         cw = w / 9.4f; chh = cw * 1.4f;
         for (int i = 0; i < 8; i++) {
             float cx = x + (w - 8 * cw * 1.15f) / 2 + i * cw * 1.15f;
-            gfx_stroke_round_rect(fb, cx, y, cw, chh, cw * 0.1f, 1.0f, IVORY, 0.35f);
+            sr_stroke_round_rect(fb, cx, y, cw, chh, cw * 0.1f, 1.0f, IVORY, 0.35f);
             if (i == 5) card_draw_mini(fb, 13, cx, y, cw, chh, four);
             for (int k = 0; k < (i < 4 ? 5 : 4); k++)
                 card_draw_mini(fb, (i * 11 + k * 7) % 52, cx, y + chh * 1.2f + k * chh * 0.2f, cw, chh, four);
@@ -785,7 +785,7 @@ static void draw_picker(App *a, sr_canvas *fb)
                     a->mini_key[v] = key;
                 }
             }
-            if (m->px) gfx_blit_alpha(fb, m, (int)lroundf(b->x + b->w * 0.06f) - 4, (int)lroundf(y + b->h * 0.07f) - 4, 1.0f);
+            if (m->px) sr_blit_alpha(fb, m, (int)lroundf(b->x + b->w * 0.06f) - 4, (int)lroundf(y + b->h * 0.07f) - 4, 1.0f);
         }
         int np = text_fit(FONT_SERIF, variant_name((Variant)v), (int)(b->w * 0.9f), (int)(b->h * 0.12f), 9);
         float ty = y + b->h * 0.62f;
@@ -830,8 +830,8 @@ static void draw_settings(App *a, sr_canvas *fb)
         int r = b->arg;
         bool sel = r == a->settings_index;
         if (sel) {
-            gfx_fill_round_rect(fb, b->x - 6, b->y, b->w + 12, b->h, b->h * 0.3f, GOLD, 0.16f);
-            gfx_stroke_round_rect(fb, b->x - 6, b->y, b->w + 12, b->h, b->h * 0.3f, 1.2f, GOLD, 0.6f);
+            sr_fill_round_rect(fb, b->x - 6, b->y, b->w + 12, b->h, b->h * 0.3f, GOLD, 0.16f);
+            sr_stroke_round_rect(fb, b->x - 6, b->y, b->w + 12, b->h, b->h * 0.3f, 1.2f, GOLD, 0.6f);
         }
         int px = text_fit(FONT_UI, LABELS[r], (int)(b->w * 0.5f), (int)(b->h * 0.42f), 8);
         text_draw(fb, FONT_UI, px, b->x + b->h * 0.2f, b->y + (b->h - text_line_height(FONT_UI, px)) / 2, LABELS[r],
@@ -851,7 +851,7 @@ static void draw_settings(App *a, sr_canvas *fb)
         if (r == 0) {
             float bw = (vx1 - vx0 - 10) / 10;
             for (int k = 0; k < 10; k++)
-                gfx_fill_round_rect(fb, vx0 + 5 + k * bw + 1, b->y + b->h * (0.62f - 0.035f * k), bw - 3,
+                sr_fill_round_rect(fb, vx0 + 5 + k * bw + 1, b->y + b->h * (0.62f - 0.035f * k), bw - 3,
                                    b->h * (0.12f + 0.035f * k) + 2, 2, k < s->volume ? GOLD : IVORY, k < s->volume ? 0.95f : 0.18f);
         } else {
             int vp = text_fit(FONT_UI, val, (int)(vx1 - vx0 - 8), (int)(b->h * 0.42f), 8);
@@ -871,7 +871,7 @@ static void draw_settings(App *a, sr_canvas *fb)
             sr_canvas_free(&t);
         }
     }
-    gfx_stroke_round_rect(fb, px0, py0, pw, ph, 10, 1.5f, GOLD, 0.6f);
+    sr_stroke_round_rect(fb, px0, py0, pw, ph, 10, 1.5f, GOLD, 0.6f);
     ensure_title_cards(a);
     const CardSet *cs = &a->title_cs;
     float scale = fminf(pw * 0.36f / cs->w, ph * 0.62f / cs->h);
@@ -882,7 +882,7 @@ static void draw_settings(App *a, sr_canvas *fb)
         for (int i = 0; i < 3; i++) {
             const sr_canvas *img = faces[i] < 0 ? &cs->backs[a->set.back] : &cs->face[faces[i]];
             float fx = cx - cw * 1.25f + i * cw * 0.62f, fy = cy - chh / 2 + (i - 1) * chh * 0.06f;
-            gfx_fill_round_rect(fb, fx + 3, fy + 5, cw, chh, cs->radius * scale, 0x000000, 0.35f);
+            sr_fill_round_rect(fb, fx + 3, fy + 5, cw, chh, cs->radius * scale, 0x000000, 0.35f);
             sr_blit_scaled(fb, img, (int)fx, (int)fy, (int)cw, (int)chh, 1.0f);
         }
     }

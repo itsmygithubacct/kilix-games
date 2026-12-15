@@ -459,6 +459,25 @@ static int render_test(const char *directory, unsigned seed)
     render_resize(1440, 900);
     show(SCREEN_TITLE);
     SHOT("render_47_large_title.ppm");
+
+    /* At the closest range, a double lunge would cover the player. */
+    render_resize(960, 540);
+    stage_battle(16);
+    G.battle.phase = BATTLE_ACTIVE;
+    G.battle.distance = 0.0f;
+    G.battle.enemy_anim = 0.18f;
+    SHOT("render_48_close_lunge.ppm");
+    G.battle.enemy_anim = 0.0f;
+    G.battle.phase = BATTLE_FINISHED;
+    G.battle.winner = 1;
+    G.battle.enemy_hp = 0.0f;
+    G.battle.intro_timer = 0.0f;
+    SHOT("render_49_rival_rest.ppm");
+    stage_battle(13);
+    G.battle.phase = BATTLE_ACTIVE;
+    G.battle.distance = 0.0f;
+    G.battle.player_anim = G.battle.enemy_anim = 0.18f;
+    SHOT("render_50_crossing_attacks.ppm");
 #undef SHOT
 
     render_shutdown();

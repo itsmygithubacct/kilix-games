@@ -13,7 +13,6 @@ KILIX_GAME_SDK_DIR ?= third_party/kilix-game-sdk
 include $(KILIX_GAME_SDK_DIR)/mk/kilix-game-sdk.mk
 # Build the kit per game so games never share objects built with other flags.
 KILIX_GAME_KIT_BUILD_DIR ?= $(CURDIR)/build/kilix-game-kit
-KILIX_ASSETS_BUILD_DIR ?= $(CURDIR)/build/kilix-assets
 include $(KILIX_GAME_KIT_DIR)/mk/game-kit.mk
 include $(KILIX_ASSETS_DIR)/mk/kilix-assets.mk
 

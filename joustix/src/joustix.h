@@ -125,6 +125,7 @@ void game_init(int w, int h, uint32_t seed);
 void game_start(void);
 void game_tick(void);
 void game_handle_key(int key);
+void game_handle_wheel(int dy);
 void game_set_held_controls(bool available, bool left, bool right, bool flap);
 void game_autopilot(void);
 /* A game that begins at `wave` (tests and the neural lab). */

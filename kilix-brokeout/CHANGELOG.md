@@ -30,6 +30,7 @@
 
 ### Fixed
 
+- Scrolling sideways no longer steps through menu choices.
 - Connecting a controller with off-center axes no longer selects the
   last menu item or moves the player before the first input.
 - saves work when ~/.local/share is a symlink.

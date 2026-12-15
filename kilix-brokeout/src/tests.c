@@ -341,6 +341,10 @@ int tests_menu(void)
     game_handle_key('m');
     EXPECT(!G.settings.muted && G.soundEnabled, "M unmutes");
 
+    G.menuRow = MENU_SETTINGS;
+    game_mouse_wheel(0);
+    EXPECT(G.menuRow == MENU_SETTINGS, "horizontal scrolling preserves menu selection");
+
     /* mouse over the menu: the renderer's hit rectangles */
     G.uiCount = 1;
     G.ui[0] = (UiRect){ 100, 100, 200, 30, MENU_RECORDS };

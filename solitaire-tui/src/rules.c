@@ -2,6 +2,7 @@
 #include "rules.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define NONE 255u
@@ -697,13 +698,17 @@ static int score_move(const Game *g, Move m)
         return 0;
     }
     if (is_freecell(g)) {
+        if (s->kind == PK_CELL && d->kind == PK_CELL) return 0;
         if (s->kind == PK_CELL) return d->n == 0 ? 20 : 42;
         if (d->kind == PK_CELL) return 4 + (s->n > 1 ? 2 : 0);
         if (empties && d->n == 0) return 0;
         if (d->n == 0) return 12 + (s->n - m.idx);
-        if (m.idx > 0 && s->n > m.idx) {
+        if (m.idx > 0) {
+            /* Switching between two black fives, for instance, can expose
+             * the particular five we need to send home. Keep the option. */
             int under = s->c[m.idx - 1];
-            if (rank_of(g, under) == rank + 1 && red_of(g, under) != red_of(g, id)) return 0;
+            if (rank_of(g, under) == rank + 1 && red_of(g, under) != red_of(g, id))
+                return found_for(g, under) >= 0 ? 28 : 2;
         }
         return 30 + (s->n - m.idx) + (empties ? 8 : 0);
     }
@@ -732,7 +737,296 @@ static int score_move(const Game *g, Move m)
     return sc;
 }
 
-int game_hints(const Game *g, Move *out, int cap)
+/* ----------------------------------------------------- FreeCell search */
+
+/* Keep a fixed frontier off the stack. Search limits are independent of
+ * the clock. A failed search says nothing about whether the deal is lost. */
+enum { FC_NODES = 12288, FC_SLOTS = 32768, FC_PILES = 16, FC_CARDS = 52 };
+/* Each card starts at most one suffix, with up to eight column targets.
+ * Each of the twelve exposed cards has at most one cell and one home. */
+_Static_assert(MAX_MOVES >= FC_CARDS * 8 + 12 * 2, "FreeCell move buffer");
+_Static_assert(FC_SLOTS > FC_NODES, "FreeCell hash table needs an empty slot");
+
+typedef struct FcNode {
+    uint8_t n[FC_PILES], cards[FC_CARDS];
+    Move via;
+    int parent, depth, priority;
+} FcNode;
+typedef struct FcSearch {
+    FcNode node[FC_NODES];
+    int heap[FC_NODES], open, used;
+    bool retry;
+    uint64_t seen[FC_SLOTS];
+} FcSearch;
+
+static void fc_pack(FcNode *v, const Game *g)
+{
+    int pos = 0;
+    for (int i = 0; i < FC_PILES; i++) {
+        v->n[i] = g->p[i].n;
+        memcpy(v->cards + pos, g->p[i].c, v->n[i]);
+        pos += v->n[i];
+    }
+}
+
+static void fc_restore(Game *g, const FcNode *v)
+{
+    int pos = 0;
+    for (int i = 0; i < FC_PILES; i++) {
+        g->p[i].n = v->n[i];
+        memcpy(g->p[i].c, v->cards + pos, v->n[i]);
+        pos += v->n[i];
+    }
+}
+
+/* A card rests on another card or on the base of a particular pile
+ * kind. This makes swaps between empty cells or columns equivalent
+ * without losing the actual pile numbers needed for the user's moves. */
+static bool fc_new(FcSearch *s, const Game *g)
+{
+    uint8_t below[FC_CARDS];
+    for (int i = 0; i < FC_PILES; i++) {
+        const Pile *p = &g->p[i];
+        for (int j = 0; j < p->n; j++)
+            below[p->c[j]] = j ? p->c[j - 1] : (uint8_t)(FC_CARDS + p->kind);
+    }
+    uint64_t h = 1469598103934665603ull;
+    for (int i = 0; i < FC_CARDS; i++) h = (h ^ below[i]) * 1099511628211ull;
+    if (!h) h = 1;
+    size_t k = h % FC_SLOTS;
+    while (s->seen[k]) {
+        if (s->seen[k] == h) return false;
+        k = (k + 1) % FC_SLOTS;
+    }
+    s->seen[k] = h;
+    return true;
+}
+
+/* Prefer cleared columns, usable runs and exposed low cards. Cards
+ * covering the next foundation rank are the most expensive blockers. */
+static int fc_priority(const Game *g)
+{
+    int home[4] = {0}, score = 0;
+    for (int i = 0; i < g->nfound; i++) {
+        int id = game_top(g, g->found0 + i);
+        if (id >= 0) {
+            home[suit_of(g, id)] = rank_of(g, id);
+            score += 12 * rank_of(g, id);
+        }
+    }
+    for (int i = 0; i < g->ncell; i++)
+        if (!g->p[g->cell0 + i].n) score += 5;
+    for (int i = 0; i < g->ntab; i++) {
+        const Pile *p = &g->p[g->tab0 + i];
+        if (!p->n) score += 14;
+        for (int j = 0; j < p->n; j++) {
+            int id = p->c[j], rank = rank_of(g, id);
+            int away = rank - home[suit_of(g, id)];
+            if (away <= 3) score -= (4 - away) * (p->n - j - 1);
+            if (j > 0 && rank_of(g, p->c[j - 1]) == rank + 1 &&
+                red_of(g, p->c[j - 1]) != red_of(g, id)) score += 4;
+        }
+    }
+    return score;
+}
+
+static void fc_enqueue(FcSearch *s, const Game *g, int parent, Move via)
+{
+    int id = s->used++;
+    FcNode *v = &s->node[id];
+    fc_pack(v, g);
+    v->parent = parent;
+    v->via = via;
+    v->depth = parent < 0 ? 0 : s->node[parent].depth + 1;
+    v->priority = fc_priority(g) - (s->retry ? v->depth / 3 : 3 * v->depth);
+    int k = s->open++;
+    while (k && s->node[s->heap[(k - 1) / 2]].priority < v->priority) {
+        s->heap[k] = s->heap[(k - 1) / 2];
+        k = (k - 1) / 2;
+    }
+    s->heap[k] = id;
+}
+
+static int fc_pop(FcSearch *s)
+{
+    int id = s->heap[0], last = s->heap[--s->open];
+    int k = 0;
+    while (2 * k + 1 < s->open) {
+        int child = 2 * k + 1;
+        if (child + 1 < s->open &&
+            s->node[s->heap[child + 1]].priority > s->node[s->heap[child]].priority)
+            child++;
+        if (s->node[last].priority >= s->node[s->heap[child]].priority) break;
+        s->heap[k] = s->heap[child];
+        k = child;
+    }
+    s->heap[k] = last;
+    return id;
+}
+
+static bool fc_play(Game *g, Move move, FreeCellPlan *plan)
+{
+    if (plan) {
+        if (plan->count == FREECELL_PLAN_CAP) return false;
+        plan->positions[plan->count] = game_hash(g);
+        plan->moves[plan->count++] = move;
+    }
+    return game_apply(g, move);
+}
+
+static bool fc_sweep(Game *g, FreeCellPlan *plan)
+{
+    Move m;
+    while (game_next_auto(g, true, &m))
+        if (!fc_play(g, m, plan)) return false;
+    return true;
+}
+
+/* Replay from the caller's exact layout. The same plan works with
+ * auto-play disabled or enabled and after undoing a move. */
+static bool fc_replay(const Game *root, const FcSearch *s, int leaf, FreeCellPlan *plan)
+{
+    Move path[FREECELL_PLAN_CAP];
+    int n = 0;
+    for (int i = leaf; i > 0; i = s->node[i].parent) path[n++] = s->node[i].via;
+    Game g = *root;
+    if (!fc_sweep(&g, plan)) return false;
+    while (n)
+        if (!fc_play(&g, path[--n], plan) || !fc_sweep(&g, plan)) return false;
+    return game_won(&g);
+}
+
+/* Walk only liftable suffixes and try a single representative of each
+ * empty destination kind. Every candidate still uses the game's rules. */
+static int fc_moves(const Game *g, Move *out)
+{
+    int n = 0, empty_cell = -1, empty_col = -1;
+    for (int i = 0; i < FC_PILES; i++) {
+        const Pile *p = &g->p[i];
+        if (p->n) continue;
+        if (p->kind == PK_CELL && empty_cell < 0) empty_cell = i;
+        if (p->kind == PK_TABLEAU && empty_col < 0) empty_col = i;
+    }
+    for (int s = 0; s < FC_PILES; s++) {
+        const Pile *p = &g->p[s];
+        if (!p->n || p->kind == PK_FOUND) continue;
+        int first = p->n - 1;
+        while (first > 0 && game_can_lift(g, s, first - 1)) first--;
+        for (int k = first; k < p->n; k++) {
+            int id = p->c[k];
+            Move m = {MV_MOVE, (uint8_t)s, (uint8_t)k, 0};
+            if (k == p->n - 1) {
+                if (empty_cell >= 0 && p->kind != PK_CELL) {
+                    m.dst = (uint8_t)empty_cell;
+                    out[n++] = m;
+                }
+                int home = found_for(g, id);
+                if (home >= 0) {
+                    m.dst = (uint8_t)home;
+                    out[n++] = m;
+                }
+            }
+            for (int d = g->tab0; d < g->npiles; d++) {
+                if (d == s) continue;
+                int top = game_top(g, d);
+                if (top < 0) {
+                    if (d != empty_col || (p->kind == PK_TABLEAU && !k)) continue;
+                } else if (rank_of(g, top) != rank_of(g, id) + 1 ||
+                           red_of(g, top) == red_of(g, id)) continue;
+                m.dst = (uint8_t)d;
+                out[n++] = m;
+            }
+        }
+    }
+    return n;
+}
+
+static bool fc_run(FcSearch *s, const Game *root, FreeCellPlan *plan)
+{
+    Game g = *root;
+    if (!fc_sweep(&g, NULL)) return false;
+    fc_new(s, &g);
+    fc_enqueue(s, &g, -1, (Move){0});
+    if (game_won(&g)) return fc_replay(root, s, 0, plan);
+    while (s->open && s->used < FC_NODES) {
+        int id = fc_pop(s);
+        if (s->node[id].depth >= FREECELL_PLAN_CAP - FC_CARDS) continue;
+        fc_restore(&g, &s->node[id]);
+        Move moves[MAX_MOVES];
+        int n = fc_moves(&g, moves);
+        for (int i = 0; i < n && s->used < FC_NODES; i++) {
+            Move m = moves[i];
+            Game next = g;
+            if (!game_apply(&next, m) || !fc_sweep(&next, NULL) || !fc_new(s, &next))
+                continue;
+            fc_enqueue(s, &next, id, m);
+            if (game_won(&next)) return fc_replay(root, s, s->used - 1, plan);
+        }
+    }
+    return false;
+}
+
+bool freecell_solve(const Game *g, FreeCellPlan *plan)
+{
+    if (!plan) return false;
+    plan->count = 0;
+    plan->missed = 0;
+    if (!g || !is_freecell(g) || g->npiles != FC_PILES || g->ncards != FC_CARDS ||
+        g->ncell != 4 || g->cell0 != 0 || g->nfound != 4 || g->found0 != 4 ||
+        g->ntab != 8 || g->tab0 != 8 || g->stock != NONE || g->waste != NONE)
+        return false;
+    for (int i = 0; i < FC_CARDS; i++)
+        if (g->face[i] != i) return false;
+    for (int i = 0; i < FC_PILES; i++) {
+        const Pile *p = &g->p[i];
+        if (p->down || p->kind != (i < 4 ? PK_CELL : i < 8 ? PK_FOUND : PK_TABLEAU))
+            return false;
+        if (p->kind == PK_FOUND && p->n &&
+            (p->c[0] >= FC_CARDS || face_rank(p->c[0]) != 1))
+            return false;
+    }
+    char why[128];
+    if (!game_check(g, why, sizeof why) || game_won(g)) return false;
+    FcSearch *s = calloc(1, sizeof *s);
+    if (!s) return false;
+    bool solved = fc_run(s, g, plan);
+    /* Try short paths first. If that frontier fills, allow longer
+     * detours to free buried cards under the same space limit. */
+    if (!solved && s->used == FC_NODES) {
+        s->used = s->open = plan->count = 0;
+        s->retry = true;
+        memset(s->seen, 0, sizeof s->seen);
+        solved = fc_run(s, g, plan);
+    }
+    free(s);
+    if (!solved) plan->count = 0;
+    return solved;
+}
+
+static bool fc_hint(const Game *g, FreeCellPlan *plan, Move *m)
+{
+    uint64_t hash = game_hash(g);
+    if (hash == plan->missed) return false;
+    for (int i = 0; i < plan->count; i++) {
+        if (plan->positions[i] != hash) continue;
+        Move next = plan->moves[i];
+        if (next.kind == MV_MOVE && game_can_move(g, next.src, next.idx, next.dst)) {
+            *m = next;
+            return true;
+        }
+        break;
+    }
+    if (!freecell_solve(g, plan)) {
+        plan->missed = hash;
+        return false;
+    }
+    *m = plan->moves[0];
+    return true;
+}
+
+/* ------------------------------------------------------------ hints */
+
+static int ranked_hints(const Game *g, Move *out, int cap)
 {
     Move all[MAX_MOVES];
     Scored sc[MAX_MOVES];
@@ -753,28 +1047,47 @@ int game_hints(const Game *g, Move *out, int cap)
     return m;
 }
 
+int game_hints_with_plan(const Game *g, Move *out, int cap, FreeCellPlan *plan)
+{
+    if (cap <= 0) return 0;
+    Move first;
+    if (!is_freecell(g) || !plan || !fc_hint(g, plan, &first))
+        return ranked_hints(g, out, cap);
+    if (cap == 1) {
+        out[0] = first;
+        return 1;
+    }
+    /* Bring the verified move to the front, retaining distinct alternatives
+     * even if the winning line needs a move the heuristic would skip. */
+    int n = ranked_hints(g, out, cap);
+    int i = 0;
+    while (i < n && (out[i].src != first.src || out[i].idx != first.idx ||
+                     out[i].dst != first.dst)) i++;
+    if (i == n && n < cap) n++;
+    if (i == cap) i--;
+    memmove(out + 1, out, (size_t)i * sizeof *out);
+    out[0] = first;
+    return n;
+}
+
+int game_hints(const Game *g, Move *out, int cap)
+{
+    FreeCellPlan temp = {0};
+    return game_hints_with_plan(g, out, cap, &temp);
+}
+
 bool game_stuck(const Game *g)
 {
     Move mv[MAX_MOVES];
     if (game_won(g)) return false;
-    if (is_spider(g) || is_freecell(g)) {
-        int n = game_list_moves(g, mv, MAX_MOVES);
-        if (is_freecell(g)) {
-            /* only cell<->column shuffles left counts as stuck too */
-            int useful = game_hints(g, mv, MAX_MOVES);
-            for (int i = 0; i < useful; i++) {
-                const Pile *d = &g->p[mv[i].dst];
-                if (d->kind != PK_CELL) return false;
-            }
-            return n == 0 || useful == 0;
-        }
-        return n == 0;
-    }
+    /* A low-ranked move or an exhausted search cannot prove a dead end.
+     * Check legality directly for games without a stock cycle. */
+    if (is_freecell(g) || is_spider(g)) return game_list_moves(g, mv, 1) == 0;
     Game t = *g;
     int limit = 2 + (g->stock != NONE ? g->p[g->stock].n : 0) +
                 (g->waste != NONE ? g->p[g->waste].n : 0);
     for (int i = 0; i <= limit; i++) {
-        int n = game_hints(&t, mv, MAX_MOVES);
+        int n = ranked_hints(&t, mv, MAX_MOVES);
         for (int j = 0; j < n; j++)
             if (mv[j].kind == MV_MOVE) return false;
         if (!game_can_stock(&t)) return true;
@@ -859,7 +1172,7 @@ static bool seen_insert(Autoplayer *ap, uint64_t h, bool insert)
 bool autoplayer_choose(Autoplayer *ap, const Game *g, Move *m)
 {
     Move hints[MAX_MOVES];
-    int n = game_hints(g, hints, MAX_MOVES);
+    int n = game_hints_with_plan(g, hints, MAX_MOVES, &ap->freecell);
     seen_insert(ap, game_hash(g), true);
     for (int i = 0; i < n; i++) {
         Game t = *g;

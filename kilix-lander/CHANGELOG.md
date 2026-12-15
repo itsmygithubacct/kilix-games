@@ -17,6 +17,8 @@
 
 ### Fixed
 
+- Large changes to the cockpit and terrain stay visible when the
+  terminal receives a frame edit in several pieces.
 - An off-center controller at launch no longer steers during play.
   Input begins with the first change after connection.
 - saves work when ~/.local/share is a symlink.

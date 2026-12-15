@@ -802,6 +802,12 @@ static void gameover_key(int key)
     else G.quit = true;
 }
 
+void game_handle_wheel(int dy)
+{
+    if (dy && G.state != GS_PLAYING)
+        game_handle_key(dy < 0 ? KEY_UP : KEY_DOWN);
+}
+
 void game_handle_key(int key)
 {
     if (key == 'm' || key == 'M') { toggle_sound(); return; }

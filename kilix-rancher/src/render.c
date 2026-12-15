@@ -39,6 +39,36 @@ static const Expected REQUIRED[] = {
     {"font.ppm", 3040, 56},
 };
 
+/* An incomplete strip used to fall back to a static portrait unnoticed.
+ * Check the actual decoded cells, including the older keyed sheets. */
+static bool valid_rival_strip(const Image *strip, int ground)
+{
+    if (strip->w != KILIX_FRAMES * 320 || strip->h != 320) return false;
+    for (int i = 0; i < KILIX_FRAMES; i++) {
+        int ink = 0, bottom = 0;
+        for (int y = 0; y < 320; y++) {
+            const uint32_t *row = strip->px + y * strip->w + i * 320;
+            for (int x = 0; x < 320; x++) {
+                if ((row[x] >> 24) < 32u) continue;
+                if (!x || !y || x == 319) return false;
+                ink++;
+                bottom = y + 1;
+            }
+        }
+        int expected = ground - (ground == 304 && i == KF_POUNCE ? 18 : 0);
+        if (ink < 5000 || abs(bottom - expected) > 2) return false;
+        for (int prev = 0; prev < i; prev++) {
+            int y = 0;
+            for (; y < 320; y++) {
+                const uint32_t *row = strip->px + y * strip->w;
+                if (memcmp(row + i * 320, row + prev * 320, 320 * sizeof(*row))) break;
+            }
+            if (y == 320) return false;
+        }
+    }
+    return true;
+}
+
 bool render_validate_assets(char *error, size_t error_len)
 {
     for (size_t i = 0; i < sizeof REQUIRED / sizeof REQUIRED[0]; i++) {
@@ -60,6 +90,14 @@ bool render_validate_assets(char *error, size_t error_len)
         if (!ok) {
             snprintf(error, error_len, "rival plate %s is missing or not 320x320",
                      OPPONENTS[i].sprite);
+            return false;
+        }
+        ok = sprite_load(&s, OPPONENTS[i].atlas) &&
+             valid_rival_strip(&s.level[0], OPPONENTS[i].ground);
+        sprite_free(&s);
+        if (!ok) {
+            snprintf(error, error_len, "rival atlas %s needs six distinct anchored poses",
+                     OPPONENTS[i].atlas);
             return false;
         }
     }
@@ -108,8 +146,7 @@ bool render_init(int width, int height, char *error, size_t error_len)
     (void)backdrop_load(&A.hall_bg, "backgrounds/hall.png");
     for (int i = 0; i < OPPONENT_COUNT; i++) {
         (void)sprite_load(&A.rival[i], OPPONENTS[i].sprite);
-        if (OPPONENTS[i].atlas)
-            (void)sprite_load(&A.rival_atlas[i], OPPONENTS[i].atlas);
+        (void)sprite_load(&A.rival_atlas[i], OPPONENTS[i].atlas);
     }
     for (int i = 0; i < ITEM_COUNT; i++)
         (void)sprite_load(&A.care[i], CARE_FILES[i]);
@@ -452,10 +489,12 @@ void draw_rival(int index, float cx, float ground, float size, int pose, float l
     if (A.rival_atlas[index].ok) {
         int frame = pose == POSE_ATTACK ? (fabsf(lunge) > size * 0.05f ? KF_POUNCE : KF_CROUCH)
                   : pose == POSE_HURT ? KF_HURT
+                  : pose == POSE_TIRED ? KF_NAP
                   : pose == POSE_GUARD ? KF_CROUCH
                   : (((int)(G.time * 1.2f) & 1) ? KF_WALK : KF_IDLE);
         sprite_draw(&A.rival_atlas[index], frame, KILIX_FRAMES, x - w * 0.5f,
-                    ground - h + bob, w, h, false, tint, tint_amount, alpha);
+                    ground - h * ((float)r->ground / 320.0f) + bob, w, h,
+                    false, tint, tint_amount, alpha);
     } else if (A.rival[index].ok) {
         /* The new plates stand on y=304 of 320. */
         float foot = 304.0f / 320.0f;

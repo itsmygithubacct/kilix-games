@@ -6,6 +6,9 @@ All notable user-facing changes are recorded here.
 
 ### Added
 
+- The twelve challengers now have individual idle, step, rest, guard, pounce
+  and recoil drawings. Asset validation checks all 108 rival frames.
+
 - Four events have their own sound: a parry rings, a stagger or broken
   wind-up wobbles, sweeping a seasonal cup plays a festival fanfare, and a
   retiree joining the Hall of Embers gets a warm chime. The six new WAVs are
@@ -21,7 +24,9 @@ All notable user-facing changes are recorded here.
 
 ### Fixed
 
-- saves work when ~/.local/share is a symlink.
+- A close-range rival lunge now moves once. Both fighters stay visible
+  when they attack together.
+- Saves work when ~/.local/share is a symlink.
 - Starting in a terminal that is still opening its tab no longer fails:
   the graphics probe waits three seconds and runs once more when the
   reply comes late, so `kilix games play` reaches the title screen.

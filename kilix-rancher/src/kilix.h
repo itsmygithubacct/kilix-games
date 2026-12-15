@@ -300,7 +300,8 @@ typedef struct {
     const char *species;
     const char *epithet;
     const char *sprite;        /* asset path of the plate */
-    const char *atlas;         /* 6-frame strip, or NULL */
+    const char *atlas;         /* six 320 px pose cells */
+    int ground;                /* bottom edge of grounded poses */
     uint32_t color;
     uint32_t accent;
     int league;                /* 0..RANK_COUNT-1 */

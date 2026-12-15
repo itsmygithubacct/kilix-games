@@ -10,7 +10,6 @@ KILIX_GAME_KIT_BUILD_DIR ?= $(CURDIR)/build/kilix-game-kit
 include $(KILIX_GAME_KIT_DIR)/mk/game-kit.mk
 # PNG art is decoded by kilix-assets, also built per game.
 KILIX_ASSETS_DIR ?= third_party/kilix-game-sdk/kilix-assets
-KILIX_ASSETS_BUILD_DIR ?= $(CURDIR)/build/kilix-assets
 include $(KILIX_ASSETS_DIR)/mk/kilix-assets.mk
 override CPPFLAGS += -D_DEFAULT_SOURCE -D_POSIX_C_SOURCE=200809L \
 	$(KILIX_GAME_KIT_CPPFLAGS) $(KILIX_ASSETS_CPPFLAGS)
@@ -47,7 +46,7 @@ test: $(BIN) originality-check test-cli
 	./$(BIN) --selftest 42 6000
 	@render_dir=$$(mktemp -d); \
 	trap 'rm -r "$$render_dir"' EXIT HUP INT TERM; \
-	KILIX_JPAK_RENDER_DIR="$$render_dir" ./$(BIN) --render-test 7 >/dev/null; \
+	KILIX_JPAK_RENDER_DIR="$$render_dir" ./$(BIN) --render-test 7 >/dev/null || exit 1; \
 	set -- "$$render_dir"/render_*.ppm; \
 	[ "$$#" -eq $(RENDER_FIXTURES) ] || { echo "expected $(RENDER_FIXTURES) renders, got $$#" >&2; exit 1; }; \
 	for image do [ -s "$$image" ]; done; \
@@ -103,6 +102,7 @@ originality-check:
 	@bad=$$(find . \( -path './.git' -o -path './third_party' -o -path './build' \) -prune -o \
 		-type f \( -iname '*.dat' -o -iname '*.exe' -o -iname '*.jet' \) -print); \
 	[ -z "$$bad" ] || { echo "foreign data files found:" >&2; echo "$$bad" >&2; exit 1; }
+	@test -s assets/art/enemies.png
 	@for f in assets/art/*.png; do \
 		grep -q "$$(basename "$$f")" assets/art/PROVENANCE.md || \
 			{ echo "$$f is missing from assets/art/PROVENANCE.md" >&2; exit 1; }; \

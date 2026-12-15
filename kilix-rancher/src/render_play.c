@@ -238,7 +238,16 @@ static void draw_fighters(void)
         rpose = POSE_GUARD;
         float w = 1.0f - b->enemy_windup / (b->enemy_windup_total > 0 ? b->enemy_windup_total : 1);
         rlunge = w * 22.0f + sinf(G.time * 40.0f) * 2.0f * w;
-    } else if (b->enemy_guard > 0.0f) rpose = POSE_GUARD;
+    } else if (b->phase == BATTLE_FINISHED && b->winner > 0) rpose = POSE_TIRED;
+    else if (b->enemy_guard > 0.0f) rpose = POSE_GUARD;
+
+    /* Simultaneous attacks share the available space at close range.
+     * Only the screen positions change, never the reach used by the rules. */
+    if (klunge > 0 && rlunge < 0 && klunge - rlunge > gap * 0.35f) {
+        float share = gap * 0.35f / (klunge - rlunge);
+        klunge *= share;
+        rlunge *= share;
+    }
 
     /* Kilix */
     if (b->power_up)
@@ -269,7 +278,8 @@ static void draw_fighters(void)
     float ralpha = 1.0f;
     if (b->phase == BATTLE_FINISHED && b->winner > 0)
         ralpha = clampf(1.0f - b->intro_timer * 0.6f, 0.35f, 1.0f);
-    draw_rival(b->opponent, rx + rlunge, GROUND, 224, rpose, rlunge > 0 ? 0 : rlunge,
+    /* draw_rival adds the signed windup or lunge offset once. */
+    draw_rival(b->opponent, rx, GROUND, 224, rpose, rlunge,
                0xFFFFFF, 0.0f, ralpha);
     (void)r;
     if (b->enemy_guard > 0.0f) {

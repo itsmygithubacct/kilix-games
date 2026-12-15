@@ -4,6 +4,8 @@
 
 ### Added
 
+- `make sanitize` checks the game and SDK for memory leaks and undefined
+  behavior. The test build leaves the normal executable untouched.
 - `make install` (honours `PREFIX` and `DESTDIR`); the binary needs no
   other files.
 - `--sound-render DIR` writes the sound cues as WAV files, and `make test`

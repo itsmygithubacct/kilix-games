@@ -20,7 +20,7 @@ file).
 | `assets/rivals/*.png` | Twelve original rivals added in 1.0 (Tuftle, Bramblit, Splosh, Cobblin, Zephie, Prickle, Lanternhorn, Reefclaw, Stormtail, Rimeowl, Glasswyrm, Dawnram), generated with OpenAI's built-in image-generation tool | See "Rival plates (1.0)" below and `prompts.json` |
 | `assets/title.png`, `assets/backgrounds/hall.png`, `assets/trophies/*.png` | Title key art, Hall of Embers backdrop and four seasonal cup trophies added in 1.0, generated with OpenAI's built-in image-generation tool | See "Title, hall and trophies (1.0)" below and `prompts.json` |
 | `assets/opponents/*.ppm` | Six original rival monsters (Mossnub, Dewdrop, Mistwing, Stonecalf, Moonmoth, Duskcub) generated with the local Gemini image tool (`gemini-3-pro-image`) | Each rendered on a flat chroma-key background, keyed to alpha, trimmed, ground-anchored and scaled into a 320×320 canvas, then flattened over runtime magenta into binary P6 PPM |
-| `assets/kilix_atlas.ppm`, `assets/opponents/*_atlas.ppm` | Six-frame animation strips (idle, walk, nap, crouch, pounce, hurt) for the Kilix and every rival | Each pose generated with the creature's base sprite as an `--input` reference (so the character stays consistent), then keyed, trimmed, packed at one shared scale and ground-anchored by `build_atlas.py` into a magenta P6 strip the renderer slices per frame |
+| `assets/kilix_atlas.ppm`, `assets/opponents/*_atlas.ppm` | Six-frame animation strips (idle, walk, nap, crouch, pounce, hurt) for the Kilix and the six original rivals | Each pose generated with the creature's base sprite as an `--input` reference (so the character stays consistent), then keyed, trimmed, packed at one shared scale and ground-anchored by `build_atlas.py` into a magenta P6 strip the renderer slices per frame |
 | `assets/care/*.ppm` | The four care-basket items (stew, brush, tonic, treat) | Chroma-keyed, trimmed, center-anchored 256×256 magenta P6 item sprites |
 | `assets/icons/*.ppm` | Six drill emblem icons (chosen per drill by primary stat) | Chroma-keyed, center-anchored 192×192 magenta P6 emblems; `draw_drill_icon` falls back to procedural art when absent |
 | `assets/journal.ppm` | The field-guide book/parchment backdrop | Opaque 640×360 P6 background (no keying); the journal draws its browsable text over it |
@@ -172,6 +172,23 @@ MIT-licensed Kilix game SDK under `third_party/`.
 ## Rival plates (1.0)
 
 The twelve original creature designs were generated with the built-in image generation tool. The sprites were rendered on flat green or magenta backgrounds, then chroma-keyed with edge color decontamination and antialiased resizing. Each final image is a horizontally centered 320 × 320 RGBA PNG. The feet or base align to the y = 304 boundary, leaving 16 transparent rows below.
+
+## Challenger pose strips (2026-12-14)
+
+For each of the twelve single plates in `assets/rivals/`, the built-in
+image generation tool drew six new full-body poses using that plate as its
+reference. Each `*_atlas.png` entry in `prompts.json` records the reference,
+exact brief, original sheet digest and scale. No pose is a warped version
+of another drawing.
+
+The 3 × 2 sheets read left to right, top row first. The frames show idle,
+step, nap, brace, pounce and recoil. The packer separated them along empty
+gutters, mapped the 15–85% alpha range to 0–100% and trimmed the padding.
+ImageMagick applied one Lanczos scale per creature, using the size of the
+standing plate and the widest and tallest gestures to fit all six.
+Each 1920 × 320 RGBA strip uses six 320 × 320 cells. The standing base is at
+y = 304. An airborne pounce ends 18 pixels higher. The earlier keyed PPM
+strips retain their own y = 309 alignment.
 
 ## Title, hall and trophies (1.0)
 

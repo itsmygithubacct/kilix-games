@@ -24,6 +24,8 @@
 
 ### Fixed
 
+- Scrolling up now moves up in menus. Sideways scrolling leaves the
+  selection alone, and wheel input stays out of live matches.
 - An off-center controller at launch no longer steers during play.
   Input begins with the first change after connection.
 - Starting in a terminal that is still opening its tab no longer fails:

@@ -44,53 +44,6 @@ uint32_t color_scale(uint32_t c, float k)
     return sr_scale_rgb(c & 0xFFFFFFu, k) & 0xFFFFFFu;
 }
 
-/* One row of a filled shape: [xa, xb) on pixel row `row`, with fractional
- * edge coverage, blended two channels at a time.  Panels and rows cover
- * most of the screen every frame, so this is the hottest loop we own. */
-static inline uint32_t blend_ai(uint32_t d, uint32_t src_rb, uint32_t src_g, unsigned ai)
-{
-    unsigned inv = 256u - ai;
-    uint32_t rb = (((d & 0xFF00FFu) * inv + src_rb * ai) >> 8) & 0xFF00FFu;
-    uint32_t g = (((d & 0x00FF00u) * inv + src_g * ai) >> 8) & 0x00FF00u;
-    return 0xFF000000u | rb | g;
-}
-
-static void hspan(float xa, float xb, int row, uint32_t color, float alpha)
-{
-    if (row < canvas.clip_y0 || row >= canvas.clip_y1 || !(xb > xa) || alpha <= 0.0f)
-        return;
-    float lo = (float)canvas.clip_x0, hi = (float)canvas.clip_x1;
-    if (xa < lo) xa = lo;
-    if (xb > hi) xb = hi;
-    if (!(xb > xa)) return;
-    uint32_t *line = canvas.px + (size_t)row * (size_t)canvas.w;
-    uint32_t src_rb = color & 0xFF00FFu, src_g = color & 0x00FF00u;
-    float a = alpha > 1.0f ? 1.0f : alpha;
-    int full0 = (int)ceilf(xa), full1 = (int)floorf(xb);
-    if (full0 > full1) {                       /* inside a single pixel */
-        int px = (int)floorf(xa);
-        unsigned ai = (unsigned)((xb - xa) * a * 256.0f + 0.5f);
-        if (ai) line[px] = blend_ai(line[px], src_rb, src_g, ai > 256u ? 256u : ai);
-        return;
-    }
-    if ((float)full0 > xa) {
-        unsigned ai = (unsigned)(((float)full0 - xa) * a * 256.0f + 0.5f);
-        if (ai) line[full0 - 1] = blend_ai(line[full0 - 1], src_rb, src_g, ai);
-    }
-    if (xb > (float)full1 && full1 < canvas.clip_x1) {
-        unsigned ai = (unsigned)((xb - (float)full1) * a * 256.0f + 0.5f);
-        if (ai) line[full1] = blend_ai(line[full1], src_rb, src_g, ai);
-    }
-    unsigned ai = (unsigned)(a * 256.0f + 0.5f);
-    if (ai >= 256u) {
-        uint32_t value = 0xFF000000u | (color & 0xFFFFFFu);
-        for (int px = full0; px < full1; px++) line[px] = value;
-    } else if (ai) {
-        for (int px = full0; px < full1; px++)
-            line[px] = blend_ai(line[px], src_rb, src_g, ai);
-    }
-}
-
 /* Vertical coverage of pixel row `row` by [y, y + h). */
 static inline float row_cover(int row, float y, float h)
 {
@@ -105,7 +58,7 @@ void fill_rect(float x, float y, float w, float h, uint32_t color, float alpha)
     int y0 = (int)floorf(y), y1 = (int)ceilf(y + h);
     for (int row = y0; row < y1; row++) {
         float cover = row_cover(row, y, h);
-        if (cover > 0.0f) hspan(x, x + w, row, color, alpha * cover);
+        if (cover > 0.0f) sr_fill_span(&canvas, x, x + w, row, color, alpha * cover);
     }
 }
 
@@ -118,7 +71,7 @@ void fill_gradient(float x, float y, float w, float h, uint32_t top,
         float t = ((float)row + 0.5f - y) / h;
         float cover = row_cover(row, y, h);
         if (cover > 0.0f)
-            hspan(x, x + w, row, color_mix(top, bottom, t), alpha * cover);
+            sr_fill_span(&canvas, x, x + w, row, color_mix(top, bottom, t), alpha * cover);
     }
 }
 
@@ -169,7 +122,7 @@ static void round_rows(float x, float y, float w, float h, float r,
         float cy = (float)row + 0.5f - y;
         float inset = corner_inset(r, h, cy);
         uint32_t c = gradient ? color_mix(top, bottom, cy / h) : top;
-        hspan(x + inset, x + w - inset, row, c, alpha * cover);
+        sr_fill_span(&canvas, x + inset, x + w - inset, row, c, alpha * cover);
     }
 }
 
@@ -192,12 +145,12 @@ void stroke_round(float x, float y, float w, float h, float r, float line,
         if (cy < 0.0f || cy > h) continue;
         float outer = corner_inset(r, h, cy);
         if (cy < line || cy > h - line) {
-            hspan(x + outer, x + w - outer, row, color, alpha);
+            sr_fill_span(&canvas, x + outer, x + w - outer, row, color, alpha);
             continue;
         }
         float inner = line + corner_inset(ir, h - 2.0f * line, cy - line);
-        hspan(x + outer, x + inner, row, color, alpha);
-        hspan(x + w - inner, x + w - outer, row, color, alpha);
+        sr_fill_span(&canvas, x + outer, x + inner, row, color, alpha);
+        sr_fill_span(&canvas, x + w - inner, x + w - outer, row, color, alpha);
     }
 }
 

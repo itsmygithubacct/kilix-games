@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- Horizontal wheel events no longer trigger vertical scroll actions.
 - Connecting a controller with off-center axes no longer selects the
   last menu item or moves the player before the first input.
 - saves work when ~/.local/share is a symlink.

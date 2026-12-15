@@ -450,7 +450,7 @@ static void shadow_direct(sr_canvas *c, float x, float y, float w, float h, floa
         sr_canvas_set_clip(c, bx0, by0, bx1 - bx0, by1 - by0);
         for (int i = steps; i >= 1; i--) {
             float e = spread * i / steps;
-            gfx_fill_round_rect(c, x - e * 0.5f, y - e * 0.3f, w + e, h + e, r + e * 0.5f, 0x000000,
+            sr_fill_round_rect(c, x - e * 0.5f, y - e * 0.3f, w + e, h + e, r + e * 0.5f, 0x000000,
                                 alpha / steps * 1.2f);
         }
     }
@@ -503,7 +503,7 @@ void draw_soft_shadow(sr_canvas *c, float x, float y, float w, float h, float r,
         shadow_cache[slot].alpha = ia;
     }
     shadow_cache[slot].use = ++shadow_tick;
-    gfx_blit_alpha(c, &shadow_cache[slot].img, (int)lroundf(x) - m, (int)lroundf(y) - m, 1.0f);
+    sr_blit_alpha(c, &shadow_cache[slot].img, (int)lroundf(x) - m, (int)lroundf(y) - m, 1.0f);
 }
 
 void gfx_cache_free(void)
@@ -518,8 +518,8 @@ void draw_panel(sr_canvas *c, float x, float y, float w, float h, float r,
                 uint32_t fill, float fill_alpha, uint32_t rim, float rim_alpha)
 {
     draw_soft_shadow(c, x, y + r * 0.4f, w, h, r, r * 1.4f + 6, 0.35f);
-    gfx_fill_round_rect(c, x, y, w, h, r, fill, fill_alpha);
-    gfx_stroke_round_rect(c, x + 0.5f, y + 0.5f, w - 1, h - 1, r, 1.5f, rim, rim_alpha);
+    sr_fill_round_rect(c, x, y, w, h, r, fill, fill_alpha);
+    sr_stroke_round_rect(c, x + 0.5f, y + 0.5f, w - 1, h - 1, r, 1.5f, rim, rim_alpha);
 }
 
 void draw_glow(sr_canvas *c, float x, float y, float w, float h, float r,
@@ -527,10 +527,10 @@ void draw_glow(sr_canvas *c, float x, float y, float w, float h, float r,
 {
     for (int i = 3; i >= 1; i--) {
         float e = width * i;
-        gfx_stroke_round_rect(c, x - e * 0.5f, y - e * 0.5f, w + e, h + e, r + e * 0.5f,
+        sr_stroke_round_rect(c, x - e * 0.5f, y - e * 0.5f, w + e, h + e, r + e * 0.5f,
                              width * 1.2f, rgb, alpha * (0.22f + 0.1f * (3 - i)));
     }
-    gfx_stroke_round_rect(c, x, y, w, h, r, width, rgb, alpha);
+    sr_stroke_round_rect(c, x, y, w, h, r, width, rgb, alpha);
 }
 
 void draw_vertical_gradient(sr_canvas *c, int x, int y, int w, int h,
@@ -619,175 +619,4 @@ void draw_suit_flip(sr_canvas *c, int suit, float cx, float cy, float s, uint32_
 void draw_suit(sr_canvas *c, int suit, float cx, float cy, float s, uint32_t rgb, float alpha)
 {
     draw_suit_flip(c, suit, cx, cy, s, rgb, alpha, false);
-}
-
-/* ------------------------------------------------------------ fast rounded rectangles
- *
- * Same coverage as soft-raster's sr_fill_round_rect/sr_stroke_round_rect (the
- * signed distance of each pixel centre), but each row only evaluates the
- * distance near the edges: the solid middle of a fill is one span blend, and
- * the empty middle of a stroke is skipped. The SDK version evaluates every
- * pixel of the bounding box, which made full-screen panels cost ~50 ms each.
- * See .briefs/SDK-CHANGES.md; --ui-test checks the two agree pixel for pixel. */
-
-static float rr_sd(float px, float py, float cx, float cy, float ex, float ey, float r)
-{
-    float qx = fabsf(px - cx) - (ex - r);
-    float qy = fabsf(py - cy) - (ey - r);
-    float mx = qx > 0.0f ? qx : 0.0f;
-    float my = qy > 0.0f ? qy : 0.0f;
-    float outer = sqrtf(mx * mx + my * my);
-    float inner = fmaxf(qx, qy);
-    if (inner > 0.0f) inner = 0.0f;
-    return outer + inner - r;
-}
-
-static inline void rr_blend(uint32_t *p, uint32_t rgb, int ai)
-{
-    uint32_t d = *p;
-    int dr = (int)((d >> 16) & 255u), dg = (int)((d >> 8) & 255u), db = (int)(d & 255u), da = (int)(d >> 24);
-    int r = (int)((rgb >> 16) & 255u), g = (int)((rgb >> 8) & 255u), b = (int)(rgb & 255u);
-    dr += ((r - dr) * ai) >> 8;
-    dg += ((g - dg) * ai) >> 8;
-    db += ((b - db) * ai) >> 8;
-    da += ((255 - da) * ai) >> 8;
-    *p = ((uint32_t)da << 24) | ((uint32_t)dr << 16) | ((uint32_t)dg << 8) | (uint32_t)db;
-}
-
-static inline int rr_ai(float a)
-{
-    return a >= 1.0f ? 256 : (int)(a * 256.0f + 0.5f);
-}
-
-static inline float rr_sat(float v)
-{
-    return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
-}
-
-/* Half-width of the row at vertical offset dy from the centre inside which
- * the signed distance is <= -s; negative when no pixel of the row qualifies. */
-static float rr_half(float dy, float ex, float ey, float r, float s)
-{
-    float qy = dy - (ey - r);
-    if (qy > r - s) return -1.0f;
-    if (qy <= 0.0f) return ex - s;
-    float k = (r - s) * (r - s) - qy * qy;
-    return k < 0.0f ? -1.0f : ex - r + sqrtf(k);
-}
-
-static void rr_shape(sr_canvas *c, float x, float y, float w, float h, float r, float band, uint32_t rgb,
-                     float alpha)
-{
-    if (!c || !c->px || !isfinite(x) || !isfinite(y) || !isfinite(w) || !isfinite(h) || !isfinite(r) ||
-        !(alpha > 0.0f) || !(w > 0.0f) || !(h > 0.0f))
-        return;
-    float ex = w * 0.5f, ey = h * 0.5f, cx = x + ex, cy = y + ey;
-    float rr = r > 0.0f ? r : 0.0f;
-    rr = fminf(rr, fminf(ex, ey));
-    float pad = (band > 0.0f ? band : 0.0f) + 1.0f;
-    double fx0 = floor((double)(cx - ex - pad)), fx1 = ceil((double)(cx + ex + pad));
-    double fy0 = floor((double)(cy - ey - pad)), fy1 = ceil((double)(cy + ey + pad));
-    int bx0 = fx0 < c->clip_x0 ? c->clip_x0 : fx0 > c->clip_x1 ? c->clip_x1 : (int)fx0;
-    int bx1 = fx1 < c->clip_x0 ? c->clip_x0 : fx1 > c->clip_x1 ? c->clip_x1 : (int)fx1;
-    int by0 = fy0 < c->clip_y0 ? c->clip_y0 : fy0 > c->clip_y1 ? c->clip_y1 : (int)fy0;
-    int by1 = fy1 < c->clip_y0 ? c->clip_y0 : fy1 > c->clip_y1 ? c->clip_y1 : (int)fy1;
-    int solid_ai = rr_ai(alpha);
-    /* outer reach (any coverage) and inner span (fill: full; stroke: empty) */
-    float s_out = band < 0.0f ? -0.5f : -(band + 0.5f);
-    float s_in = band < 0.0f ? 0.5f : band + 0.5f;
-    for (int py = by0; py < by1; py++) {
-        uint32_t *row = c->px + (size_t)py * (size_t)c->w;
-        float fy = (float)py + 0.5f, dy = fabsf(fy - cy);
-        float ho = rr_half(dy, ex, ey, rr, s_out) + 1.0f;   /* +1: slack for rounding */
-        if (ho < 0.0f) continue;
-        float hi = rr_half(dy, ex, ey, rr, s_in) - 1.0f;
-        int xo0 = (int)floorf(cx - ho - 0.5f), xo1 = (int)ceilf(cx + ho - 0.5f) + 1;
-        if (xo0 < bx0) xo0 = bx0;
-        if (xo1 > bx1) xo1 = bx1;
-        int xi0 = xo1, xi1 = xo1;                           /* empty inner span */
-        if (hi > 0.0f) {
-            xi0 = (int)ceilf(cx - hi - 0.5f);
-            xi1 = (int)floorf(cx + hi - 0.5f) + 1;
-            if (xi0 < xo0) xi0 = xo0;
-            if (xi0 > xo1) xi0 = xo1;
-            if (xi1 > xo1) xi1 = xo1;
-            if (xi1 < xi0) xi1 = xi0;
-        }
-        for (int px = xo0; px < xi0; px++) {
-            float d = rr_sd((float)px + 0.5f, fy, cx, cy, ex, ey, rr);
-            float cov = band < 0.0f ? rr_sat(0.5f - d) : rr_sat(0.5f - (fabsf(d) - band));
-            int ai = cov > 0.0f ? rr_ai(alpha * cov) : 0;
-            if (ai > 0) rr_blend(row + px, rgb, ai);
-        }
-        if (band < 0.0f) {
-            if (solid_ai > 0)
-                for (int px = xi0; px < xi1; px++) rr_blend(row + px, rgb, solid_ai);
-        }
-        for (int px = xi1; px < xo1; px++) {
-            float d = rr_sd((float)px + 0.5f, fy, cx, cy, ex, ey, rr);
-            float cov = band < 0.0f ? rr_sat(0.5f - d) : rr_sat(0.5f - (fabsf(d) - band));
-            int ai = cov > 0.0f ? rr_ai(alpha * cov) : 0;
-            if (ai > 0) rr_blend(row + px, rgb, ai);
-        }
-    }
-}
-
-void gfx_fill_round_rect(sr_canvas *c, float x, float y, float w, float h, float r, uint32_t rgb, float alpha)
-{
-    rr_shape(c, x, y, w, h, r, -1.0f, rgb, alpha);
-}
-
-void gfx_stroke_round_rect(sr_canvas *c, float x, float y, float w, float h, float r, float line, uint32_t rgb,
-                           float alpha)
-{
-    float band = line * 0.5f;
-    if (!(band > 0.5f)) band = 0.5f;
-    rr_shape(c, x, y, w, h, r, band, rgb, alpha);
-}
-
-/* ------------------------------------------------------------ fast alpha blit
- *
- * Bit-identical to sr_blit_alpha (premultiplied source-over with a global
- * alpha), with the divisions by 255 done as shifts and transparent pixels
- * skipped early. Card sprites and shadows go through here every frame. */
-
-static inline int div255(int v)
-{
-    return (v + 1 + (v >> 8)) >> 8;      /* exact floor(v / 255) for 0..65025 */
-}
-
-void gfx_blit_alpha(sr_canvas *dst, const sr_canvas *src, int x, int y, float alpha)
-{
-    if (!dst || !src || !dst->px || !src->px || !(alpha > 0.0f)) return;
-    if (dst->px == src->px) {
-        sr_blit_alpha(dst, src, x, y, alpha);
-        return;
-    }
-    int ga = (int)((alpha > 1.0f ? 1.0f : alpha) * 255.0f + 0.5f);
-    if (ga <= 0) return;
-    int sx0 = x < 0 ? -x : 0, sy0 = y < 0 ? -y : 0;
-    int sx1 = src->w < dst->w - x ? src->w : dst->w - x;
-    int sy1 = src->h < dst->h - y ? src->h : dst->h - y;
-    if (sx0 >= sx1 || sy0 >= sy1) return;
-    for (int sy = sy0; sy < sy1; sy++) {
-        const uint32_t *s = src->px + (size_t)sy * src->w;
-        uint32_t *d = dst->px + (size_t)(y + sy) * dst->w + x;
-        for (int sx = sx0; sx < sx1; sx++) {
-            uint32_t p = s[sx];
-            if (p < 0x01000000u) continue;                 /* alpha 0 */
-            int sa = ga == 255 ? (int)(p >> 24) : div255((int)(p >> 24) * ga);
-            if (sa <= 0) continue;
-            if (sa >= 255) {
-                d[sx] = p;
-                continue;
-            }
-            int inv = 255 - sa;
-            uint32_t q = d[sx];
-            int r = div255((int)((p >> 16) & 255u) * ga) + div255((int)((q >> 16) & 255u) * inv);
-            int g = div255((int)((p >> 8) & 255u) * ga) + div255((int)((q >> 8) & 255u) * inv);
-            int b = div255((int)(p & 255u) * ga) + div255((int)(q & 255u) * inv);
-            int a = sa + div255((int)(q >> 24) * inv);
-            d[sx] = ((uint32_t)a << 24) | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
-        }
-    }
 }

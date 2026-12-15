@@ -45,86 +45,6 @@ static float ease_bounce(float t)
     return n * t * t + 0.984375f;
 }
 
-/* ---------- fast rounded rectangles ----------
- *
- * soft-raster's round rectangles evaluate a signed distance at every pixel
- * of the bounding box, which costs ~13 ms for a full-height panel. These
- * evaluate it only along the edges and corners and fill the rest by spans.
- * (Proposed upstream in .briefs/SDK-CHANGES.md.) */
-
-static inline void blend_span(sr_canvas *c, int y, int x0, int x1, uint32_t rgb, float alpha)
-{
-    int a = (int)(alpha * 256.0f + 0.5f);
-    if (a <= 0 || x0 >= x1) return;
-    if (a > 256) a = 256;
-    int sr = (int)(rgb >> 16 & 0xffu), sg = (int)(rgb >> 8 & 0xffu), sb = (int)(rgb & 0xffu);
-    uint32_t *row = c->px + y * c->w;
-    for (int x = x0; x < x1; x++) {
-        uint32_t d = row[x];
-        int dr = (int)(d >> 16 & 0xffu), dg = (int)(d >> 8 & 0xffu), db = (int)(d & 0xffu);
-        dr += ((sr - dr) * a) >> 8;
-        dg += ((sg - dg) * a) >> 8;
-        db += ((sb - db) * a) >> 8;
-        row[x] = (d & 0xff000000u) | (uint32_t)dr << 16 | (uint32_t)dg << 8 | (uint32_t)db;
-    }
-}
-
-static inline float rr_sd(float px, float py, float cx, float cy, float ex, float ey, float r)
-{
-    float qx = fabsf(px - cx) - (ex - r), qy = fabsf(py - cy) - (ey - r);
-    float ox = fmaxf(qx, 0.0f), oy = fmaxf(qy, 0.0f);
-    return sqrtf(ox * ox + oy * oy) + fminf(fmaxf(qx, qy), 0.0f) - r;
-}
-
-static void rr_shape(sr_canvas *c, float x, float y, float w, float h, float r, float band,
-                     uint32_t rgb, float alpha)
-{
-    if (!(w > 0) || !(h > 0) || !(alpha > 0)) return;
-    float ex = w * 0.5f, ey = h * 0.5f, cx = x + ex, cy = y + ey;
-    r = clampf_(r, 0.0f, fminf(ex, ey));
-    float pad = (band > 0 ? band : 0) + 1.0f;
-    int by0 = (int)fmaxf((float)c->clip_y0, floorf(y - pad));
-    int by1 = (int)fminf((float)c->clip_y1, ceilf(y + h + pad));
-    int bx0 = (int)fmaxf((float)c->clip_x0, floorf(x - pad));
-    int bx1 = (int)fminf((float)c->clip_x1, ceilf(x + w + pad));
-    if (bx0 >= bx1 || by0 >= by1) return;
-    float edge = r + pad + 1.0f;
-    for (int py = by0; py < by1; py++) {
-        float fy = (float)py + 0.5f;
-        bool corner = fy < y + edge || fy > y + h - edge;
-        float reach = corner ? edge : pad + 1.0f;
-        int l1 = (int)fminf((float)bx1, ceilf(x + reach));
-        int r0 = (int)fmaxf((float)bx0, floorf(x + w - reach));
-        if (l1 > r0) { l1 = bx1; r0 = bx1; }
-        for (int px = bx0; px < l1; px++) {
-            float d = rr_sd((float)px + 0.5f, fy, cx, cy, ex, ey, r);
-            float cov = band < 0 ? clampf_(0.5f - d, 0, 1) : clampf_(0.5f - (fabsf(d) - band), 0, 1);
-            if (cov > 0) blend_span(c, py, px, px + 1, rgb, alpha * cov);
-        }
-        for (int px = r0; px < bx1; px++) {
-            float d = rr_sd((float)px + 0.5f, fy, cx, cy, ex, ey, r);
-            float cov = band < 0 ? clampf_(0.5f - d, 0, 1) : clampf_(0.5f - (fabsf(d) - band), 0, 1);
-            if (cov > 0) blend_span(c, py, px, px + 1, rgb, alpha * cov);
-        }
-        if (l1 < r0) {
-            float d = rr_sd(cx, fy, cx, cy, ex, ey, r);
-            float cov = band < 0 ? clampf_(0.5f - d, 0, 1) : clampf_(0.5f - (fabsf(d) - band), 0, 1);
-            if (cov > 0) blend_span(c, py, l1, r0, rgb, alpha * cov);
-        }
-    }
-}
-
-static void rr_fill(sr_canvas *c, float x, float y, float w, float h, float r, uint32_t rgb, float alpha)
-{
-    rr_shape(c, x, y, w, h, r, -1.0f, rgb, alpha);
-}
-
-static void rr_stroke(sr_canvas *c, float x, float y, float w, float h, float r, float line,
-                      uint32_t rgb, float alpha)
-{
-    rr_shape(c, x, y, w, h, r, fmaxf(0.5f, line * 0.5f), rgb, alpha);
-}
-
 /* ---------- art ---------- */
 
 static bool load_one(Image *img, const char *root, const char *name, char *err,
@@ -351,7 +271,7 @@ static void draw_grid_lines(sr_canvas *c, const Layout *l, const Pos *p)
             Rect r0 = cell_rect(l, p, ult_cell(bd, 0)), r8 = cell_rect(l, p, ult_cell(bd, 8));
             float x0 = r0.x, y0 = r0.y, x1 = r8.x + r8.w, y1 = r8.y + r8.h;
             float cs = r0.w;
-            rr_fill(c, x0 - 3 * s, y0 - 3 * s, x1 - x0 + 6 * s, y1 - y0 + 6 * s,
+            sr_fill_round_rect(c, x0 - 3 * s, y0 - 3 * s, x1 - x0 + 6 * s, y1 - y0 + 6 * s,
                                8 * s, 0x000000u, 0.16f);
             for (int i = 1; i < 3; i++) {
                 float gx = x0 + cs * (float)i, gy = y0 + cs * (float)i;
@@ -382,6 +302,14 @@ static void draw_grid_lines(sr_canvas *c, const Layout *l, const Pos *p)
             sr_fill_circle(c, b.x + cw * ((float)stars[i][0] + 0.5f), b.y + ch * ((float)stars[i][1] + 0.5f),
                            2.4f * s, C_GRID, 0.35f);
     }
+}
+
+/* The textured slab mixes its bevel and shadow from signed distance. */
+static inline float rr_sd(float px, float py, float cx, float cy, float ex, float ey, float r)
+{
+    float qx = fabsf(px - cx) - (ex - r), qy = fabsf(py - cy) - (ey - r);
+    float ox = fmaxf(qx, 0.0f), oy = fmaxf(qy, 0.0f);
+    return sqrtf(ox * ox + oy * oy) + fminf(fmaxf(qx, qy), 0.0f) - r;
 }
 
 /* The stone slab with its grid, rebuilt only when the board moves. */
@@ -549,31 +477,6 @@ typedef struct {
 static Sprite sprites[SPRITES];
 static sr_canvas scratch;
 
-static void blit_add(sr_canvas *dst, const sr_canvas *src, int x, int y, float alpha)
-{
-    int a = (int)(alpha * 256.0f);
-    if (a <= 0) return;
-    if (a > 256) a = 256;
-    for (int sy = 0; sy < src->h; sy++) {
-        int dy = y + sy;
-        if (dy < dst->clip_y0 || dy >= dst->clip_y1) continue;
-        const uint32_t *s = src->px + sy * src->w;
-        uint32_t *d = dst->px + dy * dst->w;
-        for (int sx = 0; sx < src->w; sx++) {
-            uint32_t v = s[sx] & 0xffffffu;
-            if (!v) continue;
-            int dx = x + sx;
-            if (dx < dst->clip_x0 || dx >= dst->clip_x1) continue;
-            uint32_t o = d[dx];
-            int r = (int)(o >> 16 & 0xffu) + (((int)(v >> 16 & 0xffu) * a) >> 8);
-            int g = (int)(o >> 8 & 0xffu) + (((int)(v >> 8 & 0xffu) * a) >> 8);
-            int b = (int)(o & 0xffu) + (((int)(v & 0xffu) * a) >> 8);
-            d[dx] = (o & 0xff000000u) | (uint32_t)(r > 255 ? 255 : r) << 16 |
-                    (uint32_t)(g > 255 ? 255 : g) << 8 | (uint32_t)(b > 255 ? 255 : b);
-        }
-    }
-}
-
 static void draw_mark(sr_canvas *c, int mark, float cx, float cy, float size,
                       float progress, float alpha)
 {
@@ -604,7 +507,7 @@ static void draw_mark(sr_canvas *c, int mark, float cx, float cy, float size,
         draw_mark_live(&scratch, mark, half, half, (float)isz, progress, 1.0f);
         img = &scratch;
     }
-    blit_add(c, img, (int)lroundf(cx - half), (int)lroundf(cy - half), alpha);
+    sr_blit_add(c, img, (int)lroundf(cx - half), (int)lroundf(cy - half), alpha);
 }
 
 #define MARK_TIME 0.34f
@@ -649,9 +552,9 @@ static void draw_board(sr_canvas *c, const App *a, const Art *art, const Pos *p,
             float w = r8.x + r8.w - r0.x + 8 * s, h = r8.y + r8.h - r0.y + 8 * s;
             bool picked = interactive && a->digit_board >= 0;
             if (pos_board_active(p, bd) && !p->result && (!picked || bd == a->digit_board)) {
-                if (picked) rr_fill(c, x0, y0, w, h, 10 * s, mark_col(mover), 0.10f);
-                rr_fill(c, x0, y0, w, h, 10 * s, mark_col(mover), 0.06f + 0.05f * pulse);
-                rr_stroke(c, x0, y0, w, h, 10 * s, 2.0f * s, mark_col(mover), 0.35f + 0.35f * pulse);
+                if (picked) sr_fill_round_rect(c, x0, y0, w, h, 10 * s, mark_col(mover), 0.10f);
+                sr_fill_round_rect(c, x0, y0, w, h, 10 * s, mark_col(mover), 0.06f + 0.05f * pulse);
+                sr_stroke_round_rect(c, x0, y0, w, h, 10 * s, 2.0f * s, mark_col(mover), 0.35f + 0.35f * pulse);
             }
         }
     }
@@ -666,7 +569,7 @@ static void draw_board(sr_canvas *c, const App *a, const Art *art, const Pos *p,
             Rect r = cell_rect(&lay, p, i);
             bool hot = picking && i == a->digit_board;
             if (hot)
-                rr_fill(c, r.x + r.w * 0.08f, lay.board.y, r.w * 0.84f, lay.board.h,
+                sr_fill_round_rect(c, r.x + r.w * 0.08f, lay.board.y, r.w * 0.84f, lay.board.h,
                         r.w * 0.3f, mark_col(mover), 0.07f);
             num[0] = (char)('1' + i);
             text_draw_shadow(c, r.x + r.w / 2, sy + (lay.board.y - sy - px) / 2, num, px,
@@ -686,7 +589,7 @@ static void draw_board(sr_canvas *c, const App *a, const Art *art, const Pos *p,
         if (p->variant == VAR_GRAVITY) {
             int col = a->cursor;
             Rect r = cell_rect(&lay, p, col);
-            rr_fill(c, r.x + r.w * 0.08f, lay.board.y, r.w * 0.84f, lay.board.h,
+            sr_fill_round_rect(c, r.x + r.w * 0.08f, lay.board.y, r.w * 0.84f, lay.board.h,
                                r.w * 0.3f, mark_col(mover), 0.07f);
             target = pos_drop_cell(p, col);
         } else {
@@ -697,10 +600,10 @@ static void draw_board(sr_canvas *c, const App *a, const Art *art, const Pos *p,
             float pulse = 0.5f + 0.5f * sinf((float)a->time * 5.0f);
             bool legal = pos_legal(p, target);
             if (p->variant != VAR_GRAVITY)
-                rr_fill(c, r.x + r.w * 0.07f, r.y + r.h * 0.07f, r.w * 0.86f, r.h * 0.86f,
+                sr_fill_round_rect(c, r.x + r.w * 0.07f, r.y + r.h * 0.07f, r.w * 0.86f, r.h * 0.86f,
                                    r.w * 0.16f, legal ? mark_col(mover) : 0x803040u, 0.10f + 0.05f * pulse);
             if (!a->mouse_active && p->variant != VAR_GRAVITY)
-                rr_stroke(c, r.x + r.w * 0.07f, r.y + r.h * 0.07f, r.w * 0.86f, r.h * 0.86f,
+                sr_stroke_round_rect(c, r.x + r.w * 0.07f, r.y + r.h * 0.07f, r.w * 0.86f, r.h * 0.86f,
                                      r.w * 0.16f, fmaxf(1.5f, 2.0f * s), mark_col(mover), 0.45f + 0.3f * pulse);
             if (legal && a->set.hints)
                 draw_mark(c, mover, r.x + r.w / 2, r.y + r.h / 2, fminf(r.w, r.h), 1.0f, 0.22f);
@@ -761,11 +664,11 @@ static void draw_board(sr_canvas *c, const App *a, const Art *art, const Pos *p,
             float an = interactive ? a->sub_anim[bd] : 10.0f;
             if (p->sub[bd] == RES_X || p->sub[bd] == RES_O) {
                 float t = clampf_(an / 0.5f, 0, 1);
-                rr_fill(c, r0.x - 2 * s, r0.y - 2 * s, size + 4 * s, size + 4 * s, 10 * s,
+                sr_fill_round_rect(c, r0.x - 2 * s, r0.y - 2 * s, size + 4 * s, size + 4 * s, 10 * s,
                                    0x05070fu, 0.35f * t);
                 draw_mark(c, p->sub[bd], cx, cy, size, t, dim);
             } else if (p->sub[bd] == RES_DRAW) {
-                rr_fill(c, r0.x - 2 * s, r0.y - 2 * s, size + 4 * s, size + 4 * s, 10 * s,
+                sr_fill_round_rect(c, r0.x - 2 * s, r0.y - 2 * s, size + 4 * s, size + 4 * s, 10 * s,
                                    0x05070fu, 0.45f);
             }
         }
@@ -793,7 +696,7 @@ static void draw_board(sr_canvas *c, const App *a, const Art *art, const Pos *p,
         if (square) {
             Rect r0 = cell_rect(&lay, p, win.cells[0]), r3 = cell_rect(&lay, p, win.cells[3]);
             float pulse = 0.5f + 0.5f * sinf((float)a->time * 4.0f);
-            rr_stroke(c, r0.x + 4 * s, r0.y + 4 * s, r3.x + r3.w - r0.x - 8 * s,
+            sr_stroke_round_rect(c, r0.x + 4 * s, r0.y + 4 * s, r3.x + r3.w - r0.x - 8 * s,
                                  r3.y + r3.h - r0.y - 8 * s, 18 * s, width * t, col, 0.5f + 0.3f * pulse);
         } else {
             float x0 = pts[0][0], y0 = pts[0][1];
@@ -812,36 +715,7 @@ static void draw_board(sr_canvas *c, const App *a, const Art *art, const Pos *p,
         }
     }
     if (interactive && a->flash > 0)
-        rr_fill(c, sx, sy, sw, sh, 22 * s, 0xffffffu, a->flash * 0.18f);
-}
-
-/* ---------- light ---------- */
-
-/* An additive radial glow: light adds to what is beneath it. */
-static void glow_dot(sr_canvas *c, float cx, float cy, float r, uint32_t rgb, float intensity)
-{
-    if (r < 0.5f || intensity <= 0.003f) return;
-    int x0 = (int)fmaxf((float)c->clip_x0, floorf(cx - r)), x1 = (int)fminf((float)c->clip_x1, ceilf(cx + r));
-    int y0 = (int)fmaxf((float)c->clip_y0, floorf(cy - r)), y1 = (int)fminf((float)c->clip_y1, ceilf(cy + r));
-    float inv = 1.0f / r;
-    int cr = (int)(rgb >> 16 & 0xffu), cg = (int)(rgb >> 8 & 0xffu), cb = (int)(rgb & 0xffu);
-    for (int y = y0; y < y1; y++) {
-        float dy = ((float)y + 0.5f - cy) * inv;
-        uint32_t *row = c->px + y * c->w;
-        for (int x = x0; x < x1; x++) {
-            float dx = ((float)x + 0.5f - cx) * inv;
-            float d2 = dx * dx + dy * dy;
-            if (d2 >= 1.0f) continue;
-            float f = (1.0f - d2);
-            int k = (int)(f * f * intensity * 256.0f);
-            uint32_t o = row[x];
-            int rr = (int)(o >> 16 & 0xffu) + ((cr * k) >> 8);
-            int gg = (int)(o >> 8 & 0xffu) + ((cg * k) >> 8);
-            int bb = (int)(o & 0xffu) + ((cb * k) >> 8);
-            row[x] = (o & 0xff000000u) | (uint32_t)(rr > 255 ? 255 : rr) << 16 |
-                     (uint32_t)(gg > 255 ? 255 : gg) << 8 | (uint32_t)(bb > 255 ? 255 : bb);
-        }
-    }
+        sr_fill_round_rect(c, sx, sy, sw, sh, 22 * s, 0xffffffu, a->flash * 0.18f);
 }
 
 /* ---------- particles and ambience ---------- */
@@ -860,7 +734,7 @@ static void draw_particles(sr_canvas *c, const App *a, Rect b)
         }
         float fade = p->kind == 1 ? sinf(t * 3.14159f) : (1 - t) * (1 - t);
         float r = p->size * 2.6f * s * (p->kind == 1 ? 1.0f : (1.0f - 0.5f * t));
-        glow_dot(c, x, y, r * 3.2f, p->color, 0.35f * fade);
+        sr_glow_add(c, x, y, r * 3.2f, p->color, 0.35f * fade);
         sr_fill_circle(c, x, y, r * 0.8f, p->color, 0.85f * fade);
         sr_fill_circle(c, x, y, r * 0.4f, 0xffffffu, 0.7f * fade);
     }
@@ -890,7 +764,7 @@ static void draw_fireflies(sr_canvas *c, const App *a, int count)
                 continue;
         }
         uint32_t col = i % 3 ? 0xffd27au : 0xb8ffcbu;
-        glow_dot(c, px, py, 9.0f * s, col, 0.22f * tw);
+        sr_glow_add(c, px, py, 9.0f * s, col, 0.22f * tw);
         sr_fill_circle(c, px, py, 1.6f * s, col, 0.8f * tw);
     }
 }
@@ -899,10 +773,10 @@ static void draw_fireflies(sr_canvas *c, const App *a, int count)
 
 static void panel(sr_canvas *c, float x, float y, float w, float h, float s, float alpha)
 {
-    rr_fill(c, x + 3 * s, y + 5 * s, w, h, 16 * s, 0x000000u, 0.30f * alpha);
-    rr_fill(c, x, y, w, h, 16 * s, C_PANEL, alpha > 1.0f ? 0.97f : 0.82f * alpha);
+    sr_fill_round_rect(c, x + 3 * s, y + 5 * s, w, h, 16 * s, 0x000000u, 0.30f * alpha);
+    sr_fill_round_rect(c, x, y, w, h, 16 * s, C_PANEL, alpha > 1.0f ? 0.97f : 0.82f * alpha);
     if (alpha > 1.0f) alpha = 1.0f;
-    rr_stroke(c, x, y, w, h, 16 * s, fmaxf(1.0f, 1.4f * s), C_EDGE, 0.75f * alpha);
+    sr_stroke_round_rect(c, x, y, w, h, 16 * s, fmaxf(1.0f, 1.4f * s), C_EDGE, 0.75f * alpha);
     sr_line(c, x + 16 * s, y + 1.5f * s, x + w - 16 * s, y + 1.5f * s, 1.0f * s, 0x8ea0d8u, 0.22f * alpha, 0, 0);
 }
 
@@ -913,12 +787,12 @@ static void draw_item(sr_canvas *c, const App *a, const UiItem *it, bool focus)
     float pulse = 0.5f + 0.5f * sinf((float)a->time * 4.0f);
     float txt = 19.0f * s;
     if (focus && !it->disabled) {
-        rr_fill(c, r.x - 3 * s, r.y - 3 * s, r.w + 6 * s, r.h + 6 * s, 14 * s, C_GOLD, 0.06f + 0.04f * pulse);
-        rr_fill(c, r.x, r.y, r.w, r.h, 12 * s, 0x2a3358u, 0.92f);
-        rr_stroke(c, r.x, r.y, r.w, r.h, 12 * s, 2.0f * s, C_GOLD, 0.65f + 0.3f * pulse);
+        sr_fill_round_rect(c, r.x - 3 * s, r.y - 3 * s, r.w + 6 * s, r.h + 6 * s, 14 * s, C_GOLD, 0.06f + 0.04f * pulse);
+        sr_fill_round_rect(c, r.x, r.y, r.w, r.h, 12 * s, 0x2a3358u, 0.92f);
+        sr_stroke_round_rect(c, r.x, r.y, r.w, r.h, 12 * s, 2.0f * s, C_GOLD, 0.65f + 0.3f * pulse);
     } else {
-        rr_fill(c, r.x, r.y, r.w, r.h, 12 * s, 0x141b36u, 0.80f);
-        rr_stroke(c, r.x, r.y, r.w, r.h, 12 * s, 1.2f * s, C_EDGE, 0.6f);
+        sr_fill_round_rect(c, r.x, r.y, r.w, r.h, 12 * s, 0x141b36u, 0.80f);
+        sr_stroke_round_rect(c, r.x, r.y, r.w, r.h, 12 * s, 1.2f * s, C_EDGE, 0.6f);
     }
     uint32_t col = it->disabled ? C_FAINT : focus ? C_GOLD_HI : C_TEXT;
     float ty = r.y + (r.h - txt) / 2 + 1 * s;
@@ -943,7 +817,7 @@ static void draw_item(sr_canvas *c, const App *a, const UiItem *it, bool focus)
         for (int i = 0; i < 10; i++) {
             float px = x0 + tw * ((float)i + 0.5f) / 10.0f;
             bool on = i < v;
-            rr_fill(c, px - tw / 26, cy - 7 * s, tw / 13, 14 * s, 3 * s,
+            sr_fill_round_rect(c, px - tw / 26, cy - 7 * s, tw / 13, 14 * s, 3 * s,
                                on ? (focus ? C_GOLD : 0xc8b070u) : 0x2c3558u, on ? 0.95f : 0.9f);
         }
         char buf[8];
@@ -1020,7 +894,7 @@ static void lantern_icon(sr_canvas *c, const Art *art, float cx, float cy, float
     float w = h * 128.0f / 192.0f;
     if (lit) {
         float flick = 0.85f + 0.15f * sinf(t * 7.0f + cx * 0.1f);
-        glow_dot(c, cx, cy, h * 0.75f, 0xffa040u, 0.32f * flick);
+        sr_glow_add(c, cx, cy, h * 0.75f, 0xffa040u, 0.32f * flick);
         if (art->lantern.px) blit_image(c, &art->lantern, cx - w / 2, cy - h / 2, w, h, 1.0f);
         else sr_fill_ellipse(c, cx, cy, w * 0.4f, h * 0.36f, 0xffb050u, 0.9f);
     } else {
@@ -1066,7 +940,7 @@ static void draw_title(sr_canvas *c, const App *a, const Art *art)
             float flick = 0.8f + 0.2f * sinf(t * 5.0f + k * 9.0f);
             float px = lx * w, py = ly * h;
             if (fabsf(px - w / 2) < 210 * s && py > h * 0.35f) continue;  /* keep clear of the menu */
-            glow_dot(c, px, py, lh * 1.1f, 0xffa040u, 0.22f * flick);
+            sr_glow_add(c, px, py, lh * 1.1f, 0xffa040u, 0.22f * flick);
             blit_image(c, &art->lantern, px - lh * 0.33f, py - lh / 2, lh * 0.667f, lh, 0.9f);
         }
     }
@@ -1351,12 +1225,12 @@ static void player_panel(sr_canvas *c, const App *a, const Art *art, int slot)
     bool turn = !a->round_over && mover_slot(a) == slot;
     float pulse = 0.5f + 0.5f * sinf((float)a->time * 3.0f);
     if (turn) {
-        rr_stroke(c, r.x - 2 * s, r.y - 2 * s, r.w + 4 * s, r.h + 4 * s, 18 * s, 3.0f * s,
+        sr_stroke_round_rect(c, r.x - 2 * s, r.y - 2 * s, r.w + 4 * s, r.h + 4 * s, 18 * s, 3.0f * s,
                              mark_col(mark), 0.45f + 0.4f * pulse);
-        rr_fill(c, r.x, r.y, r.w, r.h, 16 * s, mark_col(mark), 0.05f + 0.03f * pulse);
+        sr_fill_round_rect(c, r.x, r.y, r.w, r.h, 16 * s, mark_col(mark), 0.05f + 0.03f * pulse);
     }
     if (a->round_over && a->winner_slot == slot)
-        rr_stroke(c, r.x - 2 * s, r.y - 2 * s, r.w + 4 * s, r.h + 4 * s, 18 * s, 3.0f * s,
+        sr_stroke_round_rect(c, r.x - 2 * s, r.y - 2 * s, r.w + 4 * s, r.h + 4 * s, 18 * s, 3.0f * s,
                              C_GOLD, 0.8f);
     const char *name = slot_name(a, slot);
     char score[16];
@@ -1417,8 +1291,8 @@ static void player_panel(sr_canvas *c, const App *a, const Art *art, int slot)
             float bh = fminf(r.y + r.h - 14 * s - y, 68 * s);
             uint32_t acc = opponent(a->kind[slot])->color;
             float rise = (1 - in) * 8 * s;
-            rr_fill(c, bx, y + rise, bw, bh, 12 * s, 0x0a0f20u, 0.75f * alpha);
-            rr_stroke(c, bx, y + rise, bw, bh, 12 * s, 1.2f * s, acc, 0.45f * alpha);
+            sr_fill_round_rect(c, bx, y + rise, bw, bh, 12 * s, 0x0a0f20u, 0.75f * alpha);
+            sr_stroke_round_rect(c, bx, y + rise, bw, bh, 12 * s, 1.2f * s, acc, 0.45f * alpha);
             /* the little tail pointing up at the portrait */
             float tx = cx, ty = y + rise;
             float xs[3] = { tx - 8 * s, tx, tx + 8 * s }, ys[3] = { ty, ty - 8 * s, ty };

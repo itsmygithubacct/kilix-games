@@ -4,9 +4,10 @@ Kilix Rancher's tests are built into the game binary and driven by `make test`:
 
 | Command | What it checks |
 |---|---|
-| `./kilix-rancher --validate-assets` | Every bundled image (PPM sprites, the 18 rival plates, trophies, title art) and the 29 sound effects exist as mono 44.1 kHz 16-bit WAVs that load into the game's sound bank |
+| `./kilix-rancher --validate-assets` | Checks image dimensions, all 18 rival plates, six distinct grounded or leaping poses per rival, and the 29 sound effects |
+| `python3 tests/test_rival_strip.py` | Supplies a valid strip and rejects missing, blank, duplicate, misaligned and clipped poses in an isolated asset directory |
 | `./kilix-rancher --selftest [seed] [weeks]` | 182 deterministic rule checks in 14 sections (below), then a long scripted run of `weeks` weeks checking state invariants every week |
-| `./kilix-rancher --render-test [dir] [seed]` | Renders 47 headless snapshots, from the title through every screen and drill to the large title, at 960×540, 640×360 and 1440×900, and fails if a frame cannot be staged or written; it prints the frame CPU time (mean, min, max; thread CPU time, so it is little affected by machine load) |
+| `./kilix-rancher --render-test [dir] [seed]` | Renders 50 headless snapshots of the screens, drills, rival rest, close-range lunge and simultaneous attacks at 960×540, 640×360 and 1440×900, and fails if a frame cannot be staged or written; it prints the frame CPU time (mean, min, max; thread CPU time, so it is little affected by machine load) |
 | `make test-cli` | Malformed seeds, week counts and unknown flags exit with status 2; valid ones are accepted |
 | `make test-mouse` (`tests/pty_mouse_check.py`) | Live mouse: starts the game on a pseudo-terminal and sends real SGR pixel mouse reports. A hover and click on NEW RANCH opens naming, a click on the DRILLS row opens drills, a right-click goes back, a click on CATNAP passes a week; then `q` quits with status 0, the terminal is restored and the save exists. Click targets come from the game's own `KILIX_RANCHER_TRACE` log |
 

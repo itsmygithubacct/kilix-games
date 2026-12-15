@@ -4,12 +4,29 @@
 
 ### Added
 
+- In FreeCell the first hint follows a complete winning line when the
+  search finds one. Press H again for other moves. The same deals that
+  gave the auto-player one win in 40 now give it 40 in 40 with
+  `--selftest 1337 40`.
 - Use `make install` to stage the graphical game and its assets. The
   install test loads the deck outside the source tree, and the terminal
   tests reload a saved deal through a linked data directory.
 
+### Changed
+
+- The table, title and card images take 1.78 MiB less space. All 23
+  images retain their original dimensions and pixel values.
+
 ### Fixed
 
+- Inline terminals now show each card draw, hint and clock update.
+  A large edit could end up in a hidden frame until the next full redraw.
+- A move or undo resets hint cycling. Moving a run between matching
+  columns can expose a needed card, so it no longer causes a false
+  “No moves left” message.
+- The graphical edition repaints on focus, resume and recentering. The
+  shared host paces drawing at 30 frames per second, and the shared
+  rasterizer draws card edges, faded art and rounded corners.
 - saves work when ~/.local/share is a symlink.
 - New Game and Continue no longer freeze the picture. In a window whose
   width is not a multiple of 32 pixels (most real terminal tabs), a change

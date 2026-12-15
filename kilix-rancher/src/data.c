@@ -104,7 +104,7 @@ const OpponentInfo OPPONENTS[OPPONENT_COUNT] = {
     /* ---- Kindling League ------------------------------------------------ */
     {
         "Tuftle", "Puffquill", "the Downy Drifter",
-        "rivals/tuftle.png", NULL, 0xffe9d27au, 0xfffff4c8u,
+        "rivals/tuftle.png", "rivals/tuftle_atlas.png", 304, 0xffe9d27au, 0xfffff4c8u,
         0, false, {{30, 24, 30, 26, 32, 26}}, 6, 260, STYLE_KITER,
         { RM("Seed Puff", 20, 18, 85, 50, 95, STAT_INTELLECT, MOVE_FX_NONE),
           RM("Quill Roll", 16, 20, 88, 0, 35, STAT_POWER, MOVE_FX_NONE),
@@ -113,7 +113,7 @@ const OpponentInfo OPPONENTS[OPPONENT_COUNT] = {
     },
     {
         "Bramblit", "Acornet", "the Capstone Kid",
-        "rivals/bramblit.png", NULL, 0xff8a5a32u, 0xff9fc06au,
+        "rivals/bramblit.png", "rivals/bramblit_atlas.png", 304, 0xff8a5a32u, 0xff9fc06au,
         0, false, {{34, 30, 24, 36, 26, 28}}, 6, 300, STYLE_WALL,
         { RM("Cap Bonk", 15, 22, 90, 0, 30, STAT_POWER, MOVE_FX_NONE),
           RM("Twig Snap", 18, 22, 86, 20, 55, STAT_POWER, MOVE_FX_STAGGER),
@@ -122,7 +122,7 @@ const OpponentInfo OPPONENTS[OPPONENT_COUNT] = {
     },
     {
         "Pip", "Mossnub", "the Dewy-Tusked",
-        "opponents/mossnub.ppm", "opponents/mossnub_atlas.ppm",
+        "opponents/mossnub.ppm", "opponents/mossnub_atlas.ppm", 309,
         0xff70a46bu, 0xffd8f0a1u,
         0, true, {{40, 35, 30, 34, 42, 34}}, 7, 450, STYLE_BRAWLER,
         { RM("Tusk Nudge", 16, 22, 90, 0, 30, STAT_POWER, MOVE_FX_NONE),
@@ -133,7 +133,7 @@ const OpponentInfo OPPONENTS[OPPONENT_COUNT] = {
     /* ---- Ember League --------------------------------------------------- */
     {
         "Splosh", "Lilyhop", "the Puddle Prince",
-        "rivals/splosh.png", NULL, 0xff4fa7a0u, 0xffc9a6e6u,
+        "rivals/splosh.png", "rivals/splosh_atlas.png", 304, 0xff4fa7a0u, 0xffc9a6e6u,
         1, false, {{46, 44, 50, 42, 52, 46}}, 8, 420, STYLE_TRICKSTER,
         { RM("Lily Slap", 16, 26, 90, 0, 32, STAT_POWER, MOVE_FX_NONE),
           RM("Croak Feint", 18, 14, 95, 0, 50, STAT_SPEED, MOVE_FX_DRAIN),
@@ -142,7 +142,7 @@ const OpponentInfo OPPONENTS[OPPONENT_COUNT] = {
     },
     {
         "Cobblin", "Pebbledill", "the Rolling Stone",
-        "rivals/cobblin.png", NULL, 0xff7d8488u, 0xffd9c39au,
+        "rivals/cobblin.png", "rivals/cobblin_atlas.png", 304, 0xff7d8488u, 0xffd9c39au,
         1, false, {{54, 50, 38, 60, 40, 44}}, 8, 460, STYLE_WALL,
         { RM("Plate Bash", 18, 30, 88, 0, 28, STAT_POWER, MOVE_FX_NONE),
           RM("Pebble Roll", 24, 34, 82, 10, 60, STAT_POWER, MOVE_FX_PUSH),
@@ -151,7 +151,7 @@ const OpponentInfo OPPONENTS[OPPONENT_COUNT] = {
     },
     {
         "Plip", "Dewdrop", "the Wobbly",
-        "opponents/dewdrop.ppm", "opponents/dewdrop_atlas.ppm",
+        "opponents/dewdrop.ppm", "opponents/dewdrop_atlas.ppm", 309,
         0xffa37c5bu, 0xffead09au,
         1, true, {{55, 57, 42, 61, 43, 50}}, 8, 700, STYLE_BRAWLER,
         { RM("Wobble Slam", 18, 32, 88, 0, 34, STAT_POWER, MOVE_FX_STAGGER),
@@ -162,7 +162,7 @@ const OpponentInfo OPPONENTS[OPPONENT_COUNT] = {
     /* ---- Flame League --------------------------------------------------- */
     {
         "Zephie", "Gustferret", "the Ribbon Gale",
-        "rivals/zephie.png", NULL, 0xff7fb7e0u, 0xffff8a70u,
+        "rivals/zephie.png", "rivals/zephie_atlas.png", 304, 0xff7fb7e0u, 0xffff8a70u,
         2, false, {{60, 58, 64, 54, 74, 62}}, 9, 640, STYLE_KITER,
         { RM("Ribbon Whip", 22, 34, 86, 20, 60, STAT_SPEED, MOVE_FX_NONE),
           RM("Gale Lash", 26, 38, 82, 45, 95, STAT_INTELLECT, MOVE_FX_PUSH),
@@ -171,7 +171,7 @@ const OpponentInfo OPPONENTS[OPPONENT_COUNT] = {
     },
     {
         "Prickle", "Spineback", "the Desert Bloom",
-        "rivals/prickle.png", NULL, 0xff8fb07au, 0xffd9734au,
+        "rivals/prickle.png", "rivals/prickle_atlas.png", 304, 0xff8fb07au, 0xffd9734au,
         2, false, {{70, 66, 58, 72, 52, 60}}, 9, 680, STYLE_WALL,
         { RM("Needle Hug", 20, 38, 88, 0, 30, STAT_POWER, MOVE_FX_STAGGER),
           RM("Bloom Burst", 24, 34, 84, 20, 65, STAT_INTELLECT, MOVE_FX_NONE),
@@ -180,7 +180,7 @@ const OpponentInfo OPPONENTS[OPPONENT_COUNT] = {
     },
     {
         "Nim", "Mistwing", "the Vanishing",
-        "opponents/mistwing.ppm", "opponents/mistwing_atlas.ppm",
+        "opponents/mistwing.ppm", "opponents/mistwing_atlas.ppm", 309,
         0xff7aa9c9u, 0xffd5efffu,
         2, true, {{68, 62, 72, 57, 83, 78}}, 9, 1050, STYLE_TRICKSTER,
         { RM("Mist Veil", 18, 16, 96, 0, 60, STAT_SPEED, MOVE_FX_DRAIN),
@@ -191,7 +191,7 @@ const OpponentInfo OPPONENTS[OPPONENT_COUNT] = {
     /* ---- Blaze League --------------------------------------------------- */
     {
         "Gloam", "Lanternhorn", "the Lamplit Wanderer",
-        "rivals/lanternhorn.png", NULL, 0xff6e4a78u, 0xffffc25au,
+        "rivals/lanternhorn.png", "rivals/lanternhorn_atlas.png", 304, 0xff6e4a78u, 0xffffc25au,
         3, false, {{88, 90, 78, 84, 70, 76}}, 10, 900, STYLE_BRAWLER,
         { RM("Lantern Ram", 22, 46, 86, 0, 40, STAT_POWER, MOVE_FX_STAGGER),
           RM("Wool Charge", 26, 44, 84, 15, 60, STAT_POWER, MOVE_FX_PUSH),
@@ -200,7 +200,7 @@ const OpponentInfo OPPONENTS[OPPONENT_COUNT] = {
     },
     {
         "Coralie", "Reefclaw", "the Tidepool Queen",
-        "rivals/reefclaw.png", NULL, 0xffef8f7au, 0xffa8e8d4u,
+        "rivals/reefclaw.png", "rivals/reefclaw_atlas.png", 304, 0xffef8f7au, 0xffa8e8d4u,
         3, false, {{84, 82, 80, 96, 66, 80}}, 10, 960, STYLE_WALL,
         { RM("Pincer Pinch", 20, 46, 90, 0, 30, STAT_POWER, MOVE_FX_NONE),
           RM("Shell Shove", 24, 40, 86, 10, 50, STAT_POWER, MOVE_FX_PUSH),
@@ -209,7 +209,7 @@ const OpponentInfo OPPONENTS[OPPONENT_COUNT] = {
     },
     {
         "Cairnox", "Stonecalf", "the Noon Wall",
-        "opponents/stonecalf.ppm", "opponents/stonecalf_atlas.ppm",
+        "opponents/stonecalf.ppm", "opponents/stonecalf_atlas.ppm", 309,
         0xffd99a45u, 0xffffe09au,
         3, true, {{91, 89, 98, 86, 91, 92}}, 10, 1500, STYLE_WALL,
         { RM("Boulder Butt", 24, 52, 86, 0, 35, STAT_POWER, MOVE_FX_STAGGER),
@@ -220,7 +220,7 @@ const OpponentInfo OPPONENTS[OPPONENT_COUNT] = {
     /* ---- Wildfire League ------------------------------------------------ */
     {
         "Voltwhisk", "Stormtail", "the Crackling Acrobat",
-        "rivals/stormtail.png", NULL, 0xff4b4f9eu, 0xfffff06au,
+        "rivals/stormtail.png", "rivals/stormtail_atlas.png", 304, 0xff4b4f9eu, 0xfffff06au,
         4, false, {{104, 108, 116, 98, 128, 112}}, 11, 1300, STYLE_TRICKSTER,
         { RM("Static Snap", 20, 50, 90, 0, 40, STAT_SPEED, MOVE_FX_DRAIN),
           RM("Cloud Spin", 26, 54, 86, 15, 60, STAT_POWER, MOVE_FX_NONE),
@@ -229,7 +229,7 @@ const OpponentInfo OPPONENTS[OPPONENT_COUNT] = {
     },
     {
         "Frostine", "Rimeowl", "the Silent Snowfall",
-        "rivals/rimeowl.png", NULL, 0xffa9d6f0u, 0xfff4fbffu,
+        "rivals/rimeowl.png", "rivals/rimeowl_atlas.png", 304, 0xffa9d6f0u, 0xfff4fbffu,
         4, false, {{110, 100, 124, 106, 118, 124}}, 11, 1400, STYLE_KITER,
         { RM("Talon Glide", 22, 52, 88, 0, 40, STAT_POWER, MOVE_FX_NONE),
           RM("Frost Hoot", 26, 52, 86, 25, 70, STAT_INTELLECT, MOVE_FX_STAGGER),
@@ -238,7 +238,7 @@ const OpponentInfo OPPONENTS[OPPONENT_COUNT] = {
     },
     {
         "Lunabelle", "Moonmoth", "the Last Gleam",
-        "opponents/moonmoth.ppm", "opponents/moonmoth_atlas.ppm",
+        "opponents/moonmoth.ppm", "opponents/moonmoth_atlas.ppm", 309,
         0xff55485fu, 0xffdf6c44u,
         4, true, {{119, 127, 114, 121, 132, 118}}, 11, 2200, STYLE_KITER,
         { RM("Wingbeat", 24, 60, 88, 0, 45, STAT_POWER, MOVE_FX_PUSH),
@@ -249,7 +249,7 @@ const OpponentInfo OPPONENTS[OPPONENT_COUNT] = {
     /* ---- Crown League --------------------------------------------------- */
     {
         "Obsidra", "Glasswyrm", "the Prism Coil",
-        "rivals/glasswyrm.png", NULL, 0xff2c2433u, 0xffd06ae0u,
+        "rivals/glasswyrm.png", "rivals/glasswyrm_atlas.png", 304, 0xff2c2433u, 0xffd06ae0u,
         5, false, {{140, 142, 152, 138, 150, 148}}, 12, 2000, STYLE_TRICKSTER,
         { RM("Prism Bite", 24, 66, 90, 0, 40, STAT_POWER, MOVE_FX_NONE),
           RM("Mirror Feint", 22, 30, 96, 0, 60, STAT_SPEED, MOVE_FX_DRAIN),
@@ -258,7 +258,7 @@ const OpponentInfo OPPONENTS[OPPONENT_COUNT] = {
     },
     {
         "Aurelion", "Dawnram", "the First Light",
-        "rivals/dawnram.png", NULL, 0xfff0e2c4u, 0xfff2b84au,
+        "rivals/dawnram.png", "rivals/dawnram_atlas.png", 304, 0xfff0e2c4u, 0xfff2b84au,
         5, false, {{150, 160, 140, 150, 138, 146}}, 12, 2200, STYLE_BRAWLER,
         { RM("Horn Spiral", 26, 76, 88, 0, 35, STAT_POWER, MOVE_FX_STAGGER),
           RM("Sunrise Charge", 30, 82, 84, 10, 60, STAT_POWER, MOVE_FX_PUSH),
@@ -267,7 +267,7 @@ const OpponentInfo OPPONENTS[OPPONENT_COUNT] = {
     },
     {
         "Umbraze", "Duskcub", "Keeper of the Crown",
-        "opponents/duskcub.ppm", "opponents/duskcub_atlas.ppm",
+        "opponents/duskcub.ppm", "opponents/duskcub_atlas.ppm", 309,
         0xffd85b38u, 0xffffd76au,
         5, true, {{158, 162, 174, 154, 166, 171}}, 13, 3500, STYLE_BRAWLER,
         { RM("Dusk Fang", 24, 74, 90, 0, 36, STAT_POWER, MOVE_FX_NONE),

@@ -139,12 +139,13 @@ make test
 
 `make test` runs these checks:
 
-- It validates every image and sound asset.
+- It checks the art and sound assets, including the six distinct frames
+  and ground alignment of all 18 rivals.
 - It runs two long deterministic simulations (`--selftest 1337 480` and
   `--selftest 42 240`), which check the rules, rival AI, cups, life and
   legacy, happenings, drills, economy, save round-trips and migrations,
   menus, mouse input and the attract mode.
-- It renders 47 headless snapshots of every screen at three framebuffer
+- It renders 50 headless snapshots of every screen at three framebuffer
   sizes (`--render-test`).
 - It checks how the command line handles bad arguments.
 - It drives the running game with real mouse reports on a pseudo-terminal
