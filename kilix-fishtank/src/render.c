@@ -103,11 +103,6 @@ void render_shutdown(void)
     backdrop = NULL;
 }
 
-static inline void set_px(int x, int y, uint32_t rgb)
-{
-    sr_px(&canvas, x, y, rgb);
-}
-
 static inline void px_blend(int x, int y, uint32_t rgb, float a)
 {
     sr_blend(&canvas, x, y, rgb, a);
