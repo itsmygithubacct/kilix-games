@@ -38,7 +38,8 @@ src/%.o: src/%.c src/kilix_pong.h
 src/game.o: src/neural_policy_blob.h
 src/render.o: src/font8x16.h $(SOFT_RASTER_DIR)/include/soft_raster.h
 src/sound.o: $(PCM_MIXER_DIR)/include/pcmmix_bank.h
-src/term.o: $(KITTY_KEYBOARD_DIR)/include/kitty_keyboard.h \
+src/term.o: $(KITTY_TERMINAL_SESSION_DIR)/include/kitty_terminal_session.h \
+	$(KITTY_KEYBOARD_DIR)/include/kitty_keyboard.h \
 	$(KITTY_KEYBOARD_DIR)/include/kitty_keyboard_posix.h \
 	$(KITTY_FRAMEBUFFER_DIR)/include/kitty_framebuffer.h
 
@@ -84,6 +85,7 @@ check-release-tree:
 	[ ! -d tools/__pycache__ ] || { echo 'tools/__pycache__ must not exist in the release tree' >&2; exit 1; }
 
 test: $(BIN) check-sfx check-policy check-release-tree
+	python3 -B ../tests/interrupt.py ./$(BIN)
 	./$(BIN) --rules-test
 	./$(BIN) --ai-test
 	./$(BIN) --d3-test

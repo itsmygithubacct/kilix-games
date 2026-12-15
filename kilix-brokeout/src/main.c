@@ -2,6 +2,7 @@
  * modes (tests and render fixtures). */
 #define _XOPEN_SOURCE 700              /* nftw(), for scratch-storage cleanup */
 #include "kitty_brokeout.h"
+#include "kitty_terminal_session.h"
 #include <ftw.h>
 #include <sys/stat.h>
 #include <errno.h>
@@ -54,13 +55,6 @@ static bool repeatable_key(int key)
 {
     return key == KEY_LEFT || key == KEY_RIGHT || key == 'a' || key == 'd' ||
            (G.state != GS_PLAYING && (key == KEY_UP || key == KEY_DOWN));
-}
-
-static bool interrupt_event(const kittykb_event *event)
-{
-    return event->key == 3u ||
-           (event_matches_letter(event, 'c') &&
-            (event->modifiers & KITTYKB_MOD_CTRL) != 0u);
 }
 
 static double now_ms(void)
@@ -461,7 +455,7 @@ static int run_interactive(void)
             }
             const kittykb_event *event = &ev.key;
             if (event->action == KITTYKB_ACTION_RELEASE) continue;
-            if (interrupt_event(event)) {
+            if (kittyts_is_interrupt(event)) {
                 G.quit = true;
                 continue;
             }

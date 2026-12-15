@@ -792,9 +792,9 @@ def _main(screen, game: Game) -> None:
     attrs = _init_colors()
     screen.keypad(True)
     screen.timeout(1000)                         # tick the clock once a second
-    sys.stdout.write(MOUSE_ON)
-    sys.stdout.flush()
     try:
+        sys.stdout.write(MOUSE_ON)
+        sys.stdout.flush()
         while not game.quit:
             _draw(screen, game, attrs)
             screen.timeout(AUTOPLAY_TICK_MS if game.autoplay else 1000)

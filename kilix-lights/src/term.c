@@ -208,6 +208,7 @@ bool term_check_resize(void)
  * 'a'..'z' keep working. */
 static uint32_t translate_key(const kittykb_event *ev)
 {
+    if (kittyts_is_interrupt(ev)) return KEY_INTERRUPT;
     /* Kitty's produced-text and shifted-key fields carry layout-resolved
      * punctuation (Shift+1 -> '!').  Bindings still fall back to the base
      * key below, but text editors must receive what the user actually typed. */

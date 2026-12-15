@@ -93,13 +93,6 @@ static void install_signal_handlers(void)
     (void)signal(SIGABRT, emergency_signal);
 }
 
-static bool ctrl_c_event(const KeyEvent *event)
-{
-    return event && event->action != KEY_ACTION_RELEASE &&
-           (event->mods & KEY_MOD_CTRL) &&
-           (event->key == 'c' || event->key == 'C');
-}
-
 /* ---------- remembered setup ----------
  *
  * The main-menu choice (both controllers, level, sound and the match options)
@@ -332,8 +325,11 @@ static int run_interactive(void)
     while (!G.quit) {
         KeyEvent event;
         while (term_poll_event(&event)) {
-            if (ctrl_c_event(&event)) G.quit = true;
-            else game_handle_event(&event);
+            if (event.key == KEY_INTERRUPT && event.action != KEY_ACTION_RELEASE) {
+                G.quit = true;
+                break;
+            }
+            game_handle_event(&event);
         }
 
         int resized_width;

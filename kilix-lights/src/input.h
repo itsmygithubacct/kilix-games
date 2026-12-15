@@ -44,6 +44,7 @@ typedef struct input_event {
  * working.
  */
 enum {
+    KEY_INTERRUPT = 3,
     KEY_ESCAPE    = 0xe000,
     KEY_ENTER     = 0xe001,
     KEY_TAB       = 0xe002,

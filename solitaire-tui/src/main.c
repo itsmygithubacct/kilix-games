@@ -1147,16 +1147,16 @@ static void on_event(kilix_game_host *host, void *user, const kittyin_event *e)
     if (e->kind == KITTYIN_EVENT_KEY) {
         const kittykb_event *k = &e->data.key;
         if (k->action == KITTYKB_ACTION_RELEASE) return;
+        if (kittyts_is_interrupt(k)) {
+            kilix_game_host_request_stop(host);
+            return;
+        }
         uint32_t mods = 0;
         if (k->modifiers & KITTYKB_MOD_SHIFT) mods |= KM_SHIFT;
         if (k->modifiers & KITTYKB_MOD_ALT) mods |= KM_ALT;
         if (k->modifiers & KITTYKB_MOD_CTRL) mods |= KM_CTRL;
         uint32_t key = translate_key(k);
-        /* legacy terminals send Ctrl+C and Ctrl+Z as bare control bytes */
-        if (key == 3 || ((mods & KM_CTRL) && (key == 'c' || key == 'C'))) {
-            kilix_game_host_request_stop(host);
-            return;
-        }
+        /* Legacy terminals send Ctrl+Z as a bare control byte. */
         if (key == 26 || ((mods & KM_CTRL) && (key == 'z' || key == 'Z'))) {
             app_key(&app, 'z', KM_CTRL);
             return;

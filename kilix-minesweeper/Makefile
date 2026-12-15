@@ -20,6 +20,7 @@ build/art.h: assets/coast.png assets/symbols.png
 	python3 -c 'import pathlib,sys; print("\n".join("static const unsigned char "+p.stem+"[] = {"+",".join(map(str,p.read_bytes()))+"};" for p in map(pathlib.Path,sys.argv[1:])))' $^ > $@
 build/render.o: build/art.h
 test: all test-cli validate-audio
+	python3 -B ../tests/interrupt.py ./kilix-minesweeper
 	./kilix-minesweeper --selftest
 	python3 tests/terminal.py ./kilix-minesweeper
 

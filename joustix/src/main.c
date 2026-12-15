@@ -1,4 +1,5 @@
 #include "joustix.h"
+#include "kitty_terminal_session.h"
 
 /* --pilot-test regression waves 8000000+: the shipped network cleared 529 of
    600 and the autopilot 3. Games are deterministic; half that margin catches a
@@ -131,13 +132,6 @@ static bool gameplay_control_key(int key)
            key == 'a' || key == 'd' || key == 'w' || key == ' ';
 }
 
-static bool interrupt_event(const kittykb_event *event)
-{
-    return event->key == 3u ||
-           (event_matches_letter(event, 'c') &&
-            (event->modifiers & KITTYKB_MOD_CTRL) != 0u);
-}
-
 static void on_signal(int sig)
 {
     (void)sig;
@@ -191,7 +185,7 @@ static int run_interactive(void)
         bool held_input = term_has_release_events();
         while (term_next_key_event(&event)) {
             if (event.action != KITTYKB_ACTION_PRESS) continue;
-            if (interrupt_event(&event)) {
+            if (kittyts_is_interrupt(&event)) {
                 G.quit = true;
                 continue;
             }

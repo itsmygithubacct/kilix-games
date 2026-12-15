@@ -1,5 +1,6 @@
 /* Entry point: terminal setup, fixed timestep, and headless checks. */
 #include "terminal_lander.h"
+#include "kitty_terminal_session.h"
 #include <errno.h>
 #include <limits.h>
 #include <math.h>
@@ -48,13 +49,6 @@ static bool gameplay_control_key(int key)
 {
     return key == KEY_UP || key == KEY_LEFT || key == KEY_RIGHT ||
            key == 'w' || key == 'a' || key == 'd';
-}
-
-static bool interrupt_event(const kittykb_event *event)
-{
-    return event->key == 3u ||
-           (event_matches_letter(event, 'c') &&
-            (event->modifiers & KITTYKB_MOD_CTRL) != 0u);
 }
 
 static double now_ms(void)
@@ -503,7 +497,7 @@ static int run_interactive(void)
         bool heldInput = term_has_release_events();
         while (term_next_key_event(&event)) {
             if (event.action != KITTYKB_ACTION_PRESS) continue;
-            if (interrupt_event(&event)) {
+            if (kittyts_is_interrupt(&event)) {
                 G.quit = true;
                 continue;
             }

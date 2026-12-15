@@ -52,7 +52,7 @@ static void event(App *a, kittyts_session *term, const kittyin_event *ev, int w,
         if (k->action == KITTYKB_ACTION_RELEASE)
             return;
         uint32_t code = k->text_length == 1 ? k->text[0] : k->key;
-        if ((k->modifiers & KITTYKB_MOD_CTRL) && k->key == 'c')
+        if (kittyts_is_interrupt(k))
             code = 3;
         if (k->action == KITTYKB_ACTION_REPEAT &&
             (code == 'f' || code == ' ' || code == KITTYKB_KEY_ENTER))

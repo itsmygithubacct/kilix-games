@@ -106,6 +106,7 @@ test-render: $(BIN)
 	 python3 tools/validate_renders.py "$$d"
 
 test: test-code check-headers validate-assets test-render
+	python3 -B ../tests/interrupt.py ./$(BIN)
 	python3 tests/pty_smoke.py --binary ./$(BIN)
 
 sanitize:

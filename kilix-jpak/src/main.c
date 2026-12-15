@@ -1,5 +1,6 @@
 /* Entry point: the fixed-step terminal loop, input routing and the CLI. */
 #include "kilix_jpak.h"
+#include "kitty_terminal_session.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -84,12 +85,6 @@ static bool continuous_key(int key)
            key == ' ' || key == 'z' || key == 'k' || key == 'x' || key == 'j';
 }
 
-static bool interrupt_event(const kittykb_event *event)
-{
-    return event->key == 3u ||
-           (event_letter(event, 'c') && (event->modifiers & KITTYKB_MOD_CTRL));
-}
-
 static bool down2(uint32_t a, uint32_t b) { return term_key_down(a) || term_key_down(b); }
 
 static void route_pad(unsigned pressed, unsigned held)
@@ -165,7 +160,7 @@ static int play(int forced_level)
             }
             const kittykb_event *k = &ev.key;
             if (k->action != KITTYKB_ACTION_PRESS && k->action != KITTYKB_ACTION_REPEAT) continue;
-            if (interrupt_event(k)) { G.quit = true; continue; }
+            if (kittyts_is_interrupt(k)) { G.quit = true; continue; }
             int key = game_key(k);
             if (key < 0) continue;
             if (k->action == KITTYKB_ACTION_REPEAT && G.state == GS_PLAY) continue;

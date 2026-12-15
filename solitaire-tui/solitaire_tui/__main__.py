@@ -38,7 +38,10 @@ def main(argv=None) -> int:
         print("solitaire-tui: needs an interactive terminal (try --simulate)", file=sys.stderr)
         return 2
     from . import tui
-    tui.run(a.seed, a.draw3)
+    try:
+        tui.run(a.seed, a.draw3)
+    except KeyboardInterrupt:
+        pass  # curses.wrapper has already restored the terminal.
     return 0
 
 

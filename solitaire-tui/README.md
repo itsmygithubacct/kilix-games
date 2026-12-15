@@ -183,7 +183,7 @@ Deal, Auto, All home, Undo, Hint, Play, New, Help and Quit.
 | d / u / h | deal / undo / hint (the neural player's move) |
 | p | let the neural player play this deal; any key or click stops it |
 | r / n / 3 | restart this deal / new deal / deal one or three |
-| ? / q | help / quit |
+| ? / q or Ctrl+C | help / quit |
 
 Cards are drawn as boxes on the terminal's own background. Face-up cards in
 a column overlap by two rows, or by one on short terminals. The game reads

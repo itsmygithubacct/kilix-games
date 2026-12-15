@@ -1,5 +1,6 @@
 import time
 import unittest
+from unittest import mock
 
 from solitaire_tui import engine, tui
 from solitaire_tui.engine import Move, State, card
@@ -140,6 +141,16 @@ class AutoPlaceTest(unittest.TestCase):
 
 
 class KeyboardTest(unittest.TestCase):
+    def test_interrupt_closes_only_interactive_play(self):
+        from solitaire_tui import __main__ as cli
+
+        with mock.patch.object(cli.sys, "stdin", isatty=lambda: True), \
+                mock.patch.object(cli.sys, "stdout", isatty=lambda: True), \
+                mock.patch.object(tui, "run", side_effect=KeyboardInterrupt):
+            self.assertEqual(cli.main([]), 0)
+        with mock.patch.object(cli.sim, "tournament", side_effect=KeyboardInterrupt):
+            self.assertRaises(KeyboardInterrupt, cli.main, ["--simulate", "greedy"])
+
     def test_deal_pickup_cancel_undo(self):
         g = tui.Game.new(7)
         g.key(ord("d"))

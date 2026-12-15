@@ -148,15 +148,11 @@ static void on_key(Host *H, const kittykb_event *k)
     bool press = k->action == KITTYKB_ACTION_PRESS;
     bool repeat = k->action == KITTYKB_ACTION_REPEAT;
     if (!press && !repeat) return;
+    if (kittyts_is_interrupt(k)) {
+        H->app.quit = true;
+        return;
+    }
     uint32_t key = k->key;
-    if ((k->modifiers & KITTYKB_MOD_CTRL) && (key == 'c' || key == 'C')) {
-        H->app.quit = true;
-        return;
-    }
-    if (key == 3u) {   /* a raw ^C byte */
-        H->app.quit = true;
-        return;
-    }
     if (key >= 'A' && key <= 'Z') key = key - 'A' + 'a';
     switch (key) {
     case KITTYKB_KEY_UP: case KITTYKB_KEY_KP_UP: case 'w': emit(H, IN_UP, 0, 0, 0); return;

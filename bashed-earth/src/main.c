@@ -2,6 +2,7 @@
  * frame (physics runs at 60 Hz), and a headless selftest mode that plays
  * full AI-vs-AI matches to validate the game logic. */
 #include "bashed_earth.h"
+#include "kitty_terminal_session.h"
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
@@ -553,15 +554,18 @@ static int menu_test(void)
     EXPECT(G.gameState == GS_START && G.screen == SCR_TITLE && G.mode != MODE_DEMO,
            "any key returns from the demo to the title");
 
-    /* Ctrl+C quits however it arrives; plain c and Ctrl+other keys do not */
-    EXPECT(term_interrupt_check('c', 0, true) && term_interrupt_check('C', 0, true) &&
-           term_interrupt_check(3, 0, false),
-           "Ctrl+C and the raw ETX byte are interrupts");
-    EXPECT(term_interrupt_check(0x0441, 'c', true),
-           "Ctrl+C on a Cyrillic layout (base-layout c) is an interrupt");
-    EXPECT(!term_interrupt_check('c', 0, false) && !term_interrupt_check('x', 0, true) &&
-           !term_interrupt_check(0x0441, 0, true),
-           "a plain c, Ctrl+X and Ctrl+a non-c letter are not");
+    kittykb_event key = {.key = 'c', .action = KITTYKB_ACTION_PRESS};
+    EXPECT(!kittyts_is_interrupt(&key), "plain c is not an interrupt");
+    key.modifiers = KITTYKB_MOD_CTRL;
+    EXPECT(kittyts_is_interrupt(&key), "Ctrl+C is an interrupt");
+    key.key = 0x0441u;
+    EXPECT(!kittyts_is_interrupt(&key), "unmapped Cyrillic key");
+    key.base_layout_key = 'c';
+    EXPECT(kittyts_is_interrupt(&key), "Ctrl+C on a Cyrillic layout");
+    key.action = KITTYKB_ACTION_RELEASE;
+    EXPECT(!kittyts_is_interrupt(&key), "key release does not interrupt");
+    key = (kittykb_event){.key = 3u, .action = KITTYKB_ACTION_PRESS};
+    EXPECT(kittyts_is_interrupt(&key), "the raw ETX byte is an interrupt");
 #undef EXPECT
     return failures ? 1 : 0;
 }

@@ -70,6 +70,7 @@ $(ENGINE_LIFECYCLE_TEST): tests/engine-lifecycle.c src/engine.c src/chess_bash.h
 		-o $@ tests/engine-lifecycle.c src/engine.c $(LDLIBS)
 
 test: $(BIN) $(ENGINE_LIFECYCLE_TEST) validate-assets test-cli
+	python3 -B ../tests/interrupt.py ./$(BIN)
 	./$(ENGINE_LIFECYCLE_TEST) ./tests/fake-uci.sh
 	./$(BIN) --rules-test
 	./$(BIN) --perft-test

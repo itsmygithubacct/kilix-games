@@ -69,6 +69,7 @@ check-sfx:
 	@PYTHONDONTWRITEBYTECODE=1 $(PYTHON) tools/gen_sfx.py --check assets/sfx
 
 test: $(BIN) $(GFX_BIN) check-policy check-sfx
+	python3 -B ../tests/interrupt.py ./$(GFX_BIN)
 	./$(BIN) --rules-test
 	./$(BIN) --neural-test
 	./$(BIN) --render-test

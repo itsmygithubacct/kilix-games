@@ -30,6 +30,7 @@ src/audio.o: $(PCM_MIXER_DIR)/include/pcmmix_bank.h
 src/term.o: $(KITTY_TERMINAL_SESSION_DIR)/include/kitty_terminal_session.h
 
 test: $(BIN) test-cli test-reef validate-audio
+	python3 -B ../tests/interrupt.py ./$(BIN)
 	./$(BIN) --selftest 1337 7200
 	./$(BIN) --render-test 42
 	./$(BIN) --sound-test

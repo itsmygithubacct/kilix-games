@@ -242,7 +242,7 @@ int term_poll_key(void)
         if (event.kind != KITTYIN_EVENT_KEY) continue;
         const kittykb_event *k = &event.data.key;
         if (k->action == KITTYKB_ACTION_RELEASE) continue;
-        if ((k->modifiers & KITTYKB_MOD_CTRL) && (k->key == 'c' || k->key == 'C')) {
+        if (kittyts_is_interrupt(k)) {
             G.quit = true;
             return -1;
         }

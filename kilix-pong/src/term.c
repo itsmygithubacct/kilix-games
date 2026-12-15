@@ -2,6 +2,7 @@
 #include "kilix_pong.h"
 #include "kitty_framebuffer.h"
 #include "kitty_keyboard_posix.h"
+#include "kitty_terminal_session.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -80,7 +81,7 @@ bool term_poll_event(KeyEvent *out)
     if (!out || !keyboard_active || kittykb_terminal_read(&keyboard) < 0 ||
         !kittykb_input_next(&keyboard.input, &event))
         return false;
-    out->key = game_key(event.key);
+    out->key = kittyts_is_interrupt(&event) ? KEY_INTERRUPT : game_key(event.key);
     out->mods = (int)event.modifiers;
     out->action = (KeyAction)event.action;
     return true;

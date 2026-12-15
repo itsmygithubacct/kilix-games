@@ -76,6 +76,7 @@ validate-assets: $(BIN) $(RUNTIME_ASSETS)
 	done
 
 test: $(BIN) validate-assets test-cli test-mouse
+	python3 -B ../tests/interrupt.py ./$(BIN)
 	python3 tests/test_rival_strip.py
 	./$(BIN) --selftest 1337 480
 	./$(BIN) --selftest 42 240
