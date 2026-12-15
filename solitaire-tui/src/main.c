@@ -1162,6 +1162,7 @@ static void on_event(kilix_game_host *host, void *user, const kittyin_event *e)
         if (key == '\r' || key == '\n') key = K_ENTER;
         if (key == 127 || key == 8) key = K_BACKSPACE;
         if (key == 27) key = K_ESC;
+        if (key == K_ESC && k->action == KITTYKB_ACTION_REPEAT) return;
         if (key == '\t') key = K_TAB;
         app_key(&app, key, mods);
     } else if (e->kind == KITTYIN_EVENT_MOUSE) {

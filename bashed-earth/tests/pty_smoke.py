@@ -82,6 +82,13 @@ def main():
             g.wait_frame()
             g.save(os.path.join(out, "pty_playing.ppm"))
 
+        g.send(b"\x1b[27;1:1u\x1b[27;1:2u\x1b[27;1:3u", 0.4)
+        st = g.wait_for(lambda s: s.get("state") == "6")
+        check(st.get("state") == "6", "held Escape pauses once")
+        g.key("esc")
+        st = g.wait_for(lambda s: s.get("state") == "2")
+        check(st.get("state") == "2", "a fresh Escape resumes")
+
         angle = int(st.get("angle", 0))
         for _ in range(4):
             g.key("left", 0.08)

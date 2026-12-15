@@ -163,7 +163,8 @@ static int play(int forced_level)
             if (kittyts_is_interrupt(k)) continue;
             int key = game_key(k);
             if (key < 0) continue;
-            if (k->action == KITTYKB_ACTION_REPEAT && G.state == GS_PLAY) continue;
+            if (k->action == KITTYKB_ACTION_REPEAT &&
+                (G.state == GS_PLAY || key == KEY_ESC)) continue;
             if (held && G.state == GS_PLAY && continuous_key(key)) continue;
             game_handle_key(key);
         }

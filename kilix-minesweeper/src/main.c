@@ -54,7 +54,8 @@ static void event(App *a, kittyts_session *term, const kittyin_event *ev, int w,
         uint32_t code = k->text_length == 1 ? k->text[0] : k->key;
         if (kittyts_is_interrupt(k)) return;
         if (k->action == KITTYKB_ACTION_REPEAT &&
-            (code == 'f' || code == ' ' || code == KITTYKB_KEY_ENTER))
+            (code == 'f' || code == ' ' || code == KITTYKB_KEY_ENTER ||
+             code == KITTYKB_KEY_ESCAPE || code == 27))
             return;
         key(a, code);
     } else if (ev->kind == KITTYIN_EVENT_MOUSE) {

@@ -26,6 +26,20 @@ def session(binary, data, resume):
         while time.monotonic() < end:
             if select.select([master], [], [], max(0, end-time.monotonic()))[0]:
                 stream.extend(os.read(master, 65536))
+    def wait_for_move(cell, cover):
+        # Rendering can still be writing the previous frame. Let the game
+        # handle the click at the original size before resizing its grid.
+        deadline = time.monotonic() + 8
+        journal = Path(data, "kilix-minesweeper", "journal-v1")
+        while process.poll() is None and time.monotonic() < deadline:
+            pump(.05)
+            if journal.is_file():
+                cells = journal.read_bytes()[16+60+600:16+60+1200]
+                if cell == 0:
+                    assert cells[40] == 0, "held Escape dismissed pause before Resume"
+                if cells[cell] == cover:
+                    return
+        raise AssertionError(f"missing survey move at cell {cell}")
     try:
         deadline = time.monotonic()+8
         while b"\x1b_G" not in stream and time.monotonic()<deadline:
@@ -34,10 +48,14 @@ def session(binary, data, resume):
         os.write(master,b"\r")
         pump(.15)
         if not resume:
+            # Hold Escape through one repeat, then select Resume. If the
+            # repeat dismissed the menu, Enter would open the center cell.
+            os.write(master,b"\x1b[27;1:1u\x1b[27;1:2u\x1b[27;1:3u\r")
             # Right-click the top left of the 9x9 board in pixel coordinates.
             os.write(master,b"\x1b[<2;433;94M")
-            pump(.15)
+            wait_for_move(0, 1)
             os.write(master,b"lllljjjj ")
+            wait_for_move(40, 3)
         else:
             os.write(master,b"p")
             pump(.12)

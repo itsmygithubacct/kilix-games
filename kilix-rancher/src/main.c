@@ -536,8 +536,7 @@ typedef struct {
     char error[256];           /* start-up failure detail, printed after run */
 } AppState;
 
-/* minigame.c asks this while counting mash-drill taps; only genuine presses
- * may count there while auto-repeat stays welcome everywhere else. */
+/* Mash-drill taps count only genuine presses. */
 static bool app_key_repeat;
 
 bool input_key_repeated(void)
@@ -673,6 +672,7 @@ static void app_event(kilix_game_host *host, void *user,
     if (kittyts_is_interrupt(key_event)) return;
     int key = game_key_from_event(key_event);
     if (key < 0) return;
+    if (key == KEY_ESC && key_event->action == KITTYKB_ACTION_REPEAT) return;
     app_key_repeat = key_event->action == KITTYKB_ACTION_REPEAT;
     game_handle_key(key);
 }

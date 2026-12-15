@@ -92,6 +92,12 @@ def main():
             g.save(os.path.join(out, "pty_resized.ppm"))
 
         # pause; a mouse click on QUIT TO MAP; Esc to the title; quit
+        g.send(b"\x1b[27;1:1u\x1b[27;1:2u\x1b[27;1:3u", 0.4)
+        st = g.wait_for(lambda s: s.get("state") == PAUSE)
+        check(st.get("state") == PAUSE, "held Escape pauses once")
+        g.key("esc")
+        st = g.wait_for(lambda s: s.get("state") == PLAY)
+        check(st.get("state") == PLAY, "a fresh Escape resumes")
         g.key("p", 0.3)
         st = g.wait_for(lambda s: s.get("state") == PAUSE)
         check(st.get("state") == PAUSE, "P pauses")

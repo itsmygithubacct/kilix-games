@@ -146,6 +146,7 @@ int term_poll_key(void)
             continue;
         if (kittyts_is_interrupt(ev)) continue;
         int key = game_key(ev);
+        if (ev->action == KITTYKB_ACTION_REPEAT && key == KEY_ESC) continue;
         if (key >= 0) return key;
     }
     return -1;
