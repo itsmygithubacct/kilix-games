@@ -462,8 +462,18 @@ with access to the player tmux server,
 Claude and OMP ask, and Pi asks instead of skipping approval.
 
 **Model → Downloads** offers Gemma 4 E2B Instruct Q4_K_M (3.11 GB) alongside
-the Qwen GGUFs. Selecting a download fetches it on the host and verifies
-its size and SHA-256. The files go into `KILIX_LLM_MODELS_DIR`, which defaults
+the Qwen GGUFs. **Set up Qwen3.5-4B Q4_K_M via Kilix** returns the terminal
+to Kilix for the licence review. Declining leaves the model uninstalled.
+Once setup finishes, choose the 4B file under **Model → llama.cpp**.
+The game uses the shared Kilix copy, checks its receipt and files before
+starting llama.cpp and gives one slot 32,768 tokens by default.
+The 4B entry looks for a local Kilix build before checking `PATH`. If the
+runtime is missing, use `kilix llama build --backend cpu --if-needed`
+or replace `cpu` with `vulkan` for GPU mode. Set `PUZZLLM_LLAMA_SERVER`
+to choose an existing binary explicitly.
+
+The other GGUF downloads use size and SHA-256 checks on the host.
+Their files go into `KILIX_LLM_MODELS_DIR`, which defaults
 to `GPU_TERMINAL_HOME/kilix-llm/models` or `~/.local/gpu_terminal/kilix-llm/models`.
 The game and bench discover installed GGUFs there. Ollama selections are
 pulled by tag. The sandbox mounts the chosen GGUF read-only.

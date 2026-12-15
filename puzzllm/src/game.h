@@ -70,6 +70,8 @@ typedef struct game_menu {
     int count;
     model_option gguf[32];
     int gguf_count;
+    char catalog_qwen[4096];
+    bool qwen_setup;          /* request a foreground session on the real terminal */
     model_option harness[HARNESS_ROWS]; /* draft-judge rows under the GGUF files */
     int harness_count;
     bool harness_pick;          /* the llama.cpp list is showing the next harness step */

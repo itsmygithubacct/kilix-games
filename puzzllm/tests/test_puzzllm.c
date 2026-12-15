@@ -3004,6 +3004,12 @@ static void test_downloads(void)
     CHECK(!G.menu.fetching && access(log, F_OK) != 0, "browsing downloads leaves every model uninstalled");
     CHECK(G.menu.open && G.menu.page == MENU_PAGE_DOWNLOAD && G.menu.selected == MENU_DL_GGUF_08,
           "the model menu opens the download list");
+    menu_to(MENU_DL_GGUF_4B);
+    menu_press(KEY_ENTER);
+    CHECK(G.menu.qwen_setup && !G.menu.fetching && access(log, F_OK) != 0,
+          "the 4B setup needs the foreground terminal and cannot run the background fetcher");
+    G.menu.qwen_setup = false;
+    menu_to(MENU_DL_GGUF_08);
     menu_press(KEY_ENTER);
     wait_fetch();
     CHECK(!G.menu.fetching && strstr(G.menu.notice, "saved Qwen3.5-0.8B-Q8_0.gguf") &&
@@ -3097,6 +3103,42 @@ static void test_downloads(void)
     menu_press(KEY_ENTER);
     CHECK(G.menu.model_selected == 3, "the model list reopens on the chosen diffusion GGUF");
     menu_press(KEY_ESCAPE);
+
+    /* The catalog copy takes priority over a matching legacy GGUF. */
+    char catalog[2600], stub[2500], lib[2400];
+    const char *lookup =
+        "#!/bin/sh\n"
+        "test \"$1\" = path || exit 9\n"
+        "cd \"$(dirname \"$0\")\" || exit 1\n"
+        "printf '%s/Qwen3.5-4B-Q4_K_M.gguf\\n' \"$PWD\"\n";
+    snprintf(lib, sizeof lib, "%s/libexec", state);
+    mkdir(lib, 0700);
+    snprintf(stub, sizeof stub, "%s/puzzllm-qwen", lib);
+    write_file(stub, lookup, strlen(lookup));
+    chmod(stub, 0755);
+    const char *classify =
+        "#!/bin/sh\n"
+        "case \"$2\" in */Qwen3.5-4B-Q4_K_M.gguf) exit 0;; *) exit 1;; esac\n";
+    snprintf(stub, sizeof stub, "%s/puzzllm-gguf-arch", lib);
+    write_file(stub, classify, strlen(classify));
+    chmod(stub, 0755);
+    snprintf(catalog, sizeof catalog, "%s/Qwen3.5-4B-Q4_K_M.gguf", lib);
+    write_gguf_fixture(catalog, "qwen");
+    snprintf(file, sizeof file, "%s/Qwen3.5-4B-Q4_K_M.gguf", models);
+    write_gguf_fixture(file, "qwen");
+    CHECK(strlen(state) < sizeof G.root, "test room fits");
+    if (strlen(state) < sizeof G.root) {
+        memcpy(G.root, state, strlen(state) + 1);
+        menu_to(MENU_LOCAL);
+        menu_press(KEY_ENTER);
+        CHECK(G.menu.gguf_count == 1 && G.menu.catalog_qwen[0] == '/' &&
+              strstr(G.menu.catalog_qwen, "/libexec/Qwen3.5-4B-Q4_K_M.gguf"),
+              "the catalog appears once even when the legacy copy exists");
+        menu_press(KEY_ENTER);
+        CHECK(!G.menu.open && strstr(G.llama_model, "/libexec/Qwen3.5-4B-Q4_K_M.gguf"),
+              "selecting the catalog entry passes the full shared path");
+        snprintf(G.root, sizeof G.root, ".");
+    }
     unsetenv("PUZZLLM_DIFFUSION_MODELS");
 
     unsetenv("KILIX_LLM_MODELS_DIR");

@@ -209,9 +209,26 @@ mount_pi() {
 }
 
 find_llama() {
-    local c
+    local c storage sources builds
     if [ -n "${PUZZLLM_LLAMA_SERVER:-}" ]; then
         printf '%s\n' "$PUZZLLM_LLAMA_SERVER"; return
+    fi
+    # The catalog model uses the same build tree as kilix llama. Its
+    # binaries usually live outside PATH. Discovery must not build anything.
+    if [ "$catalog_qwen" = 1 ]; then
+        storage=${KILIX_STORAGE_HOME:-${GPU_TERMINAL_HOME:-$HOME/.local/gpu_terminal}/kilix}
+        sources=${KILIX_LLM_SOURCES:-$storage/sources}
+        builds=$sources/kilix-llm/build
+        if [ -n "${KILIX_LLM_BUILD_DIR:-}" ]; then
+            c=$KILIX_LLM_BUILD_DIR/bin/llama-server
+            [ -x "$c" ] && { printf '%s\n' "$c"; return; }
+        fi
+        if [ "$compute" != gpu ] && [ -z "$gpu" ]; then
+            c=$builds/llama.cpp/bin/llama-server
+            [ -x "$c" ] && { printf '%s\n' "$c"; return; }
+        fi
+        c=$builds/llama.cpp-vulkan/bin/llama-server
+        [ -x "$c" ] && { printf '%s\n' "$c"; return; }
     fi
     command -v llama-server 2>/dev/null && return
     for c in "$HOME"/.local/share/kilix-llm/bench/engine/*/llama-b*/llama-server; do
@@ -249,10 +266,19 @@ find_diffusion_cli() {
 }
 
 omp_bin=$(find_omp)
-llama_bin=$(find_llama)
 model=$(find_model)
+catalog_qwen=0
+if [ -z "$ollama" ] && [[ $model == */assets/qwen3.5-4b-q4km/Qwen3.5-4B-Q4_K_M.gguf ]]; then
+    catalog_qwen=1
+    model_id=${PUZZLLM_MODEL_ID:-qwen3.5-4b-q4_k_m}
+fi
+compute=${PUZZLLM_COMPUTE:-auto}
+case "$compute" in auto|cpu|gpu) ;; *) die "PUZZLLM_COMPUTE must be auto, cpu, or gpu" ;; esac
+gpu=${PUZZLLM_GPU:-}
+if [ "$compute" = cpu ]; then gpu=; fi
+llama_bin=$(find_llama)
 # A text diffusion GGUF cannot be loaded by llama-server; kilix-chat serves it.
-diffusion=0 kilix_chat= diffusion_cli= max_tokens=4096
+diffusion=0 kilix_chat='' diffusion_cli='' max_tokens=4096
 [ "$ollama" = d3-talk-units-llama.cpp ] && max_tokens=256
 if [ -z "${PUZZLLM_OLLAMA_MODEL:-}" ] && [ -n "$model" ] && [ -f "$model" ] &&
    read -r model_arch model_context < <("$here/puzzllm-gguf-arch" "$model" 2>/dev/null); then
@@ -325,11 +351,6 @@ done
 printf 'kilix:x:%s:%s:PuzzLLM:/opt/puzzllm/home:/bin/bash\n' "$(id -u)" "$(id -g)" > "$state/passwd"
 args+=(--ro-bind "$state/passwd" /etc/passwd)
 
-compute=${PUZZLLM_COMPUTE:-auto}
-case "$compute" in auto|cpu|gpu) ;; *) die "PUZZLLM_COMPUTE must be auto, cpu, or gpu" ;; esac
-gpu=${PUZZLLM_GPU:-}
-if [ "$compute" = cpu ]; then gpu=; fi
-
 case "$mode" in
 count-setup|log-setup)
     fixture=count-files
@@ -379,6 +400,10 @@ esac
 
 case "$mode" in
 agent|agent-exec)
+    if [ "$catalog_qwen" = 1 ]; then
+        "$here/puzzllm-qwen" verify "$model" || die "Qwen3.5-4B verification failed"
+        args+=(--setenv PUZZLLM_CATALOG_QWEN 1)
+    fi
     agent_state=$state/agent
     case "$harness" in
         omp) ;;
@@ -690,8 +715,14 @@ agent)
         [ -n "$diffusion_cli" ] && [ -x "$diffusion_cli" ] ||
             die "llama-diffusion-cli not found (set PUZZLLM_DIFFUSION_CLI); build it from llama.cpp"
     else
-        [ -n "$llama_bin" ] && [ -x "$llama_bin" ] ||
+        if [ ! -x "$llama_bin" ]; then
+            if [ "$catalog_qwen" = 1 ]; then
+                backend=cpu
+                if [ "$compute" = gpu ] || [ -n "$gpu" ]; then backend=vulkan; fi
+                die "llama-server missing. Run kilix llama build --backend $backend --if-needed or set PUZZLLM_LLAMA_SERVER"
+            fi
             die "llama-server not found (set PUZZLLM_LLAMA_SERVER)"
+        fi
         [ -n "$model" ] && [ -f "$model" ] ||
             die "Qwen 3.5 weights not found (set PUZZLLM_MODEL); nothing is downloaded"
     fi

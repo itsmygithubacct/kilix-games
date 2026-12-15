@@ -30,6 +30,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <termios.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -120,6 +121,32 @@ static pid_t start_goal_service(const char *root, const char *state)
     return child;
 }
 
+/* Stop the graphics protocol before Kilix reads or displays anything. */
+static int setup_qwen(game *g)
+{
+    char helper[4096];
+    int status, result = 1;
+    game_menu *menu = &g->menu;
+    menu->qwen_setup = false;
+    if (tcflush(STDIN_FILENO, TCIFLUSH) != 0) return 1;
+    int n = snprintf(helper, sizeof helper, "%s/libexec/puzzllm-fetch", g->root);
+    if (n < 0 || (size_t)n >= sizeof helper) return 1;
+    pid_t child = fork();
+    if (child == 0) {
+        execl(helper, helper, "gguf", "qwen3.5-4b-q4", (char *)NULL);
+        _exit(127);
+    }
+    if (child > 0) {
+        pid_t done;
+        do {
+            if (stop_requested) kill(child, SIGTERM);
+            done = waitpid(child, &status, 0);
+        } while (done < 0 && errno == EINTR);
+        if (done == child && WIFEXITED(status)) result = WEXITSTATUS(status);
+    }
+    return result;
+}
+
 static int play(const char *root, const char *state, bench_mode mode, bench_suite suite)
 {
     char err[512];
@@ -133,6 +160,7 @@ static int play(const char *root, const char *state, bench_mode mode, bench_suit
     int st_frames = 0, presented_w = 0, presented_h = 0;
     const char *snapshot;
     int rc = 0;
+    bool terminal_active = true;
 
     if (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO)) {
         fprintf(stderr, "puzzllm: run it in a terminal (Kilix or Kitty)\n");
@@ -159,9 +187,11 @@ static int play(const char *root, const char *state, bench_mode mode, bench_suit
         game_shutdown(&the_game);
         return 1;
     }
-    signal(SIGINT, on_stop);
-    signal(SIGTERM, on_stop);
-    signal(SIGHUP, on_stop);
+    struct sigaction stop = { .sa_handler = on_stop };
+    sigemptyset(&stop.sa_mask);
+    sigaction(SIGINT, &stop, NULL);
+    sigaction(SIGTERM, &stop, NULL);
+    sigaction(SIGHUP, &stop, NULL);
     signal(SIGPIPE, SIG_IGN);
     signal(SIGSEGV, on_crash);
     signal(SIGABRT, on_crash);
@@ -197,6 +227,26 @@ static int play(const char *root, const char *state, bench_mode mode, bench_suit
         poll(fds, (nfds_t)nfds, wait <= 0 ? 0 : (int)ceil(wait * 1000.0));
 
         if (termio_read(&h) < 0) break;
+        if (the_game.menu.qwen_setup && !stop_requested && !the_game.quit) {
+            termio_stop();
+            terminal_active = false;
+            int result = setup_qwen(&the_game);
+            if (stop_requested) break;
+            if (termio_start() != 0) {
+                fprintf(stderr, "puzzllm: cannot resume terminal session: %s\n", strerror(errno));
+                rc = 1;
+                break;
+            }
+            terminal_active = true;
+            memset(the_game.held_until, 0, sizeof the_game.held_until);
+            the_game.release_events = termio_release_events();
+            the_game.bench.redraw = true;
+            snprintf(the_game.menu.notice, sizeof the_game.menu.notice, "%s",
+                     result == 0 ? "Qwen3.5-4B is ready in llama.cpp." :
+                     result == 3 ? "Qwen3.5-4B setup declined." :
+                     "Could not set up Qwen3.5-4B. Check kilix models.");
+            last = next_frame = now_s();
+        }
         t = now_s();
         if (t < next_frame) continue;
         bool bench_front = the_game.bench.open || mode == BENCH_MENU_ONLY;
@@ -252,7 +302,7 @@ static int play(const char *root, const char *state, bench_mode mode, bench_suit
         }
     }
     if (stats != NULL) fclose(stats);
-    termio_stop();
+    if (terminal_active) termio_stop();
     if (goal_service > 0) {
         kill(goal_service, SIGTERM);
         while (waitpid(goal_service, NULL, 0) < 0 && errno == EINTR) {}

@@ -218,3 +218,9 @@ clean:
 	rm -rf $(B)
 
 -include $(wildcard $(O)/*.d)
+
+.PHONY: test-qwen
+test: test-qwen
+test-qwen:
+	@mkdir -p $(SCRATCH)/qwen
+	@TMPDIR=$(SCRATCH)/qwen python3 -IB tests/test-qwen.py

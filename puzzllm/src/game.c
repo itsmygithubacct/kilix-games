@@ -388,6 +388,44 @@ static const char *agent_label(const game *g)
     return g->use_codex && g->use_kilix_harness ? "kilix-harness" : hosted_agent(g);
 }
 
+#define QWEN_GGUF "Qwen3.5-4B-Q4_K_M.gguf"
+
+/* Ask the catalog where this optional model lives. No interactive setup
+ * while listing models or restoring a campaign. */
+static bool catalog_qwen_path(const char *root, char *out, size_t cap)
+{
+    char helper[4096], path[4097];
+    int fds[2], status;
+    int n = snprintf(helper, sizeof helper, "%s/libexec/puzzllm-qwen", root);
+    if (n < 0 || (size_t)n >= sizeof helper || pipe2(fds, O_CLOEXEC) != 0) return false;
+    pid_t child = fork();
+    if (child == 0) {
+        if (dup2(fds[1], STDOUT_FILENO) < 0) _exit(127);
+        execl(helper, helper, "path", (char *)NULL);
+        _exit(127);
+    }
+    close(fds[1]);
+    size_t used = 0;
+    bool complete = false;
+    while (child > 0 && used < sizeof path) {
+        ssize_t got = read(fds[0], path + used, sizeof path - used);
+        if (got < 0 && errno == EINTR) continue;
+        if (got <= 0) { complete = got == 0; break; }
+        used += (size_t)got;
+    }
+    close(fds[0]);
+    if (child < 0) return false;
+    pid_t done;
+    do { done = waitpid(child, &status, 0); } while (done < 0 && errno == EINTR);
+    if (done != child || !WIFEXITED(status) || WEXITSTATUS(status) != 0 ||
+        !complete || used < 3 || used > cap || path[0] != '/' || path[used-1] != '\n')
+        return false;
+    path[used-1] = 0;
+    if (strcspn(path, "\r\n") != used-1 || access(path, R_OK) != 0) return false;
+    memcpy(out, path, used);
+    return true;
+}
+
 static void models_directory(char *out, size_t cap)
 {
     const char *dir = getenv("KILIX_LLM_MODELS_DIR");
@@ -524,6 +562,9 @@ static void apply_locked_model(game *g, const char *label)
         if (local_bridge_model(rest)) {
             snprintf(g->ollama_model, sizeof g->ollama_model, "%s", rest);
             if (direct_d3(rest)) g->use_pi = g->act.pi = true;
+        } else if (!strcmp(rest, QWEN_GGUF) &&
+                   catalog_qwen_path(g->root, g->llama_model, sizeof g->llama_model)) {
+            /* Prefer the same catalog entry that the picker displays. */
         } else if (plain_gguf_name(rest)) {
             char dir[4096];
             char path[sizeof g->llama_model];
@@ -1565,6 +1606,7 @@ static void scan_gguf_folder(game_menu *menu, const char *helper, bool diffusion
         struct stat st;
         int n;
         if (!plain_gguf_name(ent->d_name)) continue;
+        if (menu->catalog_qwen[0] && !strcmp(ent->d_name, QWEN_GGUF)) continue;
         n = snprintf(path, sizeof path, "%s/%s", dir, ent->d_name);
         if (n < 0 || (size_t)n >= sizeof path) continue;
         if (lstat(path, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0) continue;
@@ -1593,6 +1635,11 @@ static void scan_gguf_folder(game_menu *menu, const char *helper, bool diffusion
 static void scan_ggufs(game_menu *menu, const char *root)
 {
     menu->gguf_count = 0;
+    menu->catalog_qwen[0] = 0;
+    if (catalog_qwen_path(root, menu->catalog_qwen, sizeof menu->catalog_qwen))
+        menu->gguf[menu->gguf_count++] = (model_option){
+            .name = QWEN_GGUF, .thinking = THINK_UNAVAILABLE
+        };
     char helper[4096];
     snprintf(helper, sizeof helper, "%s/libexec/puzzllm-gguf-arch", root);
     scan_gguf_folder(menu, helper, false);
@@ -1620,6 +1667,10 @@ static bool gguf_path(const game_menu *menu, int index, char *out, size_t cap)
     char dir[4096];
     int n;
     if (index < 0 || index >= menu->gguf_count) return false;
+    if (menu->catalog_qwen[0] && !strcmp(menu->gguf[index].name, QWEN_GGUF)) {
+        n = snprintf(out, cap, "%s", menu->catalog_qwen);
+        return n > 0 && (size_t)n < cap && access(out, R_OK) == 0;
+    }
     if (menu->gguf[index].in_diffusion_folder) diffusion_directory(dir, sizeof dir);
     else models_directory(dir, sizeof dir);
     n = snprintf(out, cap, "%s/%s", dir, menu->gguf[index].name);
@@ -1671,6 +1722,11 @@ static void start_fetch(game *g, const char *kind, const char *arg)
     char *argv[4];
     if (menu->fetching) {
         snprintf(menu->notice, sizeof menu->notice, "A download is already running.");
+        return;
+    }
+    /* A background progress stream cannot carry licence questions. */
+    if (!strcmp(kind, "gguf") && !strcmp(arg, "qwen3.5-4b-q4")) {
+        menu->qwen_setup = true;
         return;
     }
     if (override && *override)

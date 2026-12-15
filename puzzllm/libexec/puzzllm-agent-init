@@ -130,7 +130,12 @@ else
     name="Qwen 3.5"
     server_name=llama-server
     say "starting Qwen 3.5 ($model_id) on $placement"
-    /opt/puzzllm/llama/llama-server \
+    slots=()
+    # Give the one local agent the entire requested context.
+    if [ "${PUZZLLM_CATALOG_QWEN:-0}" = 1 ]; then slots=(--parallel 1); fi
+    # The build's original library search path is outside this sandbox.
+    LD_LIBRARY_PATH="/opt/puzzllm/llama${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    /opt/puzzllm/llama/llama-server "${slots[@]}" \
         --model /opt/puzzllm/model.gguf --alias "$model_id" \
         --host 127.0.0.1 --port "$port" --ctx-size "${PUZZLLM_CTX:-32768}" \
         --jinja "${think_args[@]}" "${device_args[@]}" --no-webui \

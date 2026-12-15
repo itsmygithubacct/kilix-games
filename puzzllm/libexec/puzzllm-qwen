@@ -1,0 +1,69 @@
+#!/usr/bin/python3 -I
+"""Use Kilix's model setup, receipt and verified copy of the 4B GGUF."""
+
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+
+ASSET = "qwen3.5-4b-q4km"
+FILE = "Qwen3.5-4B-Q4_K_M.gguf"
+MANIFEST = "555b4751e90246426c9b1d98fc5a86966c29cd566da1d770f72d003203366587"
+BYTES = 2_740_937_888
+
+
+def catalog_path(verify):
+    # A menu lookup must never start a download or hash several GB. Before
+    # starting a server, require both the exact receipt and verified bytes.
+    command = "verify" if verify else "show"
+    result = subprocess.run(
+        ["kilix", "models", command, ASSET],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=None if verify else subprocess.DEVNULL, check=True,
+        timeout=None if verify else 8,
+    )
+    record = json.loads(result.stdout)
+    binding = record if verify else record["binding"]
+    if (binding["verified" if verify else "asset_id"] != ASSET or
+            binding["manifest_digest"] != MANIFEST):
+        raise ValueError("The Kilix catalog has a different model revision.")
+    root = Path(record["root"])
+    path = root / "assets" / ASSET / FILE
+    if not root.is_absolute() or any(c in str(path) for c in "\r\n"):
+        raise ValueError("Invalid model directory.")
+    return path
+
+
+def locate(verify):
+    path = catalog_path(verify)
+    metadata = path.lstat()
+    if not stat.S_ISREG(metadata.st_mode) or metadata.st_size != BYTES:
+        raise ValueError("The catalog model is missing or incomplete.")
+    return path
+
+
+def main(args):
+    if args == ["install"]:
+        # Inherit the real terminal. Only Kilix may present and record terms.
+        catalog_path(False)
+        os.execvp("kilix", ["kilix", "models", "ensure", ASSET])
+    elif args == ["path"]:
+        print(locate(False))
+    elif len(args) == 2 and args[0] == "verify":
+        if locate(True) != Path(args[1]):
+            raise ValueError("The selected file is outside the verified model store.")
+    else:
+        raise ValueError("Expected install, path or verify FILE.")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
+        if sys.argv[1:] != ["path"]:
+            print(f"Could not use Qwen3.5-4B. {error}", file=sys.stderr)
+            print(f"Run kilix models install {ASSET} to review the terms.", file=sys.stderr)
+        sys.exit(2)
